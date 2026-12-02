@@ -174,7 +174,7 @@ Do not merge simply because a PR exists or tests are written. Code-implement and
 
 **Correct contract:**
 - **Within the plan's actual start/end dates and no workout:** Rest day; this is an intentional calendar gap in the training schedule.
-- **Before start or after finish, no scheduled session:** Outside this plan; visibly neutral/unmarked, never a rest day or missed workout. Still allow the runner to open the date and see activity history if any.
+- **Before start or after finish, no scheduled session:** "Nothing planned" ("Outside plan" only once a run is recorded that day); visibly neutral/unmarked, never a rest day or missed workout. Still allow the runner to open the date and see activity history if any.
 - **Race day:** Keep the race-day marker, distinct from both rest and a training completion milestone.
 - **After race confirmation:** If an optional recovery programme is created, paint recovery/rest/optional-movement days **only from that recovery plan's own dated sessions**, with an explicit Recovery label. Do not retroactively fill the rest of the calendar with inferred rest days.
 - **Out-of-plan recorded activity:** Show the actual activity marker; do not claim it was prescribed or make it a fake rest day.
@@ -183,7 +183,7 @@ Do not merge simply because a PR exists or tests are written. Code-implement and
 **Initial fix already committed in this PR:** `training-status.ts`, `PlanView.tsx`, `PlanCalendar.tsx`, `WeekGlance.tsx`, `DayPreview.tsx`, `plan-journey.css` and corresponding training-status tests. Needs test execution and real visual verification.
 
 **QA:**
-- [x] Plan ends mid-month; remaining days are neutral "Outside this plan", not rest.
+- [x] Plan ends mid-month; remaining days are neutral "Nothing planned", not rest ("Outside plan" only with a recorded run).
 - [x] Final week extends beyond race day; dates after race are outside.
 - [x] Real rest days between training sessions retain Rest status.
 - [x] Recorded independent run after plan end remains visible as recorded activity.

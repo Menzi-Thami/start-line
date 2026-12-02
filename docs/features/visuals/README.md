@@ -44,7 +44,7 @@ Motion durations are implementation targets, not fixed brand rules: ~0.6–1.5 s
 The last scheduled training session, the actual race date, and the *end of the calendar week* are not interchangeable:
 - Workout on a plan date: show workout; status reflects manual/confirmed/temporary evidence correctly.
 - No workout **inside** the plan: Rest.
-- Date **before the start or after the actual end date**: neutral/unmarked **Outside this plan**. No fake rest days.
+- Date **before the start or after the actual end date**: neutral/unmarked **Nothing planned**; it says **Outside plan** only once a run is recorded that day. No fake rest days.
 - Actual race day: race marker, not a training-run completion.
 - Unplanned recorded activity: retain a recorded marker without inventing a workout.
 - Recovery days: derive only from an explicitly accepted recovery schedule. Past recovery end date stays neutral.

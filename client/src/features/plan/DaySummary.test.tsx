@@ -150,7 +150,8 @@ describe('calendar day summaries', () => {
 
   it('does not interpret days outside the plan as prescribed rest or allow logging there', () => {
     render(<View selected="2026-10-01" />)
-    expect(planned()).toHaveTextContent('Outside this plan')
+    expect(planned()).toHaveTextContent('Nothing planned')
+    expect(planned()).not.toHaveTextContent('Outside')
     expect(planned()).not.toHaveTextContent('Rest day')
     expect(screen.queryByRole('button', { name: 'Log a run' })).not.toBeInTheDocument()
   })

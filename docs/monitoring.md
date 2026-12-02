@@ -20,7 +20,7 @@ Production only. Staging has no `APPLICATIONINSIGHTS_CONNECTION_STRING`, so it s
 | Alert | Source | Goes to |
 |---|---|---|
 | **Failure Anomalies** | Smart detection rule on `appi-taperday-*`: learns the normal failure rate of requests and outgoing calls and fires on an unusual rise | Action group `ag-taperday-owner`: email and Azure mobile app push |
-| **API down** | **Ops - Keep production API awake** pings `/health/live` every 10 minutes. A failed run means the API didn't answer | GitHub's email for failed scheduled workflows (to whoever last changed the schedule) |
+| **API down** | The free Azure ping test `keep-taperday-api-awake` calls `/health/live` every 5 minutes (results in `availabilityResults`, no alert rule), and **Ops - Keep production API awake** pings it when GitHub runs the schedule. A failed run means the API didn't answer | GitHub's email for failed scheduled workflows (to whoever last changed the schedule) |
 | **Slowdowns, exception volume, memory leak, trace severity** | Classic smart detection (on by default) | Email to the subscription owner |
 | **Spending** | Cost Management budget ([deploy.md](deploy.md)) | Email at 50% and 100% |
 

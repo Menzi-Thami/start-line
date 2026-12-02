@@ -139,6 +139,10 @@ between strides has no pace. Hills, fartlek and strides keep how they should fee
 same sessions, not a change to
 them, so every plan of every version has them and `GeneratorV1SnapshotTests` leaves `PlannedSession.Steps` out of its
 hash. A new kind of session needs its steps and a case in `SessionStepsTests`.
+The plan shows a session through one compact `WorkoutCard` (total, work pace, profile, each stage once, notes), and an
+upcoming run of a saved plan downloads as a .FIT workout built on the server from those same steps (`StructuredWorkout`,
+`FitWorkoutFileWriter`). Garmin's Training API is only a switched-off seam until Taperday is approved: see
+[docs/garmin-workouts.md](docs/garmin-workouts.md).
 
 Taperday installs as an app (a PWA): `client/public/manifest.webmanifest`, the icons beside it, and `client/public/sw.js`,
 registered only in a production build (`lib/install-app.ts`, as `sw.js?api=<API origin>`). The worker keeps **only the

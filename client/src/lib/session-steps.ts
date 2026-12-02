@@ -21,7 +21,7 @@ export function formatStepTime(seconds: number): string {
 }
 
 /** "800 m" for a short rep in kilometres, otherwise the distance in the runner's units. */
-function formatStepDistance(km: number, units: Units): string {
+export function formatStepDistance(km: number, units: Units): string {
   return units === 'km' && km < 1 ? `${Math.round(km * 1000)} m` : formatDistance(km, units)
 }
 

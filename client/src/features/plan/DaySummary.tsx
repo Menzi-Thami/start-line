@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { formatDate, formatDistance, formatDuration, formatPace, formatPaceRange, type Units } from '../../lib/format'
+import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../lib/format'
 import type { ActivitySummary, CheckIn, Session, TrainingPlan } from '../../lib/types'
 import { AdditionalRun } from '../coaching/AdditionalRun'
 import { CheckInCard } from '../coaching/CheckInCard'
@@ -13,9 +13,9 @@ import type { SessionCoach } from '../coaching/useCheckIns'
 import { RunSticker } from '../sharing/RunSticker'
 import { withSessionDone, type DoneUpdate } from '../strength/strength-progress'
 import { sessionKey } from './plan-math'
-import { SessionSteps } from './SessionSteps'
+import { WorkoutCard } from './WorkoutCard'
+import { WorkoutDownload } from './WorkoutDownload'
 import { compareWorkoutDistance } from './workout-distance-feedback'
-import { RunWalkChip } from './RunWalkChip'
 import { canMoveFrom } from './move-window'
 import { Runner } from '../shared/Runner'
 import { isStrength } from '../../lib/strength'
@@ -40,10 +40,12 @@ interface Props {
   onOpenStrength?: () => void
   /** Move one of this day's runs to another day this week (Life happens), when the runner can. */
   onMove?: (date: string) => void
+  /** The runner's own saved plan, when this is one: lets an upcoming run download as a .FIT workout. */
+  savedPlanId?: string | null
 }
 
 /** One date, with prescription and history kept separate. Opening it never changes completion. */
-export default function DaySummary({ dedicated = false, id: panelId, trigger, date, today, plan, units, done, onDoneChange, runs, coach, canCompleteRuns, onOpenRun, onClose, onOpenStrength, onMove }: Props) {
+export default function DaySummary({ dedicated = false, id: panelId, trigger, date, today, plan, units, done, onDoneChange, runs, coach, canCompleteRuns, onOpenRun, onClose, onOpenStrength, onMove, savedPlanId }: Props) {
   const id = useId()
   const panelRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -133,17 +135,23 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
             const complete = done.has(sessionKey(session))
             const viaStrava = completedViaStrava(session, coach)
             const pace = plan.paces.find(pace => pace.zone === session.zone)
+            const doneLine = historyReady && (complete || viaStrava || (!!entry && entry.status !== 'Skipped'))
+            const finished = historyReady && (complete || viaStrava || hasRecordedRun || (!!entry && entry.status !== 'Skipped'))
             const card = <article key={sessionKey(session)} className="day-summary-card" aria-label={`Planned: ${session.title}`}>
               {<>
-                {historyReady && (complete || viaStrava || (entry && entry.status !== 'Skipped')) && <p className="day-done" role="status">
+                {doneLine && <p className="day-done" role="status">
                   <Runner pose="victory" size={34} className="day-done-runner" />
-                  <span><strong>{entry?.status === 'CutShort' ? 'Done, cut short' : 'Done'}</strong>{viaStrava ? ' · from Strava' : ''}<br /><span className="field-help">Every session you finish counts. Nice work.</span></span>
+                  <span><strong>{entry?.status === 'CutShort' ? 'Done, cut short' : 'Done'}</strong>{viaStrava ? ' · from Strava' : ''}</span>
                 </p>}
                 <h5>{session.title}</h5>
-                <p className="mono">{formatDistance(session.distanceKm, units)}{pace ? ` · ${formatPaceRange(pace.fastestSecondsPerKm, pace.slowestSecondsPerKm, units)}` : ''}</p>
-                <RunWalkChip runWalk={session.runWalk} />
-                <p className="day-summary-status">{!historyReady ? 'Completion history unavailable' : entry?.status === 'Skipped' ? 'Skipped' : entry?.status === 'CutShort' ? 'Cut short' : viaStrava ? 'Activity recorded via Strava · provisional' : complete ? 'Completed' : future ? 'Upcoming' : date === today ? 'Scheduled today' : 'No completion recorded'}</p>
-                <details className="session-more" key={`${sessionKey(session)}:${complete || viaStrava || !!entry ? 'finished' : 'pending'}`} open={dedicated && !hasRecordedRun && !complete && !viaStrava && !entry ? true : undefined}><summary>{complete || viaStrava || hasRecordedRun || (entry && entry.status !== 'Skipped') ? 'Review planned workout' : 'How to run it'}</summary><p>{session.detail}</p><SessionSteps steps={session.steps} units={units} /><p className="session-why">Why: {session.purpose}</p></details>
+                {/* The status says it once: a finished run already has its Done line above. */}
+                {(!doneLine || viaStrava) && <p className="day-summary-status">{!historyReady ? 'Completion history unavailable' : entry?.status === 'Skipped' ? 'Skipped' : viaStrava ? 'Activity recorded via Strava · provisional' : future ? 'Upcoming' : date === today ? 'Scheduled today' : 'No completion recorded'}</p>}
+                {finished
+                  // A finished run leads with what was recorded; the plan stays one tap away, never a second wall of text.
+                  ? <details className="session-more" key={`${sessionKey(session)}:finished`}><summary>Review planned workout</summary><WorkoutCard session={session} units={units} pace={pace} showTitle={false} /></details>
+                  : <WorkoutCard key={`${sessionKey(session)}:pending`} session={session} units={units} pace={pace} showTitle={false}>
+                    {savedPlanId && (future || date === today) && (session.steps?.length ?? 0) > 0 && !entry && <WorkoutDownload planId={savedPlanId} session={session} />}
+                  </WorkoutCard>}
                 {historyReady && coach && <StravaCompletion session={session} coach={coach} withRating={!future && session.type !== 'Race'} />}
                 {onMove && movable && historyReady && !entry && !complete && session.type !== 'Race' && <button type="button" className="link-button day-move" onClick={() => onMove(session.date)}>Move this run</button>}
                 {/* Offer a two-tap rating for a recorded or confirmed run. An unlogged past workout stays quiet

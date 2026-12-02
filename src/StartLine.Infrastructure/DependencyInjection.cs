@@ -12,12 +12,14 @@ using StartLine.Application.Features.Insights;
 using StartLine.Application.Features.Notifications;
 using StartLine.Application.Features.Races;
 using StartLine.Application.Features.Sync;
+using StartLine.Application.Features.Workouts;
 using StartLine.Infrastructure.Activities;
 using StartLine.Infrastructure.Email;
 using StartLine.Infrastructure.Persistence;
 using StartLine.Infrastructure.Push;
 using StartLine.Infrastructure.Races;
 using StartLine.Infrastructure.Sync;
+using StartLine.Infrastructure.Workouts;
 
 namespace StartLine.Infrastructure;
 
@@ -52,6 +54,9 @@ public static class DependencyInjection
         services.AddHostedService<RaceSyncWorker>();
 
         services.AddSingleton<IActivityFileReader, ActivityFileReader>();
+        services.AddSingleton<IWorkoutFileWriter, FitWorkoutFileWriter>();
+        services.AddOptions<GarminOptions>().BindConfiguration(GarminOptions.Section);
+        services.AddSingleton<IGarminTrainingProvider, GarminTrainingProvider>();
 
         services.AddOptions<DatabaseOptions>()
             .Configure<IConfiguration>((o, config) => o.ConnectionString = config.GetConnectionString(DatabaseOptions.ConnectionStringName) ?? "")

@@ -1,0 +1,36 @@
+/* A planned workout at a glance. Theme tokens only, so Frame (light) and Night Run (dark) both carry it. */
+.workout-card { display: grid; gap: var(--space-2); min-width: 0; }
+.workout-card > * { margin: 0; }
+.workout-kicker { font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.workout-title { font-size: var(--text-lg); font-weight: 750; line-height: 1.2; color: var(--ink); }
+.workout-card .workout-status { font-size: var(--text-sm); color: var(--muted); }
+
+.workout-metrics { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; }
+.workout-metrics > div { display: flex; flex-direction: column-reverse; min-width: 0; }
+.workout-metrics dd { margin: 0; font-size: var(--text-xl); font-weight: 750; line-height: 1.1; color: var(--ink); }
+.workout-metrics dt { font-size: var(--text-xs); color: var(--muted); }
+
+.workout-profile { display: grid; gap: 4px; }
+.workout-profile-bars { display: flex; align-items: flex-end; gap: 3px; height: 36px; }
+.workout-bar { flex-basis: 0; min-width: 3px; border-radius: 3px; background: var(--effort-long); height: 40%; }
+.workout-bar.is-steady { height: 60%; background: var(--effort-tempo); }
+.workout-bar.is-work { height: 100%; background: var(--accent); }
+.workout-profile-note { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+
+.workout-rows, .workout-subrows { list-style: none; margin: 0; padding: 0; }
+.workout-rows > li { padding-block: var(--space-2); border-top: 1px solid var(--line); }
+.workout-rows > li:last-child { border-bottom: 1px solid var(--line); }
+.workout-row-head { display: flex; justify-content: space-between; gap: var(--space-2); margin: 0; font-weight: 650; color: var(--ink); }
+.workout-row-amount { flex: none; text-align: right; }
+.workout-row-detail { margin: 2px 0 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+.workout-times { font-size: var(--text-sm); font-weight: 700; color: var(--accent-strong); }
+.workout-subrows { margin-top: var(--space-1); padding-left: var(--space-3); border-left: 2px solid var(--line-strong); display: grid; gap: var(--space-1); }
+.workout-subrows .workout-row-head { font-size: var(--text-sm); }
+
+.workout-cue { font-size: var(--text-sm); color: var(--ink-2); }
+.workout-notes > summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); }
+.workout-notes > summary:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--radius-sm); }
+.workout-notes p { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--ink-2); }
+.workout-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+
+.workout-actions > details { flex-basis: 100%; }

@@ -16,8 +16,8 @@ const imported = (id = 'strava-1', localDate = date): ActivitySummary => ({ id, 
 const entry = (overrides: Partial<CheckIn> = {}): CheckIn => ({ date, sessionType: 'Easy', status: 'Done', effort: 3, pain: 'None', painArea: null, distanceKm: null, duration: null, note: null, updatedAt: `${today}T12:00:00Z`, id: 'saved-1', activityId: 'strava-1', distanceUnreported: true, isAdditional: true, ...overrides })
 const save = vi.fn<NonNullable<SessionCoach['saveAdditional']>>().mockResolvedValue(undefined)
 
-function View({ selected = date, runs = [], saved = [], ready = true, signedIn = true, close = noop, failedSave = false, units = 'km', pendingImports = false, plan = planFixture }: {
-  selected?: string; runs?: ActivitySummary[]; saved?: CheckIn[]; ready?: boolean; signedIn?: boolean; close?: () => void; failedSave?: boolean; units?: 'km' | 'mi'; pendingImports?: boolean; plan?: TrainingPlan
+function View({ selected = date, runs = [], saved = [], ready = true, signedIn = true, close = noop, failedSave = false, units = 'km', pendingImports = false, plan = planFixture, savedPlanId }: {
+  savedPlanId?: string; selected?: string; runs?: ActivitySummary[]; saved?: CheckIn[]; ready?: boolean; signedIn?: boolean; close?: () => void; failedSave?: boolean; units?: 'km' | 'mi'; pendingImports?: boolean; plan?: TrainingPlan
 }) {
   const [done, setDone] = useState(new Set<string>())
   const [entries, setEntries] = useState(saved)
@@ -33,12 +33,57 @@ function View({ selected = date, runs = [], saved = [], ready = true, signedIn =
   }
   const effective = new Set(done)
   for (const item of entries.filter(item => !item.isAdditional && item.status !== 'Skipped')) effective.add(sessionKey({ date: item.date, type: item.sessionType }))
-  return <DaySummary id="test-day-summary" date={selected} today={today} plan={plan} units={units} done={effective} onDoneChange={update => setDone(current => update(current))} runs={pendingImports ? undefined : runs} coach={signedIn && ready ? coach : undefined} canCompleteRuns={ready} onClose={close} />
+  return <DaySummary id="test-day-summary" date={selected} today={today} plan={plan} units={units} done={effective} onDoneChange={update => setDone(current => update(current))} runs={pendingImports ? undefined : runs} coach={signedIn && ready ? coach : undefined} canCompleteRuns={ready} onClose={close} savedPlanId={savedPlanId} />
 }
 const planned = () => screen.getByRole('region', { name: 'Planned' })
 const recorded = () => screen.getByRole('region', { name: 'Recorded' })
 
 afterEach(() => localStorage.clear())
+
+describe('the planned workout on a day', () => {
+  const pace = { zone: 'Easy' as const, fastestSecondsPerKm: 375, slowestSecondsPerKm: 415, distanceKm: null, durationSeconds: null, effort: null, times: 1, steps: [] }
+  const steps = [
+    { ...pace, kind: 'WarmUp' as const, distanceKm: 2 },
+    { ...pace, kind: 'Repeat' as const, zone: null, fastestSecondsPerKm: null, slowestSecondsPerKm: null, times: 3, steps: [
+      { ...pace, kind: 'Run' as const, zone: 'Tempo' as const, durationSeconds: 360, fastestSecondsPerKm: 300, slowestSecondsPerKm: 315 },
+      { ...pace, kind: 'Recover' as const, durationSeconds: 120, effort: 'Easy jog' },
+    ] },
+    { ...pace, kind: 'CoolDown' as const, distanceKm: 3.576 },
+  ]
+  const plan: TrainingPlan = { ...planFixture, weeks: planFixture.weeks.map(week => ({ ...week, sessions: week.sessions.map(session =>
+    session.date === '2026-10-20' ? { ...session, title: '3 × 6 min Tempo', steps } : session) })) }
+  const upcoming = plan.weeks.flatMap(week => week.sessions).find(session => session.date === '2026-10-20')!
+
+  it('shows an upcoming run once, compactly, with the .FIT download for the runner’s own plan', () => {
+    render(<View plan={plan} selected={upcoming.date} savedPlanId="plan-1" />)
+
+    expect(within(planned()).getAllByText(upcoming.title)).toHaveLength(1)
+    expect(within(planned()).getByText('Upcoming')).toBeInTheDocument()
+    expect(within(planned()).getByRole('list', { name: `${upcoming.title} stages` })).toBeVisible()
+    expect(within(planned()).queryByText('How to run it')).not.toBeInTheDocument()
+    expect(within(planned()).getByRole('button', { name: 'Download workout (.FIT)' })).toBeInTheDocument()
+    expect(within(planned()).getByText('How to put it on a watch')).toBeInTheDocument()
+  })
+
+  it('offers no download on a shared plan, a past day or a finished run, and keeps a finished plan collapsed', () => {
+    const { unmount } = render(<View plan={plan} selected={upcoming.date} />)
+    expect(screen.queryByRole('button', { name: 'Download workout (.FIT)' })).not.toBeInTheDocument()
+    unmount()
+
+    render(<View selected="2026-10-13" savedPlanId="plan-1" runs={[imported('strava-1', '2026-10-13')]} />)
+    expect(screen.queryByRole('button', { name: 'Download workout (.FIT)' })).not.toBeInTheDocument()
+    const review = within(planned()).getByText('Review planned workout').closest('details')!
+    expect(review).not.toHaveAttribute('open')
+  })
+
+  it('says why a download could not start, and never marks the run done', async () => {
+    render(<View plan={plan} selected={upcoming.date} savedPlanId="plan-1" />)
+    await userEvent.click(within(planned()).getByRole('button', { name: 'Download workout (.FIT)' }))
+
+    expect(await within(planned()).findByRole('alert')).toHaveTextContent('Sign in again to download this workout.')
+    expect(within(planned()).queryByText('Done')).not.toBeInTheDocument()
+  })
+})
 
 describe('calendar day summaries', () => {
   it('shows an automatic rest-day import without changing the plan or logging it', () => {

@@ -7,7 +7,7 @@ import { StravaCompletion } from '../coaching/StravaCompletion'
 import { completedViaStrava } from '../coaching/strava-completion'
 import type { SessionCoach } from '../coaching/useCheckIns'
 import { ExerciseList } from '../strength/ExerciseList'
-import { SessionSteps } from './SessionSteps'
+import { WorkoutCard } from './WorkoutCard'
 import { RunWalkChip } from './RunWalkChip'
 import { setsDone, withSessionDone, type DoneUpdate } from '../strength/strength-progress'
 import { sessionKey } from './plan-math'
@@ -51,9 +51,10 @@ export function SessionItem({ session, pace, units, done, onDoneChange, coach, d
       {/* Compact: the session's name and numbers lead; how to run it and why open from the chevron (and always print). */}
       <details className="session-more" open={expanded || undefined}>
         <summary>{session.type === 'Strength' ? 'About this session' : 'How to run it'}</summary>
-        <p className="session-detail">{session.detail}</p>
-        <SessionSteps steps={session.steps} units={units} />
-        <p className="session-why">Why: {session.purpose}</p>
+        {strength ? <>
+          <p className="session-detail">{session.detail}</p>
+          <p className="session-why">Why: {session.purpose}</p>
+        </> : <WorkoutCard session={session} units={units} pace={pace} showTitle={false} showRunWalk={false} />}
       </details>
       {session.exercises.length > 0 && (expanded ? <div className="strength-moves"><p className="strength-moves-head">{sets.done}/{sets.total} sets</p><ExerciseList session={session} done={done} onDoneChange={onDoneChange} /></div> :
         <details className="strength-moves strength-disclosure">

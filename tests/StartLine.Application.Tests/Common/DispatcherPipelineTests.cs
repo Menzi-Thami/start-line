@@ -16,6 +16,7 @@ using StartLine.Application.Features.Predictions;
 using StartLine.Application.Features.PrivatePlans;
 using StartLine.Application.Features.Races;
 using StartLine.Application.Features.Sync;
+using StartLine.Application.Features.Workouts;
 
 namespace StartLine.Application.Tests.Common;
 
@@ -32,6 +33,8 @@ public sealed class DispatcherPipelineTests
             .AddSingleton(Substitute.For<IRaceStore>())
             .AddScoped(_ => Substitute.For<IPrivatePlanActivation>())
             .AddSingleton(Substitute.For<IActivityFileReader>())
+            .AddSingleton(Substitute.For<IWorkoutFileWriter>())
+            .AddSingleton(Substitute.For<IGarminTrainingProvider>())
             .AddSingleton(Substitute.For<IStravaApi>())
             .AddSingleton(Substitute.For<IStravaSettings>())
             .AddSingleton(Substitute.For<ITokenProtector>())

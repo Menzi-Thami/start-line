@@ -133,7 +133,7 @@ test('a replacement retains its original prescription beside the actual run @pho
   await day.getByLabel('How does this fit your plan?').selectOption('Hills')
   await day.getByLabel('What did you run?').selectOption('Easy')
   await day.getByRole('button', { name: 'Save check-in', exact: true }).click()
-  await expect(planned.getByText('Completed', { exact: true })).toBeVisible()
+  await expect(planned.locator('.day-done')).toHaveText('Done')
   await expect(planned).toContainText('5.5 km')
   await expect(recorded.getByLabel('Completed run', { exact: true })).toHaveCount(1)
   await expect(recorded).toContainText('Easy run')

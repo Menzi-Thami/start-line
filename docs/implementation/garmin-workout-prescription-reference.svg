@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="700" viewBox="0 0 840 700" role="img" aria-labelledby="title desc">
+<title id="title">Taperday compact workout design reference</title><desc id="desc">Two cards showing the same tempo workout in light and dark themes. One workout title, two metrics, stage profile, concise warmup, repeat, cooldown rows, optional coaching cue and Garmin action.</desc>
+<rect width="840" height="700" fill="#d9dfd6"/>
+<defs><g id="profile"><rect x="0" y="42" width="66" height="22" rx="4" fill="#849d74"/><rect x="70" y="12" width="36" height="52" rx="4" fill="currentColor"/><rect x="110" y="43" width="14" height="21" rx="3" fill="#849d74"/><rect x="128" y="12" width="36" height="52" rx="4" fill="currentColor"/><rect x="168" y="43" width="14" height="21" rx="3" fill="#849d74"/><rect x="186" y="12" width="36" height="52" rx="4" fill="currentColor"/><rect x="226" y="43" width="14" height="21" rx="3" fill="#849d74"/><rect x="244" y="42" width="98" height="22" rx="4" fill="#849d74"/></g>
+<g id="layout" font-family="system-ui, sans-serif">
+<text x="24" y="36" font-size="12" font-weight="700" letter-spacing="1">UPCOMING WORKOUT</text>
+<text x="24" y="73" font-size="26" font-weight="750">3 × 6 min Tempo</text>
+<text x="24" y="119" font-size="29" font-weight="750">~10 km</text><text x="204" y="119" font-size="29" font-weight="750">5:00–5:15</text>
+<text x="24" y="140" font-size="12" opacity=".8">Estimated distance</text><text x="204" y="140" font-size="12" opacity=".8">Tempo pace /km</text>
+<use href="#profile" x="24" y="150"/>
+<text x="24" y="230" font-size="11" opacity=".8">Warm-up</text><text x="147" y="230" font-size="11" opacity=".8">Intervals</text><text x="302" y="230" font-size="11" opacity=".8">Cool-down</text>
+<path d="M24 248H366 M24 320H366 M24 458H366 M24 526H366" stroke="currentColor" opacity=".17" fill="none"/>
+<text x="24" y="276" font-size="17" font-weight="650">Warm-up</text><text x="366" y="276" text-anchor="end" font-size="17" font-weight="650">2 km</text><text x="24" y="299" font-size="14" opacity=".78">6:15–6:55/km</text>
+<text x="24" y="348" font-size="17" font-weight="650">Tempo intervals × 3</text>
+<path d="M29 363V442" stroke="currentColor" stroke-width="2" opacity=".55"/>
+<text x="42" y="382" font-size="15" font-weight="650">Run</text><text x="366" y="382" font-size="15" text-anchor="end" font-weight="650">6 min</text>
+<text x="42" y="401" font-size="13" opacity=".8">5:00–5:15/km</text>
+<text x="42" y="424" font-size="15" font-weight="650">Easy jog</text><text x="366" y="424" font-size="15" text-anchor="end" font-weight="650">2 min</text>
+<text x="42" y="443" font-size="13" opacity=".8">6:15–6:55/km</text>
+<text x="24" y="484" font-size="17" font-weight="650">Cool-down</text><text x="366" y="484" font-size="17" text-anchor="end" font-weight="650">3.6 km</text><text x="24" y="506" font-size="14" opacity=".8">6:15–6:55/km</text>
+<text x="24" y="548" font-size="13" opacity=".85">Controlled threshold · RPE 7–8 · never all-out</text>
+<text x="24" y="625" font-size="12" opacity=".8">Automatic sync settings in Account → Integrations</text>
+</g></defs>
+<g transform="translate(14 26)" fill="#17271d" color="#395e3b"><rect width="390" height="648" rx="20" fill="#f7faf4"/><use href="#layout"/><rect x="24" y="566" width="342" height="44" rx="12" fill="#395e3b"/><text x="195" y="594" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">Send to Garmin</text></g>
+<g transform="translate(436 26)" fill="#f3f5ed" color="#c6ff3e"><rect width="390" height="648" rx="20" fill="#141914"/><use href="#layout"/><rect x="24" y="566" width="342" height="44" rx="12" fill="#c6ff3e"/><text x="195" y="594" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#141914" text-anchor="middle">Send to Garmin</text></g>
+</svg>

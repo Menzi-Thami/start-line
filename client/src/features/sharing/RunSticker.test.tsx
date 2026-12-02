@@ -81,3 +81,24 @@ it('only shares optional heart rate when selected, and prepares 9:16 photo forma
   await waitFor(() => expect(renderRunSticker).toHaveBeenLastCalledWith(run, 'km', 'story',
     expect.objectContaining({ photo: null })))
 })
+
+it('copies the taperday.run link as it shares, and still shares when the clipboard is refused', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:share')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  const user = userEvent.setup()
+  const share = vi.fn().mockResolvedValue(undefined)
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', Object.create(navigator, { share: { value: share }, canShare: { value: () => true }, clipboard: { value: { writeText } } }))
+  render(<RunSticker units="km" run={{ date: '2026-12-02', title: 'Tempo', seconds: 2700, distanceKm: 9, source: 'Strava' }} />)
+  await user.click(screen.getByRole('button', { name: 'Share run sticker' }))
+  await user.click(await screen.findByRole('button', { name: 'Share sticker' }))
+
+  expect(writeText).toHaveBeenCalledWith('https://taperday.run')
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ text: 'Made with Taperday — https://taperday.run' }))
+  expect(await screen.findByText(/link is copied: paste it into the Instagram or TikTok Link sticker/)).toBeInTheDocument()
+
+  writeText.mockRejectedValueOnce(new Error('denied'))
+  await user.click(screen.getByRole('button', { name: 'Share sticker' }))
+  expect(share).toHaveBeenCalledTimes(2)
+  expect(await screen.findByText('Sticker shared.')).toBeInTheDocument()
+})

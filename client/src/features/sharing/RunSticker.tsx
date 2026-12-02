@@ -3,6 +3,9 @@ import type { Units } from '../../lib/format'
 import { STICKER_LAYOUTS, type StickerLayout } from './sticker-layouts'
 import type { StickerRun } from './run-sticker'
 
+/** On every sticker, and copied for the platform's Link sticker on share. */
+const TAPERDAY_URL = 'https://taperday.run'
+
 /** Prepare the PNG before the tap so Safari keeps the user gesture for file sharing and clipboard access. */
 export function RunSticker({ run, units, prominent = false }: { run: StickerRun; units: Units; /** A full button, for a run just finished. */ prominent?: boolean }) {
   const titleId = useId()
@@ -61,16 +64,19 @@ export function RunSticker({ run, units, prominent = false }: { run: StickerRun;
     if (!current) return
     setMessage(null)
     setError(null)
+    // Instagram and TikTok can't make a link inside a picture clickable, so the link is copied as well, ready to paste
+    // into their Link sticker. Both start in the same tap (Safari needs share to), and a refused clipboard never stops it.
+    const linkCopied = navigator.clipboard?.writeText ? navigator.clipboard.writeText(TAPERDAY_URL).then(() => true, () => false) : Promise.resolve(false)
     try {
-      await navigator.share({ files: [current.file], title: 'My Taperday run', text: 'Made with Taperday — https://taperday.run' })
-      setMessage('Sticker shared.')
+      await navigator.share({ files: [current.file], title: 'My Taperday run', text: `Made with Taperday — ${TAPERDAY_URL}` })
+      setMessage(await linkCopied ? 'Sticker shared, and the taperday.run link is copied: paste it into the Instagram or TikTok Link sticker so people can tap through.' : 'Sticker shared.')
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) setError('Sharing was unavailable. Use Save PNG instead.')
     }
   }
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText('https://taperday.run')
+      await navigator.clipboard.writeText(TAPERDAY_URL)
       setMessage('Taperday link copied. Add it to your Instagram Link sticker or social post.')
       setError(null)
     } catch {
@@ -219,7 +225,7 @@ export function RunSticker({ run, units, prominent = false }: { run: StickerRun;
               </div>
               <p className="field-help">
                 For videos, save the transparent PNG and add it in your video editor. A picture cannot contain a clickable link:
-                add https://taperday.run separately using the platform’s Link sticker. This is the Taperday homepage,
+                Share sticker copies https://taperday.run for you, ready to paste into the platform’s Link sticker. This is the Taperday homepage,
                 not a public page exposing your run. Sharing availability depends on your device.
               </p>
             </>

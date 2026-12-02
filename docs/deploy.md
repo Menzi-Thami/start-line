@@ -302,8 +302,17 @@ environment. The sleep and allowance guidance below applies to that option, not 
 ## Keeping the free API awake
 
 On F1, Azure unloads the API after about 20 minutes without a request, and F1 has no Always On. **Production** is kept
-loaded for free by "Ops - Keep production API awake" (`.github/workflows/recap-wake.yml`), which pings it every 10
-minutes. Staging is deliberately left to sleep (below), so its first request after idle takes 30 to 40 seconds.
+loaded for free by an Application Insights **URL ping test**, `keep-taperday-api-awake` ([infra/keep-awake.bicep](../infra/keep-awake.bicep)),
+which calls `/health/live` every 5 minutes from one location. Staging is deliberately left to sleep (below), so its first
+request after idle takes 30 to 40 seconds.
+
+- **Why not only the GitHub schedule:** "Ops - Keep production API awake" (`.github/workflows/recap-wake.yml`) is set for
+  every 10 minutes, but GitHub ran it only 1 to 4 times a day in November 2026, so the API slept and morning reminders
+  went out late or not at all (telemetry on PR #340). The workflow stays as a free backup.
+- **Keep it a ping test.** Ping tests are free on Azure Monitor pricing and supported until 30 September 2028. A
+  *standard* test is billed per run (about $0.0008 in South Africa, roughly $7 a month at this frequency). Its results
+  add about 0.02 GB a month of logs, well inside the workspace's 5 GB free allowance and 0.15 GB daily cap. No alert rule
+  on it: those are billed. Before 2028, replace it with a free outside monitor (for example UptimeRobot's free plan).
 
 - The ping goes to `<apiUrl>/health/live`.
 - **`/health/live`, never `/health/ready`.** `live` runs no checks and never touches the database (`Program.cs`),

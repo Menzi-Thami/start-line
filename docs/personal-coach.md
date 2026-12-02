@@ -1,0 +1,55 @@
+# Personal coach (one runner, off by default)
+
+A weekly coach for **one** runner's private prescription plan, built from that runner's own watch data. It is the
+owner's own coach: switched on in App Service settings for one runner ID, and invisible to everyone else (the API answers
+404, Home shows nothing, the worker does nothing). It uses rules only: no AI service, no MCP, no cost.
+
+## What it does
+
+Every Monday morning (06:00–11:59 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
+review the week just gone:
+
+1. Reads the runner's runs (with their samples), resting heart rate, HRV status and sleep for that week and the four
+   before it, from Garmin's Personal API with the runner's own personal key (`GarminPersonalApi`). Nothing from Garmin is
+   stored: run files are read and dropped.
+2. Scores the week (`Domain/Coaching/PersonalCoach.cs`, every threshold a named constant with a test in
+   `PersonalCoachTests`):
+   - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;
+   - easy runs kept under the easy heart-rate cap (76.5% of max, long runs 5 beats more), more than 20% above it flagged;
+   - quality sessions: minutes actually run at the work pace or faster, under 60% flagged;
+   - training load this week against the four weeks before (Garmin's per-run training load);
+   - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
+   - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted flat half.
+3. Decides **ease**, **hold** or **progress**: ease when two reasons agree, or one repeats from the week before.
+4. Makes **at most one small change** to the current plan, in place (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`):
+   - ease: this week's easy and long runs 15% shorter (`LightestWeek`), or with three reasons, one quality session
+     becomes an easy run;
+   - time trial: Tempo, Interval and Race pace bands move by at most 8 s/km (and the words that quote them follow).
+   Never inside the last 14 days before the race, never on a day the runner already changed, never on gym, never more
+   volume than planned. Only sessions after today change; ids, dates, ticks, check-ins and gym completions stay. A
+   change the plan's own validation refuses is not made (the review still goes out, saying nothing changed).
+5. Keeps the review (`PersonalCoachWeek`, one row per runner and week, claimed first so it runs once) and each change
+   with the sessions it replaced (`SavedPlan.PrescriptionChanges`). Both are in the account export and go with the account.
+6. Queues a push (`NotificationKind.CoachReview`): "Your coach's week is ready", nothing about the plan, as private
+   plans require. Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
+
+If Garmin is unreachable the week is retried every 15 minutes the same morning, up to four times; the plan is untouched.
+
+This coach is the one exception to "the coach's calls use check-ins and uploads only": it is the owner's own coach, on
+the owner's own Garmin data, switched on by the owner. The rules-only weekly coach for every other runner is unchanged.
+
+## Switching it on (production only)
+
+App Service settings on the production API (never in the repository):
+
+| Setting | Value |
+|---|---|
+| `PersonalCoach__Enabled` | `true` |
+| `PersonalCoach__RunnerId` | the runner's Taperday ID (Runners.Id) |
+| `PersonalCoach__GarminApiKey` | the runner's Garmin Connect Personal API key (Garmin Connect, Settings, Personal API token): a secret |
+| `PersonalCoach__MaxHeartRate` | optional, used when the runner hasn't set one in Taperday |
+
+The runner also needs private plans turned on (`Runners.PrivatePrescriptionsEnabled`) and a current private plan.
+Garmin personal keys expire (30 days to a year): make a new one and replace the setting before it does. Garmin's Personal
+API only accepts TLS 1.3. To switch the coach off, set `PersonalCoach__Enabled` to `false` or remove the settings.
+Staging has none of these settings, so the coach never runs there.

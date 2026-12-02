@@ -1,5 +1,6 @@
 import { toTimeSpan } from './format'
 import type {
+  PersonalCoach,
   AcceptPrivacyRequest,
   Activity,
   ActivitySummary,
@@ -356,6 +357,8 @@ export const api = {
     retryStrava: (token: string) => request<{ retried: number }>('/api/v1/me/run-data/retry-strava', { method: 'POST' }, token),
     deleteActivities: (token: string, activityIds: readonly string[]) =>
       request<{ deleted: number }>('/api/v1/me/run-data/delete', { method: 'POST', body: JSON.stringify({ activityIds }) }, token),
+    /** The personal coach's latest weekly review and its changes. 404 for every runner it isn't switched on for. */
+    personalCoach: (token: string) => request<PersonalCoach>('/api/v1/me/personal-coach', { cache: 'no-store' }, token),
     /** One planned run of the runner's own saved plan as a .FIT workout, built on the server from the saved plan. */
     workoutFile: async (token: string, planId: string, date: string, type: string): Promise<Blob> => {
       const response = await fetch(`${BASE_URL}/api/v1/me/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(date)}/${encodeURIComponent(type)}/workout.fit`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })

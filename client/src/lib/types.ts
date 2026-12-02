@@ -113,3 +113,20 @@ export const SHORT_DAY: Record<DayOfWeek, string> = {
 
 export type NotificationPreferences = Schemas['NotificationPreferencesDto']
 
+/** The personal coach's weekly review (GET /me/personal-coach). Only the one runner it is switched on for gets one. */
+export interface PersonalCoachReview {
+  weekStart: string
+  verdict: 'Ease' | 'Hold' | 'Progress'
+  easeSignals: string[]
+  flags: string[]
+  wins: string[]
+  signals: { plannedKm: number; doneKm: number; runsDone: number; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
+  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces'; summary: string }
+  timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number } | null
+}
+
+export interface PersonalCoach {
+  latest: PersonalCoachReview | null
+  changes: { weekStart: string; at: string; kind: string; summary: string }[]
+}
+

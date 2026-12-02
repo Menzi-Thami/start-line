@@ -207,6 +207,8 @@ public sealed class PushSubscription
         NotificationKind.ShoeMileage => true,
         // One welcome, the evening before a new plan's first run: a device that allows notifications gets it.
         NotificationKind.FirstRun => true,
+        // The personal coach is one runner's own choice, switched on in the app's settings: every device of theirs gets it.
+        NotificationKind.CoachReview => true,
         _ => false,
     };
 

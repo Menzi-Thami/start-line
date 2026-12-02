@@ -132,6 +132,9 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
         var saved = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == delivery.SubjectId
             && p.RunnerId == device.RunnerId && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (saved is null) return null;
+        // The personal coach's ping: that the review is ready, never what it says or what the plan holds.
+        if (delivery.Kind == NotificationKind.CoachReview)
+            return new("Your coach's week is ready", "See what last week showed and what, if anything, changes this week.", "/?view=home", tag);
         if (delivery.Kind == NotificationKind.TrainingReview)
         {
             var week = DateOnly.ParseExact(delivery.EventKey, "yyyy-MM-dd", CultureInfo.InvariantCulture);

@@ -1,0 +1,73 @@
+using StartLine.Domain.Common;
+
+namespace StartLine.Domain.Coaching;
+
+public enum PersonalCoachWeekStatus
+{
+    /// <summary>Claimed by one app instance and being worked on.</summary>
+    Reviewing,
+
+    Done,
+
+    /// <summary>Failed (Garmin down, say); retried later the same morning, up to <see cref="PersonalCoachWeek.MaxAttempts"/>.</summary>
+    Failed,
+}
+
+/// <summary>
+/// One week's personal coach review. The row is claimed before the work (unique per runner and week), so a week is
+/// reviewed once however many app instances run the worker, and the review is kept to show on Home.
+/// </summary>
+public sealed class PersonalCoachWeek
+{
+    public const int MaxAttempts = 4;
+
+    private PersonalCoachWeek()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid RunnerId { get; private set; }
+
+    public DateOnly WeekStart { get; private set; }
+
+    public PersonalCoachWeekStatus Status { get; private set; }
+
+    public int Attempts { get; private set; }
+
+    public Guid? SavedPlanId { get; private set; }
+
+    public PersonalWeekReview? Review { get; private set; }
+
+    public DateTimeOffset ClaimedAt { get; private set; }
+
+    public DateTimeOffset? CompletedAt { get; private set; }
+
+    public bool CanRetry => Status == PersonalCoachWeekStatus.Failed && Attempts < MaxAttempts;
+
+    public static PersonalCoachWeek Claim(Guid runnerId, DateOnly weekStart, DateTimeOffset now)
+    {
+        if (runnerId == Guid.Empty) throw new DomainException("A coach week belongs to a runner.");
+        if (weekStart.DayOfWeek != DayOfWeek.Monday) throw new DomainException("A coach week starts on a Monday.");
+        return new PersonalCoachWeek
+        {
+            Id = Guid.NewGuid(),
+            RunnerId = runnerId,
+            WeekStart = weekStart,
+            Status = PersonalCoachWeekStatus.Reviewing,
+            Attempts = 1,
+            ClaimedAt = now,
+        };
+    }
+
+    public void Complete(Guid savedPlanId, PersonalWeekReview review, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(review);
+        SavedPlanId = savedPlanId;
+        Review = review;
+        Status = PersonalCoachWeekStatus.Done;
+        CompletedAt = now;
+    }
+
+    public void Failed() => Status = PersonalCoachWeekStatus.Failed;
+}

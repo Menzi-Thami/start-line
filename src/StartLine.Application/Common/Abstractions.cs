@@ -43,6 +43,8 @@ public interface IApplicationDbContext
 
     DbSet<WeeklyRecapDelivery> WeeklyRecapDeliveries { get; }
 
+    DbSet<PersonalCoachWeek> PersonalCoachWeeks { get; }
+
     DbSet<OnboardingDelivery> OnboardingDeliveries { get; }
 
     DbSet<AnnouncementDelivery> AnnouncementDeliveries { get; }

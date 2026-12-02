@@ -181,3 +181,8 @@ calendar shows Rest only inside a plan and recovery only on the recovery plan's 
 `docs/features/finish-line-api-contract.md`.
 
 Adaptive training is explicit preview/apply: see `docs/flexible-training-week.md`. Existing v1/v2 generator outputs remain unchanged.
+
+Personal coach (`Domain/Coaching/PersonalCoach.cs`, `Features/PersonalCoach`, `Infrastructure/PersonalCoach`): one
+runner's own weekly coach for their private prescription, from their own Garmin data, off unless App Service settings
+switch it on for one runner ID. Rules only (no AI); at most one small change a week, made in place on future sessions
+only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). See [docs/personal-coach.md](docs/personal-coach.md).

@@ -35,6 +35,8 @@ public sealed class DispatcherPipelineTests
             .AddSingleton(Substitute.For<IActivityFileReader>())
             .AddSingleton(Substitute.For<IWorkoutFileWriter>())
             .AddSingleton(Substitute.For<IGarminTrainingProvider>())
+            .AddSingleton(Substitute.For<StartLine.Application.Features.PersonalCoach.IPersonalCoachSettings>())
+            .AddSingleton(Substitute.For<StartLine.Application.Features.PersonalCoach.IPersonalTrainingData>())
             .AddSingleton(Substitute.For<IStravaApi>())
             .AddSingleton(Substitute.For<IStravaSettings>())
             .AddSingleton(Substitute.For<ITokenProtector>())

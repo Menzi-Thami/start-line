@@ -26,12 +26,12 @@ public sealed record NotificationPreferencesDto(bool RunCongratulations, bool Tr
 }
 
 public sealed record ReminderDeviceDto(Guid Id, string DeviceKey, TimeOnly RemindAt, bool WeekAhead, DateTimeOffset CreatedAt,
-    bool Daily = false, NotificationPreferencesDto? Preferences = null)
+    bool Daily = false, NotificationPreferencesDto? Preferences = null, bool MorningReminders = true)
 {
     public static ReminderDeviceDto From(PushSubscription s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        return new(s.Id, s.DeviceKey, s.RemindAt, s.WeekAhead, s.CreatedAt, s.Daily, NotificationPreferencesDto.From(s));
+        return new(s.Id, s.DeviceKey, s.RemindAt, s.WeekAhead, s.CreatedAt, s.Daily, NotificationPreferencesDto.From(s), s.MorningReminders);
     }
 }
 
@@ -78,10 +78,11 @@ internal sealed class GetRemindersHandler(IApplicationDbContext db, CurrentRunne
 /// <summary>
 /// Turns reminders on for this device, or changes its time or choice: the browser's push subscription (endpoint and
 /// keys), the local time for the day's run, and whether to hear about a new week on Mondays. The same device again
-/// updates its entry. A device someone else had reminders on moves to this runner: whoever signs in on it now gets them.
+/// updates its entry. RepairDeviceId reconnects an owned device without changing its preferences or delivery claims.
 /// </summary>
 public sealed record TurnOnRemindersCommand(string Endpoint, string P256dh, string Auth, TimeOnly RemindAt, bool WeekAhead,
-    bool Daily = false, NotificationPreferencesDto? Preferences = null) : IRequest<ReminderDeviceDto>;
+    bool Daily = false, NotificationPreferencesDto? Preferences = null, Guid? RepairDeviceId = null,
+    bool? MorningReminders = null) : IRequest<ReminderDeviceDto>;
 
 internal sealed class TurnOnRemindersValidator : AbstractValidator<TurnOnRemindersCommand>
 {
@@ -130,19 +131,29 @@ internal sealed class TurnOnRemindersHandler(
         var localNow = time.LocalNow(TimeProviderExtensions.ZoneOf(runner.TimeZone));
 
         var device = await db.PushSubscriptions.SingleOrDefaultAsync(s => s.DeviceKey == key, cancellationToken);
+        if (device is not null && device.RunnerId != runner.Id)
+        {
+            throw new ConflictException("reminders_account", "This notification connection belongs to another account. Sign in to that account to turn it off first.");
+        }
+
+        if (request.RepairDeviceId is { } repairId)
+        {
+            var repair = await db.PushSubscriptions.SingleOrDefaultAsync(s => s.Id == repairId && s.RunnerId == runner.Id, cancellationToken)
+                ?? throw new ConflictException("reminders_expired", "This device is no longer registered. Check its settings and turn reminders on again.");
+            if (device is not null && device.Id != repair.Id)
+                throw new ConflictException("reminders_device", "This connection is already registered to a different device. Reload Notifications before trying again.");
+            repair.Reconnect(key, address);
+            await db.SaveChangesAsync(cancellationToken);
+            return ReminderDeviceDto.From(repair);
+        }
+
         if (device is not null && device.RunnerId == runner.Id)
         {
             device.Change(address, remindAt, request.WeekAhead, localNow, request.Daily);
             request.Preferences?.Apply(device);
+            if (request.MorningReminders is { } morning) device.SetMorningReminders(morning);
             await db.SaveChangesAsync(cancellationToken);
             return ReminderDeviceDto.From(device);
-        }
-
-        if (device is not null)
-        {
-            // Someone else signed in on this device before. Their reminders here stop; this runner's start.
-            db.PushSubscriptions.Remove(device);
-            await db.SaveChangesAsync(cancellationToken);
         }
 
         if (await db.PushSubscriptions.CountAsync(s => s.RunnerId == runner.Id, cancellationToken) >= PushSubscription.MaxPerRunner)
@@ -152,6 +163,7 @@ internal sealed class TurnOnRemindersHandler(
 
         device = PushSubscription.Start(runner.Id, key, address, remindAt, request.WeekAhead, localNow, request.Daily);
         request.Preferences?.Apply(device);
+        if (request.MorningReminders is { } enabled) device.SetMorningReminders(enabled);
         db.PushSubscriptions.Add(device);
         await db.SaveChangesAsync(cancellationToken);
         return ReminderDeviceDto.From(device);

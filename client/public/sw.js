@@ -16,7 +16,7 @@
 // Bump VERSION to drop everything stored by an older worker.
 
 // Rotate the shell cache to evict old navigation responses whose metadata could retain callback query parameters.
-const VERSION = 'taperday-v4'
+const VERSION = 'taperday-v5'
 const SHELL = '/'
 const MAX_ASSETS = 60
 const OPENS_AT = '/?view=home'
@@ -119,6 +119,14 @@ self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data || {}
   const url = pageOf(data.url)
   event.waitUntil(event.action === 'tick' && typeof data.tick === 'string' ? tick(data.tick, url, event.notification.tag) : openPage(url))
+})
+
+// The worker has no sign-in token and cannot infer whose opt-in is still current. Tell open pages to recheck;
+// otherwise the next foreground visit detects the lost/rotated subscription and offers an authenticated repair.
+// Never silently re-enable a device, store credentials here or associate an endpoint with a different account.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then(windows => windows.forEach(client => client.postMessage({ type: 'push-subscription-changed' }))))
 })
 
 // What a notification carries: the page a tap opens and, on a "ran it?" prompt, its key and the "Tick it" button.

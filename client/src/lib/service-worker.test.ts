@@ -12,11 +12,13 @@ function worker(registeredAt = 'https://taperday.run/sw.js?api=https%3A%2F%2Fapi
   const shown: { title: string; options: Record<string, unknown> }[] = []
   const fetch = vi.fn(async () => answer)
   const openWindow = vi.fn(async () => null)
+  const postMessage = vi.fn()
+  const matchAll = vi.fn(async () => [] as { postMessage: typeof postMessage }[])
   const self = {
     location: new URL(registeredAt),
     addEventListener: (type: string, listener: Listener) => (listeners[type] = listener),
     registration: { showNotification: async (title: string, options: Record<string, unknown>) => void shown.push({ title, options }) },
-    clients: { matchAll: async () => [], openWindow, claim: async () => undefined },
+    clients: { matchAll, openWindow, claim: async () => undefined },
     skipWaiting: async () => undefined,
   }
   new Function('self', 'caches', 'fetch', source)(self, {}, fetch)
@@ -30,6 +32,11 @@ function worker(registeredAt = 'https://taperday.run/sw.js?api=https%3A%2F%2Fapi
     shown,
     fetch,
     openWindow,
+    changed: async () => {
+      matchAll.mockResolvedValueOnce([{ postMessage }])
+      await dispatch('pushsubscriptionchange', {})
+      return postMessage
+    },
     push: (message: object) => dispatch('push', { data: { json: () => message } }),
     click: (options: Record<string, unknown>, action = '') =>
       dispatch('notificationclick', { action, notification: { close: () => undefined, data: options.data, tag: options.tag } }),
@@ -39,6 +46,21 @@ function worker(registeredAt = 'https://taperday.run/sw.js?api=https%3A%2F%2Fapi
 const prompt = { title: 'Ran Tuesday’s Tempo?', body: 'A run from Strava matches it.', url: '/?view=home&tick=2026-10-20.Tempo', tag: 'tick-2026-10-20-Tempo', tick: 'the-key' }
 
 describe('the service worker', () => {
+  it('asks open pages to recheck a subscription change without registering or sending credentials', async () => {
+    const sw = worker()
+    const posted = await sw.changed()
+    expect(posted).toHaveBeenCalledWith({ type: 'push-subscription-changed' })
+    expect(sw.fetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the exact run link and test destination through notification taps', async () => {
+    const sw = worker()
+    for (const url of ['/?view=runs&run=synthetic-run', '/?view=account&settings=notifications']) {
+      await sw.push({ title: 'Test', body: 'Synthetic', url })
+      await sw.click(sw.shown.at(-1)!.options)
+      expect(sw.openWindow).toHaveBeenLastCalledWith(url)
+    }
+  })
   it('shows a "ran it?" prompt with a Tick it button, and a reminder without one', async () => {
     const sw = worker()
 

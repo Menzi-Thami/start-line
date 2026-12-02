@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
-import { api } from '../../lib/api-client'
-import { addressOf, currentSubscription, deviceKeyOf, notificationsBlocked, pushSupport, subscribe, unsubscribe } from '../../lib/push'
+import { api, ApiError } from '../../lib/api-client'
+import { addressOf, currentSubscription, deviceKeyOf, notificationsBlocked, pushSupport, subscribe, subscriptionNeedsRepair, unsubscribe } from '../../lib/push'
 import type { NotificationPreferences, ReminderDevice } from '../../lib/types'
+import { rememberDevice, rememberedDevice } from './device-binding'
 import { RunnerLoading } from '../shared/RunnerLoading'
 
 const DEFAULT_TIME = '06:00'
@@ -28,16 +29,8 @@ const offerDismissed = () => {
 type State =
   | { kind: 'loading' }
   | { kind: 'hidden' }
-  | { kind: 'ready'; publicKey: string; device: ReminderDevice | null }
+  | { kind: 'ready'; publicKey: string; device: ReminderDevice | null; registered: boolean; connected: boolean }
   | { kind: 'error'; message: string }
-
-/** This device's entry among the runner's, found by the hash of its push address. */
-async function thisDevice(devices: readonly ReminderDevice[]): Promise<ReminderDevice | null> {
-  const subscription = await currentSubscription().catch(() => null)
-  if (!subscription) return null
-  const key = await deviceKeyOf(subscription.endpoint)
-  return devices.find((d) => d.deviceKey === key) ?? null
-}
 
 /**
  * Account: reminders on this device, off until the runner turns them on. A notification at the time they pick on days
@@ -46,12 +39,26 @@ async function thisDevice(devices: readonly ReminderDevice[]): Promise<ReminderD
  */
 export function RemindersSection({ offer = false }: { offer?: boolean }) {
   const auth = useAuth()
+  return <DeviceRemindersSection key={auth.account?.id ?? auth.account?.email ?? 'signed-out'} offer={offer} />
+}
+
+function DeviceRemindersSection({ offer }: { offer: boolean }) {
+  const auth = useAuth()
+  const authRef = useRef<typeof auth | null>(auth)
+  const pending = useRef(false)
+  const epoch = useRef(0)
+  useEffect(() => {
+    authRef.current = auth
+    return () => { authRef.current = null; pending.current = false }
+  }, [auth])
+  const isCurrent = () => authRef.current === auth
   const support = pushSupport()
   const ids = { heading: useId(), toggle: useId(), time: useId(), week: useId(), daily: useId() }
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [time, setTime] = useState(DEFAULT_TIME)
   const [weekAhead, setWeekAhead] = useState(true)
   const [daily, setDaily] = useState(true)
+  const [morning, setMorning] = useState(true)
   const [preferences, setPreferences] = useState<NotificationPreferences>(NEW_PREFERENCES)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'done' | 'error'; text: string } | null>(null)
@@ -69,95 +76,177 @@ export function RemindersSection({ offer = false }: { offer?: boolean }) {
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      const token = await auth.getToken()
-      if (!token) throw new Error('Sign in again to see your reminders.')
-      const reminders = await api.me.reminders.get(token)
-      if (!reminders.available || !reminders.publicKey) return { kind: 'hidden' } as const
-      const device = support === 'supported' ? await thisDevice(reminders.devices) : null
-      return { kind: 'ready', publicKey: reminders.publicKey, device } as const
-    }
-    load()
-      .then((next) => {
-        if (cancelled) return
-        setState(next)
-        if (next.kind === 'ready' && next.device) {
-          setTime(next.device.remindAt.slice(0, 5))
-          setWeekAhead(next.device.weekAhead)
-          setDaily(next.device.daily ?? false)
-          setPreferences(next.device.preferences ?? EXISTING_PREFERENCES)
+      const pass = ++epoch.current
+      try {
+        const token = await auth.getToken()
+        if (!token) throw new Error('Sign in again to see your reminders.')
+        const reminders = await api.me.reminders.get(token)
+        if (cancelled || pass !== epoch.current || pending.current) return
+        if (!reminders.available || !reminders.publicKey) {
+          setState({ kind: 'hidden' })
+          return
         }
-      })
-      .catch(
-        (error: unknown) =>
-          !cancelled && setState({ kind: 'error', message: error instanceof Error ? error.message : 'Reminders didn’t load.' }),
-      )
+        // Failure to inspect the worker is an error, never evidence of an opted-out device.
+        const subscription = support === 'supported' ? await currentSubscription() : null
+        const key = subscription ? await deviceKeyOf(subscription.endpoint) : null
+        const matched = reminders.devices.find(d => d.deviceKey === key)
+        const remembered = rememberedDevice(auth.account?.id)
+        const registered = matched ?? reminders.devices.find(d => d.id === remembered?.id)
+        const device = registered ?? remembered
+        const connected = !!(registered && subscription && registered.deviceKey === key
+          && !subscriptionNeedsRepair(subscription, reminders.publicKey))
+        if (cancelled || pass !== epoch.current || pending.current) return
+        setState({ kind: 'ready', publicKey: reminders.publicKey, device, registered: !!registered, connected })
+        setBusy(false)
+        if (device) {
+          if (registered) rememberDevice(auth.account?.id, registered)
+          setTime(device.remindAt.slice(0, 5))
+          setWeekAhead(device.weekAhead)
+          setDaily(device.daily ?? false)
+          setMorning(device.morningReminders ?? true)
+          setPreferences(device.preferences ?? EXISTING_PREFERENCES)
+        }
+      } catch (error) {
+        if (!cancelled && pass === epoch.current && !pending.current) setState({ kind: 'error', message: error instanceof Error ? error.message : 'Reminders didn’t load.' })
+      }
+    }
+    const refresh = () => { if (document.visibilityState !== 'hidden' && !pending.current) void load() }
+    const changed = (event: MessageEvent) => { if (event.data?.type === 'push-subscription-changed') refresh() }
+    void load()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    navigator.serviceWorker?.addEventListener?.('controllerchange', refresh)
+    navigator.serviceWorker?.addEventListener?.('message', changed)
     return () => {
       cancelled = true
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      navigator.serviceWorker?.removeEventListener?.('controllerchange', refresh)
+      navigator.serviceWorker?.removeEventListener?.('message', changed)
     }
   }, [auth, support])
+
+  const keep = (publicKey: string, device: ReminderDevice) => {
+    rememberDevice(auth.account?.id, device)
+    setState({ kind: 'ready', publicKey, device, registered: true, connected: true })
+  }
 
   if (state.kind === 'hidden') return offer ? null : (
     <p className="callout">Notifications are not available yet. Taperday needs to finish setting up notification delivery. Your phone’s permission alone does not turn on reminders.</p>
   )
 
   const withToken = async (action: (token: string) => Promise<void>) => {
+    if (pending.current) return
+    pending.current = true
+    ++epoch.current
     setBusy(true)
     setMessage(null)
     try {
       const token = await auth.getToken()
       if (!token) throw new Error('Your sign-in has expired. Sign in again to carry on.')
+      if (!isCurrent()) return
       await action(token)
     } catch (error) {
+      if (!isCurrent()) return
       setMessage({ tone: 'error', text: error instanceof Error ? error.message : 'That didn’t work. Try again.' })
+      if (error instanceof ApiError && error.code === 'reminders_expired' && state.kind === 'ready') setState({ ...state, connected: false, registered: false })
       if (state.kind === 'ready' && state.device) {
         setTime(state.device.remindAt.slice(0, 5))
         setWeekAhead(state.device.weekAhead)
         setDaily(state.device.daily ?? false)
+        setMorning(state.device.morningReminders ?? true)
         setPreferences(state.device.preferences ?? EXISTING_PREFERENCES)
       }
     } finally {
-      setBusy(false)
+      if (isCurrent()) { pending.current = false; setBusy(false) }
     }
   }
 
-  const save = (publicKey: string, at: string, week: boolean, everyDay: boolean, prefs = preferences) =>
+  const save = (publicKey: string, at: string, week: boolean, everyDay: boolean, prefs = preferences, morningEnabled = morning) =>
     withToken(async (token) => {
       const subscription = await currentSubscription()
-      if (!subscription) throw new Error('This device’s reminders have expired. Turn reminders off and on to reconnect it.')
+      if (!isCurrent()) return
+      if (!subscription || state.kind !== 'ready' || !state.connected || !state.device
+        || await deviceKeyOf(subscription.endpoint) !== state.device.deviceKey || subscriptionNeedsRepair(subscription, publicKey)) {
+        if (state.kind === 'ready') setState({ ...state, connected: false })
+        throw new Error('This device’s reminders have expired. Tap Repair notification connection to reconnect it.')
+      }
       const address = addressOf(subscription)
-      const device = await api.me.reminders.turnOn(token, { ...address, remindAt: `${at}:00`, weekAhead: week, daily: everyDay, preferences: prefs })
-      setState({ kind: 'ready', publicKey, device })
+      const device = await api.me.reminders.turnOn(token, { ...address, remindAt: `${at}:00`, weekAhead: week, daily: everyDay, preferences: prefs, morningReminders: morningEnabled })
+      if (!isCurrent()) return
+      keep(publicKey, device)
       setPreferences(device.preferences ?? prefs)
     })
 
-  const turnOn = async (publicKey: string) => {
+  const turnOn = async (publicKey: string, repair = false) => {
+    if (pending.current) return
+    pending.current = true
+    ++epoch.current
     setBusy(true)
     setMessage(null)
     try {
       // Request permission directly from the tap, before token/network work can lose iOS user activation.
-      const address = await subscribe(publicKey)
+      const address = await subscribe(publicKey, state.kind === 'ready' ? state.device?.deviceKey : undefined, repair)
+      if (!isCurrent()) return
       const token = await auth.getToken()
       if (!token) throw new Error('Your sign-in has expired. Sign in again to carry on.')
-      const device = await api.me.reminders.turnOn(token, { ...address, remindAt: `${time}:00`, weekAhead, daily, preferences })
-      setState({ kind: 'ready', publicKey, device })
+      if (!isCurrent()) return
+      const device = await api.me.reminders.turnOn(token, { ...address, remindAt: `${time}:00`, weekAhead, daily,
+        preferences: repair && state.kind === 'ready' && state.registered ? undefined : preferences,
+        morningReminders: morning, ...(repair && state.kind === 'ready' && state.registered ? { repairDeviceId: state.device?.id } : {}) })
+      if (!isCurrent()) return
+      keep(publicKey, device)
+      setTime(device.remindAt.slice(0, 5))
+      setWeekAhead(device.weekAhead)
+      setDaily(device.daily ?? false)
+      setMorning(device.morningReminders ?? true)
+      setPreferences(device.preferences ?? preferences)
       setMessage({
         tone: 'done',
-        text: `Reminders are on. Morning reminders are set for around ${time} in your time zone${daily ? ', including recovery days' : ' on workout days'}.`,
+        text: repair ? 'Notification connection repaired. Send a test notification to check this device.'
+          : `Reminders are on.${morning ? ` Morning reminders are set for around ${time} in your time zone${daily ? ', including recovery days' : ' on workout days'}.` : ''}`,
       })
     } catch (error) {
+      if (!isCurrent()) return
+      if (error instanceof ApiError && error.code === 'reminders_expired' && state.kind === 'ready')
+        setState({ ...state, connected: false, registered: false })
       setMessage({ tone: 'error', text: error instanceof Error ? error.message : 'That didn’t work. Try again.' })
     } finally {
-      setBusy(false)
+      if (isCurrent()) { pending.current = false; setBusy(false) }
     }
   }
 
   const turnOff = (publicKey: string, device: ReminderDevice) =>
     withToken(async (token) => {
-      await unsubscribe()
       await api.me.reminders.turnOff(token, device.id)
-      setState({ kind: 'ready', publicKey, device: null })
+      if (!isCurrent()) return
+      rememberDevice(auth.account?.id, null)
+      await unsubscribe(device.deviceKey)
+      if (!isCurrent()) return
+      setState({ kind: 'ready', publicKey, device: null, registered: false, connected: false })
       setMessage({ tone: 'done', text: 'Reminders are off, and Taperday has forgotten this device.' })
     })
+
+  const sendTest = () => withToken(async token => {
+    if (state.kind !== 'ready' || !state.device || !state.connected) return
+    const subscription = await currentSubscription()
+    if (!isCurrent()) return
+    if (!subscription || await deviceKeyOf(subscription.endpoint) !== state.device.deviceKey
+      || subscriptionNeedsRepair(subscription, state.publicKey)) {
+      setState({ ...state, connected: false })
+      throw new Error('This device needs attention. Tap Repair notification connection, then send a test.')
+    }
+    const result = await api.me.reminders.test(token, state.device.id, state.device.deviceKey)
+    if (!isCurrent()) return
+    if (result.status === 'Accepted') {
+      setMessage({ tone: 'done', text: 'The push service accepted your test. Check this device for a Taperday notification. Acceptance does not confirm it appeared; check Focus and notification settings if it is missing.' })
+    } else if (result.status === 'PushUnavailable') {
+      throw new Error('The push service is unavailable. Wait a minute, then try another test. Your settings have been kept.')
+    } else {
+      setState({ ...state, connected: false, registered: result.status !== 'SubscriptionExpired' })
+      throw new Error('This notification connection needs repair. Tap Repair notification connection, then try another test.')
+    }
+  })
 
   const changePreferences = (patch: Partial<NotificationPreferences>) => {
     const next = { ...preferences, ...patch }
@@ -190,7 +279,7 @@ export function RemindersSection({ offer = false }: { offer?: boolean }) {
 
   return (
     <section className="section" aria-labelledby={ids.heading}>
-      <h3 id={ids.heading}>Reminders</h3>
+      <h3 id={ids.heading}>Notifications on this device</h3>
       <p>Reminders on this device, at times in your profile’s time zone.</p>
 
       {state.kind === 'loading' && <RunnerLoading label="Checking reminders…" compact />}
@@ -217,12 +306,29 @@ export function RemindersSection({ offer = false }: { offer?: boolean }) {
               id={ids.toggle}
               type="checkbox"
               role="switch"
-              checked={state.device !== null}
+              checked={state.registered}
               disabled={busy || state.device === null && !validPreferences}
-              onChange={(e) => void (e.target.checked ? turnOn(state.publicKey) : state.device && turnOff(state.publicKey, state.device))}
+              onChange={(e) => void (e.target.checked ? turnOn(state.publicKey, !!state.device) : state.device && turnOff(state.publicKey, state.device))}
             />
             Reminders on this device
           </label>
+          {state.device && !state.connected && <p className="callout">This device’s notification connection needs attention. Repair it to restore your saved choices.</p>}
+          <label className="session-done">
+            <input type="checkbox" checked={preferences.runCongratulations} disabled={busy} onChange={e => changePreferences({ runCongratulations: e.target.checked })} />
+            Run congratulations
+          </label>
+          <label className="session-done">
+            <input type="checkbox" checked={morning} disabled={busy} onChange={e => {
+              setMorning(e.target.checked)
+              if (state.device) void save(state.publicKey, time, weekAhead, daily, preferences, e.target.checked)
+            }} />
+            Daily workout reminders
+          </label>
+          <div className="notification-actions">
+            <button type="button" className="button button-quiet" disabled={busy || !state.connected} onClick={() => void sendTest()}>Send test notification</button>
+            <button type="button" className="button button-quiet" disabled={busy || !state.device} onClick={() => void turnOn(state.publicKey, true)}>Repair notification connection</button>
+          </div>
+          <p className="field-help">A test sends to this device now, including during quiet hours. Turn reminders on first. If a test is accepted but does not appear, check Focus and notification settings.</p>
           <div className="field">
             <label className="field-label" htmlFor={ids.time}>
               Morning reminder time
@@ -273,7 +379,6 @@ export function RemindersSection({ offer = false }: { offer?: boolean }) {
             <fieldset disabled={busy} className="notification-choices">
               <legend>Choose your updates</legend>
               {([
-                ['runCongratulations', 'Congratulations when a Strava run arrives'],
                 ['trainingReviews', 'Training adjustments ready to review'],
                 ['longRunPreparation', 'Preparation the evening before a long run'],
                 ['racePreparation', 'A checklist the evening before race day'],

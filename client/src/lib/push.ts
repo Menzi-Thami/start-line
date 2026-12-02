@@ -59,9 +59,20 @@ export async function deviceKeyOf(endpoint: string): Promise<string> {
  */
 async function registration(): Promise<ServiceWorkerRegistration> {
   const existing = await navigator.serviceWorker.getRegistration()
-  if (existing) return existing
-  if (import.meta.env.PROD) return navigator.serviceWorker.register(serviceWorkerUrl())
-  throw new PushError('Reminders work on the built site, where Taperday’s service worker runs.')
+  const worker = existing ?? (import.meta.env.PROD ? await navigator.serviceWorker.register(serviceWorkerUrl()) : null)
+  if (!worker) throw new PushError('Reminders work on the built site, where Taperday’s service worker runs.')
+  // subscribe() requires an active worker, including immediately after a first install or worker update.
+  if (!worker.active) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new PushError('Taperday’s notification worker is not ready. Keep the app open and try repairing again.')), 15_000)
+      })])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return worker
 }
 
 /** This device's push subscription, if the browser has one for Taperday. */
@@ -77,11 +88,16 @@ function sameKey(subscription: PushSubscription, publicKey: Uint8Array): boolean
   return held.length === publicKey.length && held.every((byte, i) => byte === publicKey[i])
 }
 
+export function subscriptionNeedsRepair(subscription: PushSubscription, publicKey: string): boolean {
+  return Notification.permission !== 'granted' || !sameKey(subscription, fromBase64Url(publicKey))
+    || subscription.expirationTime != null && subscription.expirationTime <= Date.now()
+}
+
 /**
  * Asks for permission (the browser's own prompt), then subscribes this device with Taperday's public key. An existing
  * subscription for the same key is reused; one for an old key is replaced.
  */
-export async function subscribe(publicKey: string): Promise<PushAddress> {
+export async function subscribe(publicKey: string, ownedDeviceKey?: string, renew = false): Promise<PushAddress> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') {
     throw new PushError(
@@ -93,8 +109,12 @@ export async function subscribe(publicKey: string): Promise<PushAddress> {
   const key = fromBase64Url(publicKey)
   const pushManager = (await registration()).pushManager
   let subscription = await pushManager.getSubscription()
-  if (subscription && !sameKey(subscription, key)) {
-    await subscription.unsubscribe()
+  const ownsSubscription = subscription && await deviceKeyOf(subscription.endpoint) === ownedDeviceKey
+  if (subscription && (renew && ownsSubscription || subscriptionNeedsRepair(subscription, publicKey))) {
+    // An old account may still own this browser endpoint. A repair must never revoke its connection.
+    if (!ownsSubscription)
+      throw new PushError('This browser has an existing notification connection. Sign in to the account that enabled it and turn reminders off first.')
+    if (!await subscription.unsubscribe()) throw new PushError('The old notification connection could not be released. Try repairing it again.')
     subscription = null
   }
   subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
@@ -110,7 +130,8 @@ export function addressOf(subscription: PushSubscription): PushAddress {
 }
 
 /** Ends this device's push subscription, so its address stops working for anyone. A failure leaves nothing to undo. */
-export async function unsubscribe(): Promise<void> {
+export async function unsubscribe(ownedDeviceKey?: string): Promise<void> {
   const subscription = await currentSubscription().catch(() => null)
+  if (subscription && ownedDeviceKey && await deviceKeyOf(subscription.endpoint) !== ownedDeviceKey) return
   await subscription?.unsubscribe().catch(() => false)
 }

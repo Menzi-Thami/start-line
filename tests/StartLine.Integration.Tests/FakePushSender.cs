@@ -14,11 +14,13 @@ public sealed class FakePushSender : IPushSender
 
     /// <summary>Endpoints the push service says have gone (the runner unsubscribed in the browser, or it expired).</summary>
     public ConcurrentDictionary<string, bool> Gone { get; } = new(StringComparer.Ordinal);
+    public ConcurrentDictionary<string, bool> Unavailable { get; } = new(StringComparer.Ordinal);
 
     public IReadOnlyList<PushMessage> To(string endpoint) => [.. Sent.Where(s => s.Device.Endpoint == endpoint).Select(s => s.Message)];
 
     public Task<bool> SendAsync(PushAddress device, PushMessage message, CancellationToken cancellationToken)
     {
+        if (Unavailable.ContainsKey(device.Endpoint)) throw new PushUnavailableException("Synthetic temporary failure.");
         if (Gone.ContainsKey(device.Endpoint))
         {
             return Task.FromResult(false);

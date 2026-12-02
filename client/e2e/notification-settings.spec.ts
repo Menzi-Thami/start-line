@@ -11,21 +11,40 @@ const preferences: NotificationPreferences = {
 }
 
 async function setup(page: Page) {
+  const publicKey = Buffer.from(new Uint8Array(65).fill(7)).toString('base64url')
   await page.addInitScript(({ endpoint }) => {
+    // Synthetic installed-PWA capability, including in emulated iOS. This is not physical delivery evidence.
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
+    let current: string | null = endpoint
+    const make = () => ({ endpoint: current!, expirationTime: null,
+      options: { applicationServerKey: new Uint8Array(65).fill(7).buffer },
+      getKey: (name: string) => new Uint8Array(name === 'auth' ? 16 : 65).buffer,
+      unsubscribe: async () => { current = null; return true },
+    })
     Object.defineProperty(window, 'PushManager', { configurable: true, value: class {} })
+    Object.defineProperty(window, 'Notification', { configurable: true, value: { permission: 'granted', requestPermission: async () => 'granted' } })
+    Object.defineProperty(window, 'notificationTestBrowser', { value: {
+      drop: () => { current = null },
+      rotate: () => { current = 'https://web.push.apple.com/synthetic-rotated-device' },
+    } })
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
-      value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({
-        endpoint, getKey: (name: string) => new Uint8Array(name === 'auth' ? 16 : 65).buffer,
-      }) } }) },
+      value: { getRegistration: async () => ({ active: {}, pushManager: {
+        getSubscription: async () => current ? make() : null,
+        subscribe: async () => { current = 'https://web.push.apple.com/synthetic-repaired-device'; return make() },
+      } }) },
     })
   }, { endpoint })
-  const key = createHash('sha256').update(endpoint).digest('hex')
+  let savedEndpoint = endpoint
+  let registered = true
   let saved = { ...preferences }
+  let morning = true
   let fail = false
+  let testStatus = 'Accepted'
+  const writes: Record<string, unknown>[] = []
   const inputs = { raceName: 'Parkrun PB', distanceKm: 5, raceDate: '2026-12-13', goalTime: '00:24:30', runDays: ['Tuesday', 'Thursday', 'Saturday', 'Sunday'], longRunDay: 'Sunday', planFrom: '2026-10-08', version: 1, experience: 'Regular' }
   const summary = { id: 'notification-plan', name: 'Parkrun PB', raceName: 'Parkrun PB', raceDate: '2026-12-13', createdAt: '2026-10-08T09:00:00Z', status: 'Active' }
-  const device = () => ({ id: 'notification-device', deviceKey: key, remindAt: '06:00:00', weekAhead: true, daily: true, createdAt: '2026-10-08T09:00:00Z', preferences: saved })
+  const device = () => ({ id: 'notification-device', deviceKey: createHash('sha256').update(savedEndpoint).digest('hex'), remindAt: '06:00:00', weekAhead: true, daily: true, morningReminders: morning, createdAt: '2026-10-08T09:00:00Z', preferences: saved })
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -36,23 +55,31 @@ async function setup(page: Page) {
     else if (path.endsWith('/coach') || path === '/api/v1/me/plans/notification-plan') data = { ...summary, inputs, plan, coaching: [] }
     else if (path.endsWith('/photo')) data = { dataUrl: null }
     else if (path.endsWith('/strava')) data = { available: true, connected: false }
-    else if (path.endsWith('/reminders')) data = { available: true, publicKey: 'synthetic-key', devices: [device()] }
+    else if (path.endsWith('/reminders')) data = { available: true, publicKey, devices: registered ? [device()] : [] }
     else if (path.endsWith('/reminders/devices') && request.method() === 'PUT') {
       if (fail) return route.fulfill({ status: 503, json: { title: 'Temporarily unavailable' } })
-      saved = request.postDataJSON().preferences
+      const body = request.postDataJSON()
+      writes.push(body)
+      savedEndpoint = body.endpoint
+      registered = true
+      if (!body.repairDeviceId) { saved = body.preferences; morning = body.morningReminders }
       data = device()
+    }
+    else if (path.endsWith('/test')) {
+      if (testStatus === 'SubscriptionExpired') registered = false
+      data = { status: testStatus }
     }
     await route.fulfill({ json: data })
   })
   await page.clock.install({ time: new Date('2026-10-18T08:00:00Z') })
-  return { saved: () => saved, fail: (value: boolean) => { fail = value } }
+  return { saved: () => saved, writes, fail: (value: boolean) => { fail = value }, status: (value: string) => { testStatus = value } }
 }
 
 test('notification choices survive reload and recover from a failed save @phone', async ({ page }, info) => {
   const state = await setup(page)
   await page.goto('http://127.0.0.1:5176/e2e/fixtures/plan-edit.html?view=account')
   await page.getByText('Notifications', { exact: true }).click()
-  // One switch and a morning time; everything else waits under More options.
+  // Core choices and connection controls stay visible; preparation and quiet hours wait under More options.
   await expect(page.getByLabel('Morning reminder time')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Quiet hours' })).toBeHidden()
   await page.getByText('More options', { exact: true }).click()
@@ -107,3 +134,47 @@ test('push destinations open preparation, weekly review and connection details @
   const connections = page.locator('details').filter({ has: page.locator('summary', { hasText: /^Connections$/ }) })
   await expect(connections).toHaveAttribute('open', '')
 })
+
+
+for (const theme of ['light', 'dark']) {
+  test(`repair and test a missing or rotated notification connection (${theme}) @phone`, async ({ page }, info) => {
+    const state = await setup(page)
+    await page.addInitScript(theme => localStorage.setItem('taperday:theme', theme), theme)
+    await page.goto('http://127.0.0.1:5176/e2e/fixtures/plan-edit.html?view=account&settings=notifications')
+    await page.getByRole('checkbox', { name: 'Run congratulations' }).uncheck()
+    await expect(page.getByRole('checkbox', { name: 'Run congratulations' })).toBeEnabled()
+    for (const change of ['drop', 'rotate'] as const) {
+      await page.evaluate(change => {
+        const browser = (window as unknown as { notificationTestBrowser: { drop: () => void; rotate: () => void } }).notificationTestBrowser
+        browser[change]()
+        window.dispatchEvent(new Event('focus'))
+      }, change)
+      await expect(page.getByText(/notification connection needs attention/)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Send test notification' })).toBeDisabled()
+      state.fail(true)
+      await page.getByRole('button', { name: 'Repair notification connection' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      state.fail(false)
+      await page.getByRole('button', { name: 'Repair notification connection' }).click()
+      await expect(page.getByRole('status')).toContainText('Notification connection repaired')
+      expect(state.writes.at(-1)?.repairDeviceId).toBe('notification-device')
+      await expect(page.getByRole('checkbox', { name: 'Run congratulations' })).not.toBeChecked()
+      await page.getByRole('button', { name: 'Send test notification' }).click()
+      await expect(page.getByRole('status')).toContainText('Acceptance does not confirm it appeared')
+    }
+    const section = page.locator('.reminder-settings')
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 1000 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+      await section.screenshot({ path: info.outputPath(`notification-repair-${theme}-${width}.png`) })
+    }
+    state.status('SubscriptionExpired')
+    await page.getByRole('button', { name: 'Send test notification' }).click()
+    await expect(page.getByRole('alert')).toContainText('connection needs repair')
+    await expect(page.getByRole('switch', { name: 'Reminders on this device' })).not.toBeChecked()
+    await page.getByRole('button', { name: 'Repair notification connection' }).click()
+    await expect(page.getByRole('status')).toContainText('Notification connection repaired')
+    expect(state.writes.at(-1)).not.toHaveProperty('repairDeviceId')
+    expect(state.saved().runCongratulations).toBe(false)
+  })
+}

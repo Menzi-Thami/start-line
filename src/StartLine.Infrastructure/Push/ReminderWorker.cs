@@ -170,7 +170,8 @@ internal sealed class ReminderScheduleInterceptor(ReminderSignal signal) : SaveC
         NotificationDelivery => entry.State == EntityState.Added,
         PushSubscription => entry.State == EntityState.Added
             || (entry.State == EntityState.Modified && entry.Properties.Any(p => p.IsModified
-                && p.Metadata.Name is not (nameof(PushSubscription.LastRemindedOn) or nameof(PushSubscription.LastTestPushAt) or nameof(PushSubscription.UpdatedAt)))),
+                && p.Metadata.Name is not (nameof(PushSubscription.LastRemindedOn) or nameof(PushSubscription.LastTestPushAt)
+                    or nameof(PushSubscription.LastManualTestPushAt) or nameof(PushSubscription.UpdatedAt)))),
         _ => false,
     };
 }

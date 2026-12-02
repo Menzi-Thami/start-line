@@ -37,6 +37,7 @@ import type {
   StravaStatus,
   TrainingPlan,
   TurnOnRemindersRequest,
+  TestNotificationResult,
 } from './types'
 import type {
   ChangeRecovery,
@@ -410,6 +411,9 @@ export const api = {
         request<ReminderDevice>('/api/v1/me/reminders/devices', { method: 'PUT', body: JSON.stringify(body) }, token),
       turnOff: (token: string, id: string) =>
         request<void>(`/api/v1/me/reminders/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
+      test: (token: string, id: string, deviceKey: string) =>
+        request<TestNotificationResult>(`/api/v1/me/reminders/devices/${encodeURIComponent(id)}/test`,
+          { method: 'POST', body: JSON.stringify({ deviceKey }) }, token),
     },
     strava: {
       status: (token: string) => request<StravaStatus>('/api/v1/me/sync/strava', {}, token),

@@ -48,6 +48,8 @@ public sealed class PushSubscription
 
     public bool Daily { get; private set; }
 
+    public bool MorningReminders { get; private set; } = true;
+
     public bool RunCongratulations { get; private set; } = true;
 
     public bool TrainingReviews { get; private set; }
@@ -69,6 +71,9 @@ public sealed class PushSubscription
 
     /// <summary>Last claimed one-off test slot; separate from daily reminders and preserved across server restarts.</summary>
     public DateTimeOffset? LastTestPushAt { get; private set; }
+
+    /// <summary>Durable cooldown for a runner's deliberate test, independent of scheduled diagnostics and daily sends.</summary>
+    public DateTimeOffset? LastManualTestPushAt { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -148,6 +153,29 @@ public sealed class PushSubscription
         }
 
         LastTestPushAt = slot;
+    }
+
+    public void SetMorningReminders(bool enabled) => MorningReminders = enabled;
+
+    /// <summary>Replace only the browser address. Preferences, event claims and reminder dates survive a repair.</summary>
+    public void Reconnect(string deviceKey, ProtectedPushAddress address)
+    {
+        if (deviceKey is not { Length: DeviceKeyLength }) throw new DomainException("A device needs its key.");
+        ArgumentNullException.ThrowIfNull(address);
+        if (string.IsNullOrEmpty(address.Endpoint) || string.IsNullOrEmpty(address.P256dh) || string.IsNullOrEmpty(address.Auth)
+            || address.Endpoint.Length > MaxProtectedLength || address.P256dh.Length > MaxProtectedLength || address.Auth.Length > MaxProtectedLength)
+            throw new DomainException("A device needs a valid push address and both keys.");
+        DeviceKey = deviceKey;
+        Endpoint = address.Endpoint;
+        P256dh = address.P256dh;
+        Auth = address.Auth;
+    }
+
+    public bool TryClaimManualTest(DateTimeOffset now)
+    {
+        if (LastManualTestPushAt is { } last && now < last.AddMinutes(1)) return false;
+        LastManualTestPushAt = now;
+        return true;
     }
 
     public void SetNotificationPreferences(bool congratulations, bool reviews, bool longRunPreparation, bool racePreparation,

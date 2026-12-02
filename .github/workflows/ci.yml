@@ -323,13 +323,18 @@ jobs:
           name: playwright-report-${{ matrix.shard }}
           path: client/playwright-report
 
+  # Each engine's suite runs serially (one worker, one shared fake API), so it is split into two shards that run side
+  # by side, as the end-to-end job is: about 180 tests in one job took 13-20 minutes on WebKit and hit the 20-minute limit
+  # whenever a runner was slow.
   connections:
-    name: connections (${{ matrix.project }})
+    name: connections (${{ matrix.project }} ${{ matrix.shard }}/2)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     strategy:
       fail-fast: false
       matrix:
+        project: [android-chromium, iphone-webkit, ipad-webkit, desktop-firefox]
+        shard: [1, 2]
         include:
           - project: android-chromium
             engine: chromium
@@ -393,13 +398,13 @@ jobs:
           cat "$RUNNER_TEMP/api-build.log" || true
           [ -f "$RUNNER_TEMP/api-build.exit" ] || { echo "::error::The API build did not finish in 5 minutes"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/api-build.exit")"
-      - run: npm run e2e:connections -- --project=${{ matrix.project }}
+      - run: npm run e2e:connections -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
         env:
           CI: true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: connection-qa-${{ matrix.project }}
+          name: connection-qa-${{ matrix.project }}-${{ matrix.shard }}
           path: |
             client/playwright-report
             client/test-results

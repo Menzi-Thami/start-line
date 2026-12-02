@@ -7,11 +7,12 @@ import { toBase64Url } from '../../lib/push'
 import type { NotificationPreferences, ReminderDevice, Reminders } from '../../lib/types'
 import { remindersOff, server } from '../../test/server'
 import { RemindersSection } from './Reminders'
+import { rememberDevice, rememberedDevice } from './device-binding'
 
 const auth: Auth = {
   enabled: true,
   loading: false,
-  account: { name: 'Thandi', email: 'thandi@example.com' },
+  account: { id: 'synthetic-account', name: 'Thandi', email: 'thandi@example.com' },
   error: null,
   signIn: () => undefined,
   signUp: () => undefined,
@@ -30,19 +31,20 @@ let thisPhone: ReminderDevice
 beforeAll(async () => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ENDPOINT))
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-  thisPhone = { id: 'device-1', deviceKey: hash, remindAt: '06:15:00', weekAhead: false, daily: false, createdAt: '2026-10-25T08:00:00Z' }
+  thisPhone = { id: 'device-1', deviceKey: hash, remindAt: '06:15:00', weekAhead: false, daily: false, morningReminders: true, createdAt: '2026-10-25T08:00:00Z' }
 })
 
 /** A browser that can take pushes: a service worker, its push manager and the Notification permission prompt. */
 function pushCapableBrowser(permission: NotificationPermission = 'granted', subscribed = false) {
   let current: PushSubscription | null = null
+  let endpoint = ENDPOINT
   const unsubscribe = vi.fn(() => {
     current = null
     return Promise.resolve(true)
   })
   const makeSubscription = (key: BufferSource) =>
     ({
-      endpoint: ENDPOINT,
+      endpoint,
       options: { applicationServerKey: key instanceof Uint8Array ? key.buffer : key, userVisibleOnly: true },
       getKey: (name: PushEncryptionKeyName) => new Uint8Array(name === 'p256dh' ? 65 : 16).fill(1).buffer,
       unsubscribe,
@@ -57,12 +59,15 @@ function pushCapableBrowser(permission: NotificationPermission = 'granted', subs
   }
   const requestPermission = vi.fn(() => Promise.resolve(permission))
   vi.stubGlobal('PushManager', class {})
-  vi.stubGlobal('Notification', { permission: 'default', requestPermission })
+  vi.stubGlobal('Notification', { permission, requestPermission })
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { getRegistration: () => Promise.resolve({ pushManager }) },
+    value: { getRegistration: () => Promise.resolve({ active: {}, pushManager }) },
   })
-  return { pushManager, requestPermission, unsubscribe }
+  return { pushManager, requestPermission, unsubscribe,
+    drop: () => { current = null },
+    rotate: () => { endpoint = 'https://web.push.apple.com/rotated-device'; current = makeSubscription(PUBLIC_KEY_BYTES) },
+  }
 }
 
 function section(reminders: Reminders, offer = false) {
@@ -71,9 +76,9 @@ function section(reminders: Reminders, offer = false) {
   server.use(
     http.get('*/api/v1/me/reminders', () => HttpResponse.json(reminders)),
     http.put('*/api/v1/me/reminders/devices', async ({ request }) => {
-      const body = (await request.json()) as { remindAt: string; weekAhead: boolean; daily: boolean; preferences?: NotificationPreferences }
+      const body = (await request.json()) as { remindAt: string; weekAhead: boolean; daily: boolean; preferences?: NotificationPreferences; repairDeviceId?: string }
       puts.push(body)
-      return HttpResponse.json({ ...thisPhone, remindAt: body.remindAt, weekAhead: body.weekAhead, daily: body.daily, preferences: body.preferences })
+      return HttpResponse.json({ ...thisPhone, remindAt: body.remindAt, weekAhead: body.weekAhead, daily: body.daily, preferences: body.repairDeviceId ? thisPhone.preferences : body.preferences })
     }),
     http.delete('*/api/v1/me/reminders/devices/:id', ({ params }) => {
       deletes.push(String(params.id))
@@ -89,6 +94,7 @@ function section(reminders: Reminders, offer = false) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/141.0 Mobile Safari/537.36')
 })
 
@@ -166,6 +172,7 @@ describe('reminders in Account', () => {
         remindAt: '06:30:00',
         weekAhead: true,
         daily: true,
+        morningReminders: true,
         preferences: {
           runCongratulations: true, trainingReviews: true, longRunPreparation: true,
           racePreparation: true, connectionAlerts: true, preparationAt: '18:00:00', quietStart: '22:00:00', quietEnd: '06:00:00',
@@ -181,7 +188,7 @@ describe('reminders in Account', () => {
     await waitFor(() => expect(screen.getByRole('switch')).toBeChecked())
     const preparation = screen.getByRole('checkbox', { name: 'Preparation the evening before a long run' })
     expect(preparation).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: 'Congratulations when a Strava run arrives' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Run congratulations' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Quiet hours' })).not.toBeChecked()
     await userEvent.click(preparation)
     await waitFor(() => expect(puts).toHaveLength(1))
@@ -279,5 +286,134 @@ describe('reminders in Account', () => {
 
     expect(await screen.findByText(/This browser can’t show notifications from websites/)).toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+})
+
+
+describe('notification connection recovery', () => {
+  it('does not create a second device if the endpoint rotates immediately before saving a preference', async () => {
+    const browser = pushCapableBrowser('granted', true)
+    const { puts } = section({ ...available, devices: [thisPhone] })
+    await waitFor(() => expect(screen.getByRole('switch')).toBeChecked())
+    browser.rotate()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Run congratulations' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Repair notification connection')
+    expect(puts).toHaveLength(0)
+    expect(screen.getByRole('checkbox', { name: 'Run congratulations' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Send test notification' })).toBeDisabled()
+  })
+
+  it('does not restore an opt-out from a stale foreground refresh when browser unsubscribe fails', async () => {
+    const browser = pushCapableBrowser('granted', true)
+    section({ ...available, devices: [thisPhone] })
+    await waitFor(() => expect(screen.getByRole('switch')).toBeChecked())
+    let finish!: () => void
+    const response = new Promise<void>(resolve => { finish = resolve })
+    const refresh = vi.fn(async () => { await response; return HttpResponse.json({ ...available, devices: [thisPhone] }) })
+    server.use(http.get('*/api/v1/me/reminders', refresh))
+    fireEvent.focus(window)
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    browser.unsubscribe.mockImplementationOnce(() => Promise.resolve(false))
+    await userEvent.click(screen.getByRole('switch'))
+    await screen.findByRole('status')
+    finish()
+    await waitFor(() => expect(screen.getByRole('switch')).not.toBeChecked())
+    expect(rememberedDevice(auth.account?.id)).toBeNull()
+  })
+
+  it.each(['missing', 'rotated'])('detects a %s subscription on return and repairs the owned device', async kind => {
+    const browser = pushCapableBrowser('granted', true)
+    const { puts } = section({ ...available, devices: [thisPhone] })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send test notification' })).toBeEnabled())
+    expect(rememberedDevice(auth.account?.id)?.id).toBe(thisPhone.id)
+    if (kind === 'missing') browser.drop()
+    else browser.rotate()
+    fireEvent.focus(window)
+    await screen.findByText(/notification connection needs attention/)
+    expect(screen.getByRole('button', { name: 'Send test notification' })).toBeDisabled()
+    expect(browser.requestPermission).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Repair notification connection' }))
+    expect(browser.requestPermission).toHaveBeenCalledOnce()
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({ repairDeviceId: thisPhone.id, remindAt: '06:15:00', weekAhead: false, daily: false })
+    if (kind === 'rotated') {
+      expect(puts[0]).toMatchObject({ endpoint: 'https://web.push.apple.com/rotated-device' })
+      expect(browser.unsubscribe).not.toHaveBeenCalled()
+    }
+    expect(await screen.findByRole('status')).toHaveTextContent('Notification connection repaired')
+  })
+
+  it('requires a deliberate tap after server expiry and keeps disabled categories and times', async () => {
+    const browser = pushCapableBrowser('granted', true)
+    rememberDevice(auth.account?.id, { ...thisPhone, morningReminders: false, preferences: {
+      runCongratulations: false, trainingReviews: false, longRunPreparation: false, racePreparation: false,
+      connectionAlerts: false, preparationAt: '17:00:00', quietStart: '21:00:00', quietEnd: '07:00:00',
+    } })
+    const { puts } = section(available)
+    await screen.findByText(/notification connection needs attention/)
+    expect(screen.getByRole('switch')).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Run congratulations' })).not.toBeChecked()
+    expect(browser.requestPermission).not.toHaveBeenCalled()
+    expect(puts).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Repair notification connection' }))
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toMatchObject({ morningReminders: false, remindAt: '06:15:00', preferences: { runCongratulations: false, quietStart: '21:00:00' } })
+    expect(puts[0]).not.toHaveProperty('repairDeviceId')
+  })
+
+  it('sends a server-backed test scoped to this device and does not claim display', async () => {
+    pushCapableBrowser('granted', true)
+    const sent: unknown[] = []
+    server.use(http.post('*/api/v1/me/reminders/devices/:id/test', async ({ request, params }) => {
+      sent.push({ id: params.id, body: await request.json() })
+      return HttpResponse.json({ status: 'Accepted' })
+    }))
+    section({ ...available, devices: [thisPhone] })
+    const test = await screen.findByRole('button', { name: 'Send test notification' })
+    await waitFor(() => expect(test).toBeEnabled())
+    await userEvent.click(test)
+    expect(await screen.findByRole('status')).toHaveTextContent('Acceptance does not confirm it appeared')
+    expect(sent).toEqual([{ id: thisPhone.id, body: { deviceKey: thisPhone.deviceKey } }])
+  })
+
+  it.each(['SubscriptionExpired', 'ConnectionBroken', 'PushUnavailable'])('handles %s without automatically replaying a test', async status => {
+    pushCapableBrowser('granted', true)
+    const send = vi.fn(() => HttpResponse.json({ status }))
+    server.use(http.post('*/api/v1/me/reminders/devices/:id/test', send))
+    section({ ...available, devices: [thisPhone] })
+    const test = await screen.findByRole('button', { name: 'Send test notification' })
+    await waitFor(() => expect(test).toBeEnabled())
+    await userEvent.click(test)
+    expect(await screen.findByRole('alert')).toHaveTextContent(status === 'PushUnavailable' ? 'Wait a minute' : 'connection needs repair')
+    if (status === 'PushUnavailable') expect(test).toBeEnabled()
+    else expect(test).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Repair notification connection' })).toBeEnabled()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('clears recovery intent when turned off, including when the subscription is missing', async () => {
+    const browser = pushCapableBrowser('granted', true)
+    const view = section({ ...available, devices: [thisPhone] })
+    await waitFor(() => expect(screen.getByRole('switch')).toBeChecked())
+    browser.drop()
+    await userEvent.click(screen.getByRole('switch'))
+    await screen.findByRole('status')
+    expect(rememberedDevice(auth.account?.id)).toBeNull()
+    view.unmount()
+    section(available)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Repair notification connection' })).toBeDisabled())
+  })
+
+  it('does not inherit recovery intent when another account signs in', async () => {
+    const browser = pushCapableBrowser('granted', true)
+    rememberDevice(auth.account?.id, thisPhone)
+    const view = section(available)
+    await screen.findByText(/notification connection needs attention/)
+    const other: Auth = { ...auth, account: { id: 'other-account', name: 'Other', email: null } }
+    view.rerender(<AuthContext.Provider value={other}><RemindersSection /></AuthContext.Provider>)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Repair notification connection' })).toBeDisabled())
+    expect(screen.getByRole('switch')).not.toBeChecked()
+    expect(browser.requestPermission).not.toHaveBeenCalled()
+    expect(view.puts).toHaveLength(0)
   })
 })

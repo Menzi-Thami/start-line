@@ -373,8 +373,9 @@ internal sealed class PushSubscriptionConfiguration : IEntityTypeConfiguration<P
         builder.Property(s => s.Auth).HasMaxLength(PushSubscription.MaxProtectedLength).IsRequired();
         builder.Property(s => s.Version).IsRowVersion();
         builder.Property(s => s.RunCongratulations).HasDefaultValue(true).HasSentinel(true);
+        builder.Property(s => s.MorningReminders).HasDefaultValue(true).HasSentinel(true);
         builder.Property(s => s.PreparationAt).HasDefaultValue(new TimeOnly(18, 0)).HasSentinel(new TimeOnly(18, 0));
-        // One entry per device, whoever is signed in on it.
+        // One entry per endpoint; an existing registration never transfers between accounts.
         builder.HasIndex(s => s.DeviceKey).IsUnique();
         builder.HasIndex(s => s.RunnerId);
     }

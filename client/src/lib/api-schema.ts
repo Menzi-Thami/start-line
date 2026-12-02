@@ -3253,6 +3253,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/reminders/devices/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TestNotificationRequest"];
+                    "text/json": components["schemas"]["TestNotificationRequest"];
+                    "application/*+json": components["schemas"]["TestNotificationRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["TestNotificationDto"];
+                        "application/json": components["schemas"]["TestNotificationDto"];
+                        "text/json": components["schemas"]["TestNotificationDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/reminders/devices/{id}": {
         parameters: {
             query?: never;
@@ -5829,6 +5907,8 @@ export interface components {
             /** @default false */
             daily: boolean;
             preferences?: null | components["schemas"]["NotificationPreferencesDto"];
+            /** @default true */
+            morningReminders: boolean;
         };
         RemindersDto: {
             available: boolean;
@@ -6363,6 +6443,14 @@ export interface components {
         };
         /** @enum {unknown} */
         SyncProvider: "Strava";
+        TestNotificationDto: {
+            status: components["schemas"]["TestNotificationStatus"];
+        };
+        TestNotificationRequest: {
+            deviceKey: string;
+        };
+        /** @enum {unknown} */
+        TestNotificationStatus: "Accepted" | "SubscriptionExpired" | "PushUnavailable" | "ConnectionBroken";
         TickPromptExportDto: {
             /** Format: uuid */
             planId: string;
@@ -6490,6 +6578,9 @@ export interface components {
             /** @default false */
             daily: boolean;
             preferences?: null | components["schemas"]["NotificationPreferencesDto"];
+            /** Format: uuid */
+            repairDeviceId?: null | string;
+            morningReminders?: null | boolean;
         };
         UnassignedRunDto: {
             /** Format: uuid */

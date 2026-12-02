@@ -171,7 +171,7 @@ dependencies
                         target has_any ("login.microsoftonline.com", "ciamlogin.com"), "Entra sign-in",
                         target)
 | extend period = iff(timestamp > ago(1d), "last24h", "prev7d"),
-         failed = toint(resultCode) >= 500 or toint(resultCode) == 429 or (isempty(resultCode) and success == false)
+         failed = toint(resultCode) >= 400 or (isempty(resultCode) and success == false)
 | summarize calls = count(), failures = countif(failed), p95ms = percentile(duration, 95) by service, period
 | summarize calls24h = maxif(calls, period == "last24h"), failures24h = maxif(failures, period == "last24h"),
             failRate24hPct = round(100.0 * maxif(failures, period == "last24h") / maxif(calls, period == "last24h"), 1),
@@ -258,3 +258,20 @@ request.
 - **EF Core logs every database command at Information.** Watch query 9. If the data volume nears the cap, raise
   `Microsoft.EntityFrameworkCore.Database.Command` to `Warning` in `appsettings.json`.
 - **Triage is daily and runs on the laptop.** Real-time cover comes from Failure Anomalies and the keep-awake ping only.
+
+### Push delivery investigation (#339)
+
+Query 5 includes HTTP 4xx rejections as failures. A 401/403 can indicate VAPID authentication trouble; 404/410 means an expired subscription, not a healthy send. Group push dependencies by status before diagnosing the cause. Never project dependency URLs, payloads, device/runner IDs, keys or exception text into a public report.
+
+```kusto
+dependencies
+| where timestamp > ago(8d)
+| where target has_any ("push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com")
+| extend provider = case(target has "push.apple.com", "Apple", target has "fcm.googleapis.com", "Google", target has "mozilla.com", "Mozilla", "Microsoft")
+| summarize attempts = count() by provider, resultCode, success, bin(timestamp, 1d)
+| order by timestamp asc
+```
+
+The sender also records `PushHost` and `PushStatus` on rejected sends, provider acceptance without claiming display, and uncertain network/timeouts without endpoint-bearing exception details. Worker errors still need checking even when dependency counts are zero: no dependency can mean no eligible event, a sleeping/failed worker, a missing registration, or a failure decrypting an address. It does not prove an Apple outage.
+
+Follow [the notification recovery investigation](qa/2026-12-02/notification-recovery.md) for evidence still required before calling this incident resolved.

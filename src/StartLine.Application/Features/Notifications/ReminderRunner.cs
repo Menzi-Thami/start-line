@@ -44,7 +44,7 @@ internal sealed partial class ReminderRunner(
         }
 
         var next = await additional.RunAsync(cancellationToken);
-        var devices = await db.PushSubscriptions.ToListAsync(cancellationToken);
+        var devices = await db.PushSubscriptions.Where(d => d.MorningReminders).ToListAsync(cancellationToken);
         if (devices.Count == 0)
         {
             return next;

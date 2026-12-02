@@ -121,17 +121,17 @@ public sealed class ReminderApiTests(RemindersFactory factory) : IClassFixture<R
     }
 
     [Fact]
-    public async Task A_device_moves_to_whoever_signs_in_on_it()
+    public async Task A_device_never_moves_to_another_account_on_sign_in()
     {
         var first = await factory.SignedUp();
         var second = await factory.SignedUp();
         var endpoint = RemindersFactory.NewEndpoint();
         await first.TurnOn(endpoint);
 
-        (await second.TurnOn(endpoint)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await second.TurnOn(endpoint)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
-        (await first.Reminders()).GetProperty("devices").GetArrayLength().ShouldBe(0);
-        (await second.Reminders()).GetProperty("devices").GetArrayLength().ShouldBe(1);
+        (await first.Reminders()).GetProperty("devices").GetArrayLength().ShouldBe(1);
+        (await second.Reminders()).GetProperty("devices").GetArrayLength().ShouldBe(0);
     }
 
     [Fact]

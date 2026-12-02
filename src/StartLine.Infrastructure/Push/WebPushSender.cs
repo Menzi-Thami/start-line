@@ -4,6 +4,7 @@ using System.Text.Json;
 using Lib.Net.Http.WebPush;
 using Lib.Net.Http.WebPush.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StartLine.Application.Features.Notifications;
 using WebPushMessage = Lib.Net.Http.WebPush.PushMessage;
@@ -15,7 +16,7 @@ namespace StartLine.Infrastructure.Push;
 /// Sends a push with the VAPID keys, encrypted for the device (aes128gcm), through the maintained
 /// <c>Lib.Net.Http.WebPush</c>. The payload is the message as JSON, which <c>client/public/sw.js</c> shows.
 /// </summary>
-internal sealed class WebPushSender(HttpClient http, IOptions<PushOptions> options) : IPushSender
+internal sealed partial class WebPushSender(HttpClient http, IOptions<PushOptions> options, ILogger<WebPushSender> logger) : IPushSender
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -24,6 +25,7 @@ internal sealed class WebPushSender(HttpClient http, IOptions<PushOptions> optio
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(message);
         var settings = options.Value;
+        var host = new Uri(device.Endpoint).Host;
         using var vapid = new VapidAuthentication(settings.PublicKey, settings.PrivateKey) { Subject = settings.Subject };
         var client = new PushServiceClient(http) { DefaultAuthentication = vapid, AutoRetryAfter = false };
         var subscription = new WebPushSubscription { Endpoint = device.Endpoint };
@@ -40,26 +42,40 @@ internal sealed class WebPushSender(HttpClient http, IOptions<PushOptions> optio
         try
         {
             await client.RequestPushMessageDeliveryAsync(subscription, push, cancellationToken);
+            LogAccepted(logger, host);
             return true;
         }
         catch (PushServiceClientException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         {
+            LogRejected(logger, host, (int)e.StatusCode);
             return false;
         }
         catch (PushServiceClientException e)
         {
+            LogRejected(logger, host, (int)e.StatusCode);
             // Not passed on as the inner exception: it carries the device's endpoint, which must never reach a log.
             throw new PushUnavailableException($"The push service answered {(int)e.StatusCode}.");
         }
-        catch (HttpRequestException e)
+        catch (HttpRequestException)
         {
-            throw new PushUnavailableException("The push service couldn't be reached.", e);
+            LogUncertain(logger, host);
+            throw new PushUnavailableException("The push service couldn't be reached.");
         }
-        catch (TaskCanceledException e) when (!cancellationToken.IsCancellationRequested)
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new PushUnavailableException("The push service didn't answer in time.", e);
+            LogUncertain(logger, host);
+            throw new PushUnavailableException("The push service didn't answer in time.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push service {PushHost} accepted a notification; device display is unverified")]
+    private static partial void LogAccepted(ILogger logger, string pushHost);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push service {PushHost} rejected a notification with HTTP {PushStatus}")]
+    private static partial void LogRejected(ILogger logger, string pushHost, int pushStatus);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Push service {PushHost} could not be reached or timed out; acceptance is unknown")]
+    private static partial void LogUncertain(ILogger logger, string pushHost);
 }
 
 /// <summary>

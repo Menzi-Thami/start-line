@@ -96,6 +96,7 @@ export type Reminders = Schemas['RemindersDto']
 export type CalendarLink = Schemas['CalendarLinkDto']
 export type ReminderDevice = Schemas['ReminderDeviceDto']
 export type TurnOnRemindersRequest = Schemas['TurnOnRemindersCommand']
+export type TestNotificationResult = Schemas['TestNotificationDto']
 
 /** Monday first, the way most runners plan a week. */
 export const WEEK: readonly DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']

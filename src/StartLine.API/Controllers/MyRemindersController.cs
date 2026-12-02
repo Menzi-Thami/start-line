@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using StartLine.Application.Common.Dispatcher;
 using StartLine.Application.Features.Notifications;
 
@@ -30,6 +31,16 @@ public sealed class MyRemindersController(IDispatcher dispatcher) : ControllerBa
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> TurnOn([FromBody] TurnOnRemindersCommand request, CancellationToken cancellationToken) =>
         Ok(await dispatcher.Send(request, cancellationToken));
+
+    /// <summary>Sends a deliberate test to the caller's current registered device; acceptance is not proof of display.</summary>
+    [HttpPost("devices/{id:guid}/test")]
+    [EnableRateLimiting(PresentationDependencyInjection.NotificationTestRateLimitPolicy)]
+    [ProducesResponseType<TestNotificationDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Test(Guid id, [FromBody] TestNotificationRequest request, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new SendTestNotificationCommand(id, request.DeviceKey), cancellationToken));
 
     /// <summary>Turns reminders off for one device and forgets its push address. Safe to repeat.</summary>
     [HttpDelete("devices/{id:guid}")]

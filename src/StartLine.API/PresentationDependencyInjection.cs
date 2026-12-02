@@ -30,6 +30,7 @@ internal static class PresentationDependencyInjection
     public const string UploadRateLimitPolicy = "uploads";
     public const string BulkUploadRateLimitPolicy = "bulk-uploads";
     public const string WebhookRateLimitPolicy = "webhooks";
+    public const string NotificationTestRateLimitPolicy = "notification-tests";
     public const string RunnerPolicy = "runner";
     public const string DefaultScope = "Plans.ReadWrite";
 
@@ -139,6 +140,14 @@ internal static class PresentationDependencyInjection
                 RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
+
+            o.AddPolicy(NotificationTestRateLimitPolicy, ctx =>
+                RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 3,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }));

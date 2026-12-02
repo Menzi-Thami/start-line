@@ -842,6 +842,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("nvarchar(3000)");
 
+                    b.Property<DateTimeOffset?>("LastManualTestPushAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateOnly?>("LastRemindedOn")
                         .HasColumnType("date");
 
@@ -850,6 +853,11 @@ namespace StartLine.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("LongRunPreparation")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("MorningReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("P256dh")
                         .IsRequired()

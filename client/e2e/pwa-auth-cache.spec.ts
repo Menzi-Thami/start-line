@@ -18,12 +18,12 @@ test('PWA shell never retains callback codes or private navigation URLs in cache
   await expect(page.locator('.masthead')).toBeVisible()
   await page.goto('/strava/callback?code=synthetic-qa-code&state=synthetic-qa-state')
   await expect.poll(() => page.evaluate(async () => {
-    const response = await (await caches.open('taperday-v4')).match('/')
+    const response = await (await caches.open('taperday-v5')).match('/')
     return response?.url
   })).toBe('')
   await page.goto('/?view=home&run=synthetic-private-run')
   const cached = await page.evaluate(async () => {
-    const cache = await caches.open('taperday-v4')
+    const cache = await caches.open('taperday-v5')
     const responses = await Promise.all((await cache.keys()).map(async key => ({ key: key.url, url: (await cache.match(key))!.url })))
     const shell = await cache.match('/')
     return { responses, html: await shell!.text(), contentType: shell!.headers.get('content-type'), contentEncoding: shell!.headers.get('content-encoding') }

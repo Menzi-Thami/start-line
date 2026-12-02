@@ -355,6 +355,15 @@ export const api = {
     retryStrava: (token: string) => request<{ retried: number }>('/api/v1/me/run-data/retry-strava', { method: 'POST' }, token),
     deleteActivities: (token: string, activityIds: readonly string[]) =>
       request<{ deleted: number }>('/api/v1/me/run-data/delete', { method: 'POST', body: JSON.stringify({ activityIds }) }, token),
+    /** One planned run of the runner's own saved plan as a .FIT workout, built on the server from the saved plan. */
+    workoutFile: async (token: string, planId: string, date: string, type: string): Promise<Blob> => {
+      const response = await fetch(`${BASE_URL}/api/v1/me/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(date)}/${encodeURIComponent(type)}/workout.fit`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+      if (!response.ok) {
+        const problem = await response.json().catch(() => null) as { errors?: Record<string, string[]> } | null
+        throw new ApiError(response.status === 401 ? 'Your sign-in has expired. Sign in again to carry on.' : problem?.errors?.session?.[0] ?? 'The download didn’t work. Try again in a moment.', response.status)
+      }
+      return response.blob()
+    },
     /** Every run as a CSV file (not JSON, so it skips the JSON request helper). */
     exportRuns: async (token: string): Promise<Blob> => {
       const response = await fetch(`${BASE_URL}/api/v1/me/run-data/export.csv`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })

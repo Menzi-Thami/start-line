@@ -471,7 +471,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
   return (
     <section className={`plan plan-on-${tab}${reveal ? ' plan-reveal' : ''}`} aria-labelledby="plan-title">
       {moveRequest && coach?.adjustments?.life && <MoveRunDialog key={moveRequest.id} from={moveRequest.from} to={moveRequest.to} plan={plan} units={units} actions={coach.adjustments.life} onClose={closeMove} />}
-      {detailDate && <Suspense fallback={<RunnerLoading label="Opening day…" compact />}><DaySummary dedicated key={`${planKey}|${detailDate}`} id={`${daySummaryId}-detail`} date={detailDate} today={today} plan={plan} units={units} done={effectiveDone} onDoneChange={updateDone} runs={runs} coach={coach} canCompleteRuns={canLogTraining} onOpenRun={onOpenRun} onClose={closeDay} onOpenStrength={openStrengthFromDay} onMove={moveEnabled ? (moveDate) => { requestMove(moveDate); closeDay() } : undefined} /></Suspense>}
+      {detailDate && <Suspense fallback={<RunnerLoading label="Opening day…" compact />}><DaySummary dedicated key={`${planKey}|${detailDate}`} id={`${daySummaryId}-detail`} date={detailDate} today={today} plan={plan} units={units} done={effectiveDone} onDoneChange={updateDone} runs={runs} coach={coach} canCompleteRuns={canLogTraining} onOpenRun={onOpenRun} onClose={closeDay} onOpenStrength={openStrengthFromDay} onMove={moveEnabled ? (moveDate) => { requestMove(moveDate); closeDay() } : undefined} savedPlanId={trainingEnded ? null : journeyPlanId} /></Suspense>}
       <div hidden={detailDate !== null}>
       {onBack && (
         <button type="button" className="plan-back" aria-label="Back to Home" onClick={onBack}>

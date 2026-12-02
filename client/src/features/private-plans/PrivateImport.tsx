@@ -3,7 +3,7 @@ import { useAuth } from '../../app/auth-context'
 import { api } from '../../lib/api-client'
 import type { TrainingPlan } from '../../lib/types'
 import { formatDate, formatDistance } from '../../lib/format'
-import { SessionSteps } from '../plan/SessionSteps'
+import { WorkoutCard } from '../plan/WorkoutCard'
 import { JOURNEY_CHANGED } from '../journey/useJourney'
 
 /** No file contents, preview tokens or prescriptions enter browser storage or URLs. */
@@ -59,7 +59,7 @@ export function PrivateImport() {
       <h4>{preview.plan.race.name} · {formatDate(preview.plan.race.date)}</h4>
       <p>{formatDate(preview.plan.startDate)} to race day · {preview.plan.weeks.length} weeks · {formatDistance(preview.plan.weeks.reduce((km, week) => km + week.plannedKm, 0), 'km')}</p>
       <details className="disclosure"><summary>Review every session</summary>
-        {preview.plan.weeks.map(week => <div key={week.number}><h5>Week {week.number} · {formatDistance(week.plannedKm, 'km')}</h5><ul>{week.sessions.map(session => <li key={session.prescriptionId ?? `${session.date}|${session.type}`}><strong>{formatDate(session.date)} · {session.title}</strong>{session.distanceKm > 0 ? ` · ${formatDistance(session.distanceKm, 'km')}` : ''}<p>{session.detail}</p>{session.steps.length > 0 && <SessionSteps steps={session.steps} units="km" />}</li>)}</ul></div>)}
+        {preview.plan.weeks.map(week => <div key={week.number}><h5>Week {week.number} · {formatDistance(week.plannedKm, 'km')}</h5><ul>{week.sessions.map(session => <li key={session.prescriptionId ?? `${session.date}|${session.type}`}><strong>{formatDate(session.date)} · {session.title}</strong>{session.distanceKm > 0 ? ` · ${formatDistance(session.distanceKm, 'km')}` : ''}{session.type === 'Strength' ? <p>{session.detail}</p> : <WorkoutCard session={session} units="km" showTitle={false} />}</li>)}</ul></div>)}
       </details>
       <label className="check-field"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I reviewed this prescription and agree to make it current{preview.replacesCurrent ? ', archiving my current plan and keeping its history' : ''}.</label>
       <div className="submit-row"><button type="button" className="button button-primary" disabled={!consent || busy} onClick={() => void activate()}>{busy ? 'Saving…' : 'Make prescription current'}</button><button type="button" className="button button-quiet" disabled={busy} onClick={() => { sequence.current++; setPreview(null); setConsent(false) }}>Cancel preview</button></div>

@@ -19,7 +19,8 @@ namespace StartLine.Application.Features.Notifications;
 /// and the runner's own clock. What it says comes from the plan and the runner's check-ins; the coach's call, the plan as
 /// the coach has it and the distance run are added only when <see cref="IPushSettings.IncludeRunData"/> is on, because
 /// they come from runs (Strava's among them). A reminder missed while the app slept goes out the next time this runs, as
-/// long as it's still that day where the runner is; each day's goes once at most.
+/// long as it's still that day where the runner is; each day's goes once at most. A private plan's reminder goes on the
+/// same days but says only that today's plan is ready, so its schedule never travels through a push service.
 /// </summary>
 internal sealed partial class ReminderRunner(
     IApplicationDbContext db,
@@ -63,7 +64,6 @@ internal sealed partial class ReminderRunner(
             var runner = runners.GetValueOrDefault(runnerDevices.Key);
             var zone = TimeProviderExtensions.ZoneOf(runner?.TimeZone ?? "");
             var saved = plans.SingleOrDefault(p => p.RunnerId == runnerDevices.Key);
-            if (saved?.Prescription is not null) continue;
             var plan = PlanAsWritten(saved);
             ReminderFacts? facts = null;
             foreach (var device in runnerDevices)
@@ -73,9 +73,13 @@ internal sealed partial class ReminderRunner(
                     && Reminders.DueDay(device, plan, localNow) is { } day
                     && TimeProviderExtensions.FromLocal(day.ToDateTime(device.RemindAt), zone) <= time.GetUtcNow())
                 {
-                    // Worked out once for all of a runner's devices: the coach's call is made at most once a week anyway.
-                    facts ??= await FactsAsync(saved, runner, plan!, day, cancellationToken);
-                    if (Reminders.For(facts, day, device.WeekAhead, device.Daily) is { } reminder && !await SendAsync(device, reminder, cancellationToken))
+                    // Worked out once for all of a runner's devices: the coach's call is made at most once a week anyway. A
+                    // private plan is reminded on the same days, but in words that carry nothing of its schedule, and its
+                    // facts stop at the plan itself: no coach's call or last week's runs are worked out for words never sent.
+                    var isPrivate = saved.Prescription is not null;
+                    facts ??= isPrivate ? new ReminderFacts(plan!, runner.Units) : await FactsAsync(saved, runner, plan!, day, cancellationToken);
+                    if (Reminders.For(facts, day, device.WeekAhead, device.Daily) is { } reminder
+                        && !await SendAsync(device, isPrivate ? Reminders.Private(reminder) : reminder, cancellationToken))
                     {
                         continue;
                     }

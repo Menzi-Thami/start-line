@@ -256,6 +256,48 @@ public sealed class ReminderSendingTests
         factory.Push.To(endpoint).ShouldHaveSingleItem().Title.ShouldBe("Recovery day");
     }
 
+    [Fact]
+    public async Task A_private_plan_is_reminded_on_its_run_days_without_its_schedule()
+    {
+        await using var factory = new RemindersFactory();
+        var client = await factory.SignedUp("Etc/UTC");
+        var id = (await client.GetFromJsonAsync<JsonElement>(ReminderClients.Url("/api/v1/me"))).GetProperty("id").GetGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            (await db.Runners.SingleAsync(r => r.Id == id)).SetPrivatePrescriptionsEnabled(true);
+            await db.SaveChangesAsync();
+        }
+
+        // The synthetic prescription runs on Tuesdays, Thursdays and Sundays from Thursday 8 October; Mondays are gym only.
+        var preview = await ReminderClients.Json(await client.PostAsJsonAsync(ReminderClients.Url("/api/v1/me/private-prescriptions/preview"), PrivatePrescriptionTests.Payload()));
+        (await client.PostAsJsonAsync(ReminderClients.Url($"/api/v1/me/private-prescriptions/{preview.GetProperty("importId").GetGuid()}/activate"),
+            new { token = preview.GetProperty("token").GetString(), consentToReplace = true })).EnsureSuccessStatusCode();
+        var endpoint = RemindersFactory.NewEndpoint();
+        (await client.TurnOn(endpoint)).EnsureSuccessStatusCode();
+        var sunday = new DateOnly(2026, 10, 11);
+
+        factory.Time.SetUtcNow(Utc(sunday, 6, 59));
+        await RunDue(factory);
+        factory.Push.To(endpoint).ShouldBeEmpty();
+
+        factory.Time.SetUtcNow(Utc(sunday, 7));
+        await RunDue(factory);
+        await RunDue(factory);
+        var sent = factory.Push.To(endpoint).ShouldHaveSingleItem();
+        sent.Title.ShouldBe(Reminders.PrivateTitle);
+        sent.Body.ShouldBe(Reminders.PrivateBody);
+
+        // Monday's gym session alone says nothing; Tuesday's run is reminded, in the same words.
+        factory.Time.SetUtcNow(Utc(sunday.AddDays(1), 12));
+        await RunDue(factory);
+        factory.Push.To(endpoint).Count.ShouldBe(1);
+        factory.Time.SetUtcNow(Utc(sunday.AddDays(2), 7));
+        await RunDue(factory);
+        factory.Push.To(endpoint).Count.ShouldBe(2);
+        factory.Push.To(endpoint).ShouldAllBe(m => m.Title == Reminders.PrivateTitle && m.Body == Reminders.PrivateBody && !m.Body.Contains("Synthetic"));
+    }
+
     // A 10K on Sunday 20 December, saved on Thursday 8 October (the factory's clock), so the plan starts Monday 12 October.
     private static readonly object TenK = new
     {

@@ -34,6 +34,17 @@ public static class Reminders
     public const string RaceTitle = "Race day";
     public const string NoCoachYet = "Open Taperday for your coach’s note on the week.";
 
+    /// <summary>What a private plan's reminder says, whatever the day holds: no session, distance or pace leaves the server.</summary>
+    public const string PrivateTitle = "Today’s plan is ready";
+    public const string PrivateBody = "Open Taperday to see what’s planned for today.";
+
+    /// <summary>The same reminder, on the same day, with the private schedule left out.</summary>
+    public static Reminder Private(Reminder reminder)
+    {
+        ArgumentNullException.ThrowIfNull(reminder);
+        return reminder with { Title = PrivateTitle, Body = PrivateBody };
+    }
+
     private const double KmPerMile = 1.609344;
 
     /// <summary>

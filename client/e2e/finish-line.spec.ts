@@ -333,7 +333,7 @@ test.describe('finish line journey', () => {
     await expect(page.locator('[data-date="2026-11-03"]')).toHaveClass(/is-outside/)
     await expect(page.locator('[data-date="2026-11-05"]')).toHaveClass(/is-rest/)
     await expect(page.locator('[data-date="2026-11-29"]')).toHaveClass(/is-recorded/)
-    await expect(page.locator('[data-date="2026-11-27"]')).toHaveAttribute('aria-label', '27 November: outside this plan')
+    await expect(page.locator('[data-date="2026-11-27"]')).toHaveAttribute('aria-label', '27 November: nothing planned')
     await page.screenshot({ path: shot('08-recovery-calendar-ended-mid-month-phone-light'), fullPage: true })
     await theme(page, 'dark')
     await page.screenshot({ path: shot('08-recovery-calendar-ended-mid-month-phone-dark'), fullPage: true })

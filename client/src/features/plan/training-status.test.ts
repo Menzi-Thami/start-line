@@ -27,13 +27,18 @@ describe('training status separates attendance from execution', () => {
 
 describe('calendar plan boundaries', () => {
   it('does not call a date after the plan a rest day', () => {
-    expect(dayStatus([], new Set(), [], false, false, false)).toEqual({ kind: 'outside', icon: '', label: 'Outside this plan' })
+    expect(dayStatus([], new Set(), [], false, false, false)).toEqual({ kind: 'outside', icon: '', label: 'Nothing planned' })
   })
   it('keeps unscheduled dates inside the plan as rest', () => {
     expect(dayStatus([], new Set(), [], false, false, true).kind).toBe('rest')
   })
   it('still shows an unplanned recorded run outside the plan', () => {
     expect(dayStatus([], new Set(), [], true, false, false).kind).toBe('recorded')
+  })
+  it('says "outside plan" only once a run is recorded on a date outside it', () => {
+    expect(dayStatus([], new Set(), [], false, false, false).label).not.toMatch(/outside/i)
+    expect(dayStatus([], new Set(), [], true, false, false).label).toBe('Outside plan · activity recorded')
+    expect(dayStatus([], new Set(), [], true, false, true).label).toBe('Activity recorded')
   })
 })
 

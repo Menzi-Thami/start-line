@@ -42,8 +42,10 @@ export function HomeWeek({ plan, week, today, units, runs, coach, onOpenPlan, on
         const actualKm = own?.distanceKm ?? recording?.distanceKm
         const duration = own?.duration ? parseTimeSpan(own.duration) : recording?.movingSeconds
         const known = actualKm != null || duration != null
-        const title = outside ? 'Outside this plan' : running.length ? running.map(session => session.title).join(' + ') : first ? 'Strength day' : 'Rest day'
-        const measure = outside ? 'Outside your training schedule' : known ? [actualKm != null ? formatDistance(actualKm, units) : '', duration != null ? `${formatDuration(duration)}${!own?.duration && recording ? ' moving' : ''}` : ''].filter(Boolean).join(' · ')
+        // Before the plan starts or after the race: say nothing about the plan unless a run was recorded that day.
+        const ranOutside = outside && runs.some(run => run.localDate === date && run.kind !== 'Other')
+        const title = outside ? (ranOutside ? 'Outside plan' : 'Nothing planned') : running.length ? running.map(session => session.title).join(' + ') : first ? 'Strength day' : 'Rest day'
+        const measure = outside ? (ranOutside ? 'Activity recorded' : 'No training scheduled') : known ? [actualKm != null ? formatDistance(actualKm, units) : '', duration != null ? `${formatDuration(duration)}${!own?.duration && recording ? ' moving' : ''}` : ''].filter(Boolean).join(' · ')
           : running.length ? `${formatDistance(running.reduce((sum, session) => sum + session.distanceKm, 0), units)} planned` : first ? strengthSummary(first) : 'No run scheduled'
         return <li key={date} className={date === today ? 'is-today' : undefined}>
           <button type="button" className="home-workout-button" data-date={date} disabled={outside} aria-current={date === today ? 'date' : undefined} onClick={() => recording ? onOpenRun(recording.id) : onOpenDay ? onOpenDay(date) : onOpenPlan()}>

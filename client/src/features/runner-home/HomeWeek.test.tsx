@@ -109,7 +109,16 @@ describe('Home weekly workouts', () => {
     const buttons = within(list).getAllByRole('button')
     expect(buttons[0]).toBeDisabled()
     expect(buttons[1]).toBeDisabled()
-    expect(buttons[0]).toHaveTextContent('Outside this plan')
+    expect(buttons[0]).toHaveTextContent('Nothing planned')
+    expect(buttons[0]).not.toHaveTextContent('Outside')
     expect(buttons[0]).not.toHaveTextContent('Rest day')
+  })
+
+  it('says a day was outside the plan only once a run was recorded on it', () => {
+    show({ plan: { ...plan, startDate: '2026-10-21' }, runs: [{ id: 'early', localDate: '2026-10-19', kind: 'Run', distanceKm: 5, movingSeconds: 1800, source: { kind: 'Upload' } } as never] })
+    const buttons = within(screen.getByRole('list', { name: 'This week’s workouts' })).getAllByRole('button')
+    expect(buttons[0]).toHaveTextContent('Outside plan')
+    expect(buttons[0]).toHaveTextContent('Activity recorded')
+    expect(buttons[1]).toHaveTextContent('Nothing planned')
   })
 })

@@ -129,7 +129,7 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
       <div className="day-summary-columns">
         <section aria-labelledby={`${id}-planned`} className="day-summary-section">
           <h4 id={`${id}-planned`}>Planned</h4>
-          {runSessions.length === 0 && <div className="day-summary-card"><h5>{inPlan ? (strengthSessions.length ? 'No run scheduled' : 'Rest day') : 'Outside this plan'}</h5><p>{inPlan ? (strengthSessions.length ? 'Strength is tracked separately from running.' : 'No workout scheduled.') : 'There are no scheduled sessions from this plan on this date.'}</p></div>}
+          {runSessions.length === 0 && <div className="day-summary-card"><h5>{inPlan ? (strengthSessions.length ? 'No run scheduled' : 'Rest day') : hasRecordedRun ? 'Outside plan' : 'Nothing planned'}</h5><p>{inPlan ? (strengthSessions.length ? 'Strength is tracked separately from running.' : 'No workout scheduled.') : hasRecordedRun ? 'This run was outside your plan’s dates. It stays in your running history.' : 'No training is scheduled for this day.'}</p></div>}
           {runSessions.map(session => {
             const entry = coach?.get(session)
             const complete = done.has(sessionKey(session))

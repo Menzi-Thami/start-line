@@ -211,7 +211,8 @@ public sealed record AccountExportDto(
     IReadOnlyList<CoachingDecisionExportDto>? CoachingDecisions = null,
     IReadOnlyList<ReadinessDto>? Readiness = null,
     Journey.JourneyExportDto? Journey = null,
-    AiCoachExportDto? AiCoach = null, IReadOnlyList<PrivateImportExportDto>? PrivateImports = null);
+    AiCoachExportDto? AiCoach = null, IReadOnlyList<PrivateImportExportDto>? PrivateImports = null,
+    IReadOnlyList<Domain.Coaching.PersonalWeekReview>? PersonalCoach = null);
 
 public sealed record PrivateImportExportDto(Guid Id, string Name, SavedPlanInputs Inputs, PrivatePrescription Prescription, DateTimeOffset ExpiresAt, Guid? ActivatedPlanId);
 
@@ -312,7 +313,9 @@ internal sealed class ExportAccountHandler(IApplicationDbContext db, CurrentRunn
                     .Select(u => new AiUsageExportDto(u.Day, u.Calls, u.InputTokens, u.OutputTokens)).ToListAsync(cancellationToken))) with
         {
             PrivateImports = await db.PrivatePlanImports.AsNoTracking().Where(i => i.RunnerId == runner.Id)
-            .Select(i => new PrivateImportExportDto(i.Id, i.Name, i.Inputs, i.Prescription, i.ExpiresAt, i.ActivatedPlanId)).ToListAsync(cancellationToken)
+            .Select(i => new PrivateImportExportDto(i.Id, i.Name, i.Inputs, i.Prescription, i.ExpiresAt, i.ActivatedPlanId)).ToListAsync(cancellationToken),
+            PersonalCoach = (await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == runner.Id && w.Review != null)
+                .OrderBy(w => w.WeekStart).Select(w => w.Review).ToListAsync(cancellationToken)).Select(r => r!).ToList(),
         };
     }
 

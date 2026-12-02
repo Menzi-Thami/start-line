@@ -1,0 +1,301 @@
+using Shouldly;
+using StartLine.Domain.Activities;
+using StartLine.Domain.Coaching;
+using StartLine.Domain.Common;
+using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
+
+namespace StartLine.Domain.Tests.Coaching;
+
+/// <summary>Synthetic runner and plan only: a Tuesday threshold session, a Wednesday easy run, a Sunday long run.</summary>
+public class PersonalCoachTests
+{
+    private static readonly DateOnly Week = new(2026, 11, 2);      // the Monday of the week reviewed
+    private static readonly DateOnly Today = Week.AddDays(7);      // the Monday after
+    private static readonly DateOnly Race = new(2027, 2, 27);
+    private static readonly PersonalCoachLimits Limits = PersonalCoachLimits.FromMaxHeartRate(196);
+
+    private static PrivateStep Easy(double km, PaceZone zone = PaceZone.Easy) => new(StepKind.Run, km, null, zone, 395, 435, "easy", 1, []);
+
+    private static PrivateSession Threshold(DateOnly date) => new(Guid.NewGuid(), date, SessionType.CruiseIntervals, "Threshold 3 x 8 min", 8, PaceZone.Tempo,
+    [
+        new(StepKind.WarmUp, 2, null, PaceZone.Easy, 395, 435, null, 1, []),
+        new(StepKind.Repeat, null, null, null, null, null, null, 3,
+        [
+            new(StepKind.Run, null, 480, PaceZone.Tempo, 298, 305, "comfortably hard", 1, []),
+            new(StepKind.Recover, null, 120, PaceZone.Recovery, 420, 480, "easy jog", 1, []),
+        ]),
+        new(StepKind.CoolDown, 2, null, PaceZone.Easy, 395, 435, null, 1, []),
+    ]);
+
+    private static PrivatePrescription Plan(DateOnly? raceDate = null, Func<DateOnly, PrivateSession?>? thursday = null)
+    {
+        var race = raceDate ?? Race;
+        List<PrivateSession> sessions = [];
+        for (var monday = Week.AddDays(-28); monday.AddDays(6) < race; monday = monday.AddDays(7))
+        {
+            sessions.Add(new(Guid.NewGuid(), monday, SessionType.Strength, "Upper body gym", 6, null, [], Gym: GymClass.Upper, DurationMinutes: 45));
+            sessions.Add(Threshold(monday.AddDays(1)));
+            sessions.Add(new(Guid.NewGuid(), monday.AddDays(2), SessionType.Easy, "Easy run", 3, PaceZone.Easy, [Easy(6)]));
+            if (thursday?.Invoke(monday.AddDays(3)) is { } t) sessions.Add(t);
+            sessions.Add(new(Guid.NewGuid(), monday.AddDays(6), SessionType.LongRun, "Long run", 4, PaceZone.LongRun, [Easy(12, PaceZone.LongRun)]));
+        }
+
+        sessions.Add(new(Guid.NewGuid(), race, SessionType.Race, "Race", 9, PaceZone.Race,
+            [new(StepKind.Run, 21.0975, null, PaceZone.Race, 308, 313, "goal half pace 5:08-5:13", 1, [])]));
+        return new(1, sessions, [.. Enum.GetValues<PaceZone>().Select(z => z switch
+        {
+            PaceZone.Tempo => new PrivatePace(z, 298, 305),
+            PaceZone.Interval => new PrivatePace(z, 275, 282),
+            PaceZone.Race => new PrivatePace(z, 308, 313),
+            _ => new PrivatePace(z, 395, 435),
+        })]);
+    }
+
+    /// <summary>A run built from (km, seconds per km, heart rate) pieces, sampled every 5 seconds.</summary>
+    private static PersonalRun Run(DateOnly date, double load, params (double Km, double Pace, int Hr)[] pieces)
+    {
+        var samples = new List<ActivitySample> { new(TimeSpan.Zero, 0, null, pieces[0].Hr) };
+        double t = 0, d = 0;
+        foreach (var (km, pace, hr) in pieces)
+        {
+            var end = d + (km * 1000);
+            while (d < end - 0.001)
+            {
+                t += 5;
+                d = Math.Min(end, d + (5000 / pace));
+                samples.Add(new ActivitySample(TimeSpan.FromSeconds(t), d, null, hr));
+            }
+        }
+
+        return new PersonalRun(date, pieces.Sum(p => p.Km), load, samples);
+    }
+
+    private static PersonalRun QualityDone(DateOnly date, double load = 120) =>
+        Run(date, load, (2, 420, 135), (1.6, 300, 176), (0.3, 450, 150), (1.6, 300, 178), (0.3, 450, 150), (1.6, 300, 180), (2, 420, 140));
+
+    private static List<PersonalRun> History(double load = 100) =>
+        [.. Enumerable.Range(1, 4).SelectMany(w => new[]
+        {
+            Run(Week.AddDays(-7 * w + 1), load, (10, 400, 145)),
+            Run(Week.AddDays(-7 * w + 6), load, (12, 420, 145)),
+        })];
+
+    private static List<PersonalRecovery> Recovery(Func<DateOnly, PersonalRecovery?>? thisWeek = null) =>
+        [.. Enumerable.Range(-28, 35).Select(i => Week.AddDays(i)).Select(d =>
+            (d >= Week ? thisWeek?.Invoke(d) : null) ?? new PersonalRecovery(d, 54, true, 7))];
+
+    private static PersonalWeekReview Review(PrivatePrescription plan, IEnumerable<PersonalRun> week, List<PersonalRun>? history = null,
+        List<PersonalRecovery>? recovery = null, PersonalWeekReview? previous = null, DateOnly? race = null) =>
+        PersonalCoach.Review(new PersonalWeekInput(Week, Today, race ?? Race, plan, [.. (history ?? History()), .. week],
+            recovery ?? Recovery(), Limits, new HashSet<DateOnly>(), previous));
+
+    private static IEnumerable<PersonalRun> AsPlanned(double load = 100, int easyHr = 140) =>
+    [
+        QualityDone(Week.AddDays(1), load),
+        Run(Week.AddDays(2), load / 2, (6, 420, easyHr)),
+        Run(Week.AddDays(6), load, (12, 420, 145)),
+    ];
+
+    [Fact]
+    public void Easy_heart_rate_cap_is_about_76_percent_of_max_and_long_runs_five_beats_more()
+    {
+        Limits.EasyHeartRateCap.ShouldBe(150);
+        Limits.LongRunHeartRateCap.ShouldBe(155);
+    }
+
+    [Fact]
+    public void A_week_run_as_planned_with_easy_runs_easy_and_work_at_pace_progresses_without_changing_anything()
+    {
+        // 80 + 40 + 80 this week against 200 a week before: a steady load.
+        var review = Review(Plan(), AsPlanned(load: 80));
+
+        review.Verdict.ShouldBe(PersonalVerdict.Progress);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+        review.Flags.ShouldBeEmpty();
+        review.Wins.ShouldContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+        review.Signals.RunsDone.ShouldBe(3);
+    }
+
+    [Fact]
+    public void An_easy_run_above_the_cap_is_flagged_and_the_week_holds()
+    {
+        var review = Review(Plan(), AsPlanned(load: 110, easyHr: 160));
+
+        review.Verdict.ShouldBe(PersonalVerdict.Hold);
+        review.Flags.ShouldContain(f => f.Contains("above 150 bpm", StringComparison.Ordinal));
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+    }
+
+    [Fact]
+    public void Two_reasons_to_ease_make_this_week_fifteen_percent_lighter_and_never_more()
+    {
+        var review = Review(Plan(), AsPlanned(load: 300), recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+
+        review.Verdict.ShouldBe(PersonalVerdict.Ease);
+        review.EaseSignals.Count.ShouldBe(2);
+        review.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
+        review.Change.WeekStart.ShouldBe(Today);
+        review.Change.Factor.ShouldBe(PersonalCoach.LightestWeek);
+    }
+
+    [Fact]
+    public void One_reason_to_ease_is_a_one_off_until_it_shows_again_the_next_week()
+    {
+        var shortSleep = Recovery(d => new PersonalRecovery(d, 54, true, 5));
+        var once = Review(Plan(), AsPlanned(load: 110), recovery: shortSleep);
+        once.Verdict.ShouldBe(PersonalVerdict.Hold);
+        once.Change.Kind.ShouldBe(CoachChangeKind.None);
+
+        var twice = Review(Plan(), AsPlanned(load: 110), recovery: shortSleep, previous: once);
+        twice.Verdict.ShouldBe(PersonalVerdict.Ease);
+        twice.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
+    }
+
+    [Fact]
+    public void Three_reasons_to_ease_turn_this_weeks_next_quality_session_into_an_easy_run()
+    {
+        var plan = Plan();
+        var review = Review(plan, AsPlanned(load: 300), recovery: Recovery(d => new PersonalRecovery(d, 62, true, 5)));
+
+        review.EaseSignals.Count.ShouldBe(3);
+        review.Change.Kind.ShouldBe(CoachChangeKind.EasyInstead);
+        review.Change.SessionId.ShouldBe(plan.Sessions.Single(s => s.Date == Today.AddDays(1)).Id);
+    }
+
+    [Fact]
+    public void A_quality_session_well_short_of_its_pace_counts_as_a_reason_to_ease()
+    {
+        var slow = new[] { Run(Week.AddDays(1), 100, (10, 380, 160)), Run(Week.AddDays(2), 50, (6, 420, 140)), Run(Week.AddDays(6), 100, (12, 420, 145)) };
+        var review = Review(Plan(), slow);
+
+        review.Flags.ShouldContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+        review.EaseSignals.ShouldContain(s => s.Contains("quality session", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_time_trial_moves_the_quality_paces_part_way_at_most_eight_seconds_a_week()
+    {
+        var plan = Plan(thursday: d => d == Week.AddDays(3)
+            ? new PrivateSession(Guid.NewGuid(), d, SessionType.Tempo, "Checkpoint: 5 km time trial", 9, PaceZone.Race,
+                [Easy(2), new(StepKind.Run, 5, null, PaceZone.Race, 270, 320, "time trial", 1, []), Easy(1)])
+            : null);
+        var week = AsPlanned(load: 110).Append(Run(Week.AddDays(3), 120, (2, 420, 140), (5, 252, 185), (1, 420, 150)));
+
+        var review = Review(plan, week);
+
+        review.TimeTrial.ShouldNotBeNull().Metres.ShouldBe(5000);
+        review.TimeTrial.Seconds.ShouldBeInRange(1255, 1265);
+        review.Change.Kind.ShouldBe(CoachChangeKind.Paces);
+        review.Change.PaceShiftSeconds.ShouldBe(PersonalCoach.MaxPaceShiftAfterTimeTrial);
+    }
+
+    [Fact]
+    public void Nothing_changes_inside_the_last_two_weeks_before_the_race()
+    {
+        var race = Today.AddDays(10);
+        var review = Review(Plan(race), AsPlanned(load: 300), recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)), race: race);
+
+        review.Verdict.ShouldBe(PersonalVerdict.Ease);
+        review.Change.ShouldBe(CoachChange.None);
+    }
+
+    [Fact]
+    public void An_easy_run_done_a_day_later_still_counts_for_its_session()
+    {
+        var moved = new[] { QualityDone(Week.AddDays(1), 110), Run(Week.AddDays(3), 55, (6, 420, 140)), Run(Week.AddDays(6), 110, (12, 420, 145)) };
+        var review = Review(Plan(), moved);
+
+        review.Sessions.Single(s => s.Date == Week.AddDays(2)).DoneOn.ShouldBe(Week.AddDays(3));
+        review.Signals.RunsDone.ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_lighter_week_shortens_only_easy_and_long_running_after_today_and_keeps_every_session_id()
+    {
+        var plan = Plan();
+        var change = new CoachChange(CoachChangeKind.LighterWeek, Today, PersonalCoach.LightestWeek);
+
+        var revised = PrescriptionRevision.Apply(plan, change, Today, new HashSet<DateOnly>());
+
+        revised.Sessions.Select(s => s.Id).ShouldBe(plan.Sessions.Select(s => s.Id));
+        revised.Sessions.Single(s => s.Date == Today.AddDays(2)).DistanceKm.ShouldBe(5.1, 0.001);
+        revised.Sessions.Single(s => s.Date == Today.AddDays(6)).DistanceKm.ShouldBe(10.2, 0.001);
+        PrescriptionRevision.Same(revised.Sessions.Single(s => s.Date == Today.AddDays(1)), plan.Sessions.Single(s => s.Date == Today.AddDays(1))).ShouldBeTrue();
+        PrescriptionRevision.Same(revised.Sessions.Single(s => s.Date == Today.AddDays(9)), plan.Sessions.Single(s => s.Date == Today.AddDays(9))).ShouldBeTrue();
+        Should.NotThrow(() => PrescriptionRevision.EnsureOnlyFutureChanged(plan, revised, Today));
+    }
+
+    [Fact]
+    public void Lighter_than_fifteen_percent_is_refused()
+    {
+        Should.Throw<DomainException>(() => PrescriptionRevision.Apply(Plan(), new CoachChange(CoachChangeKind.LighterWeek, Today, 0.7), Today, new HashSet<DateOnly>()));
+    }
+
+    [Fact]
+    public void Easy_instead_keeps_the_sessions_id_and_date_so_nothing_else_loses_track_of_it()
+    {
+        var plan = Plan();
+        var tuesday = plan.Sessions.Single(s => s.Date == Today.AddDays(1));
+
+        var revised = PrescriptionRevision.Apply(plan, new CoachChange(CoachChangeKind.EasyInstead, SessionId: tuesday.Id), Today, new HashSet<DateOnly>());
+
+        var eased = revised.Sessions.Single(s => s.Id == tuesday.Id);
+        eased.Date.ShouldBe(tuesday.Date);
+        eased.Type.ShouldBe(SessionType.Easy);
+        eased.TargetRpe.ShouldBe(3);
+        PrivatePrescription.IsHard(eased).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_pace_shift_moves_quality_bands_and_the_words_that_quote_them_but_not_easy_paces()
+    {
+        var plan = Plan();
+
+        var revised = PrescriptionRevision.Apply(plan, new CoachChange(CoachChangeKind.Paces, PaceShiftSeconds: 5), Today, new HashSet<DateOnly>());
+
+        revised.Paces.Single(p => p.Zone == PaceZone.Race).ShouldBe(new PrivatePace(PaceZone.Race, 303, 308));
+        revised.Paces.Single(p => p.Zone == PaceZone.Easy).ShouldBe(new PrivatePace(PaceZone.Easy, 395, 435));
+        var race = revised.Sessions.Single(s => s.Type == SessionType.Race).Steps[0];
+        race.FastestSecondsPerKm.ShouldBe(303);
+        race.Effort.ShouldBe("goal half pace 5:03-5:08");
+        // Sessions already run keep the paces they were run at.
+        revised.Sessions.Single(s => s.Date == Week.AddDays(1)).Steps[1].Steps[0].FastestSecondsPerKm.ShouldBe(298);
+        Should.NotThrow(() => PrescriptionRevision.EnsureOnlyFutureChanged(plan, revised, Today));
+    }
+
+    [Fact]
+    public void A_revision_that_touches_today_or_earlier_is_refused()
+    {
+        var plan = Plan();
+        var lastSunday = plan.Sessions.Single(s => s.Date == Week.AddDays(6));
+        var edited = plan with { Sessions = [.. plan.Sessions.Select(s => s.Id == lastSunday.Id ? s with { Steps = [Easy(20, PaceZone.LongRun)] } : s)] };
+
+        Should.Throw<DomainException>(() => PrescriptionRevision.EnsureOnlyFutureChanged(plan, edited, Today));
+    }
+
+    [Fact]
+    public void The_coach_changes_a_saved_private_plan_in_place_once_a_week()
+    {
+        var plan = Plan();
+        var saved = SavedPlan.CreatePrivate(Guid.NewGuid(), "Synthetic half", new SavedPlanInputs(null, "Synthetic half", 21.0975, Race,
+            TimeSpan.FromMinutes(110), [DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Sunday], DayOfWeek.Sunday, 30, Experience.Regular, [], Week.AddDays(-28)), plan);
+        var id = saved.Id;
+        var change = new CoachChange(CoachChangeKind.LighterWeek, Today, PersonalCoach.LightestWeek, Summary: "Lighter");
+        var revised = PrescriptionRevision.Apply(plan, change, Today, new HashSet<DateOnly>());
+
+        saved.ReviseByCoach(revised, new PrescriptionChange(Week, DateTimeOffset.UnixEpoch, change.Kind, change.Summary, [], plan.Paces), Today);
+
+        saved.Id.ShouldBe(id);
+        saved.Prescription.ShouldBeSameAs(revised);
+        saved.PrescriptionChanges.Count.ShouldBe(1);
+        Should.Throw<DomainException>(() => saved.ReviseByCoach(revised, new PrescriptionChange(Week, DateTimeOffset.UnixEpoch, change.Kind, "", [], plan.Paces), Today));
+    }
+
+    [Fact]
+    public void Daniels_vdot_matches_the_published_table()
+    {
+        Daniels.Vdot(5000, 24 * 60).ShouldBe(40.2, 0.1);
+        (Daniels.RaceSeconds(Daniels.Vdot(5000, 24 * 60), 21097.5) / 60).ShouldBe(110.4, 0.3);
+    }
+}

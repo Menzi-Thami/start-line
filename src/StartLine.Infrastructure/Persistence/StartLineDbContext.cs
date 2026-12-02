@@ -36,6 +36,8 @@ public sealed class StartLineDbContext(DbContextOptions<StartLineDbContext> opti
 
     public DbSet<WeeklyRecapDelivery> WeeklyRecapDeliveries => Set<WeeklyRecapDelivery>();
 
+    public DbSet<PersonalCoachWeek> PersonalCoachWeeks => Set<PersonalCoachWeek>();
+
     public DbSet<OnboardingDelivery> OnboardingDeliveries => Set<OnboardingDelivery>();
 
     public DbSet<AnnouncementDelivery> AnnouncementDeliveries => Set<AnnouncementDelivery>();

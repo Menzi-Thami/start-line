@@ -75,6 +75,7 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
         PrivatePlanJson.Property(builder.Property(p => p.Prescription));
         PrivatePlanJson.Property(builder.Property(p => p.GymCompletions).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.GymMoves).HasDefaultValueSql("N'[]'"));
+        PrivatePlanJson.Property(builder.Property(p => p.PrescriptionChanges).HasDefaultValueSql("N'[]'"));
         builder.Property(p => p.Adjustments).HasConversion(
             changes => JsonSerializer.Serialize(changes, (JsonSerializerOptions?)null),
             json => JsonSerializer.Deserialize<IReadOnlyList<SessionRevision>>(json, (JsonSerializerOptions?)null)!)
@@ -439,6 +440,23 @@ internal sealed class TickPromptConfiguration : IEntityTypeConfiguration<TickPro
         builder.HasIndex(p => new { p.SavedPlanId, p.Date, p.SessionType }).IsUnique();
         builder.HasIndex(p => p.Date);
         builder.HasOne<SavedPlan>().WithMany().HasForeignKey(p => p.SavedPlanId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class PersonalCoachWeekConfiguration : IEntityTypeConfiguration<PersonalCoachWeek>
+{
+    public void Configure(EntityTypeBuilder<PersonalCoachWeek> builder)
+    {
+        builder.ToTable("PersonalCoachWeeks");
+        builder.HasKey(w => w.Id);
+        builder.Property(w => w.Id).ValueGeneratedNever();
+        builder.Property(w => w.Status).HasConversion<string>().HasMaxLength(16);
+        builder.Ignore(w => w.CanRetry);
+        PrivatePlanJson.Property(builder.Property(w => w.Review));
+
+        // The claim: one review per runner per week, whichever instance gets there first. The runner going takes theirs.
+        builder.HasIndex(w => new { w.RunnerId, w.WeekStart }).IsUnique();
+        builder.HasOne<Runner>().WithMany().HasForeignKey(w => w.RunnerId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

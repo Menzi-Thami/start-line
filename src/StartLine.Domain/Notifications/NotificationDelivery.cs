@@ -15,6 +15,9 @@ public enum NotificationKind
 
     /// <summary>The evening before the plan's first run. Once per plan, to every device that allows notifications.</summary>
     FirstRun,
+
+    /// <summary>The personal coach's weekly review is ready. Says nothing about the plan itself.</summary>
+    CoachReview,
 }
 
 /// <summary>A per-device event and delivery claim. Payloads and provider secrets are never stored here.</summary>

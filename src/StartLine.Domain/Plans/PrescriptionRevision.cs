@@ -1,0 +1,126 @@
+using System.Text.RegularExpressions;
+using StartLine.Domain.Coaching;
+using StartLine.Domain.Common;
+using StartLine.Domain.Running;
+
+namespace StartLine.Domain.Plans;
+
+/// <summary>
+/// Changes a private prescription in place, from tomorrow on only. Every session up to and including today, the race,
+/// gym sessions and every session id stay exactly as they were, so ticks, check-ins, gym completions and moves still line up.
+/// </summary>
+public static partial class PrescriptionRevision
+{
+    private static readonly PaceZone[] QualityZones = [PaceZone.Tempo, PaceZone.Interval, PaceZone.Race];
+    private const double FastestPaceSeconds = 90;
+
+    /// <summary>The runs a lighter week shortens. Quality sessions (and their warm-ups) stay as they are.</summary>
+    private static readonly SessionType[] EasyOrLong = [SessionType.Easy, SessionType.Recovery, SessionType.EasyWithStrides, SessionType.Shakeout,
+        SessionType.MediumLongRun, SessionType.LongRun, SessionType.LongRunFastFinish, SessionType.LongRunRacePace];
+
+    public static PrivatePrescription Apply(PrivatePrescription prescription, CoachChange change, DateOnly today, IReadOnlySet<DateOnly> protectedDates)
+    {
+        ArgumentNullException.ThrowIfNull(prescription);
+        ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(protectedDates);
+        bool Changeable(PrivateSession s) => s.Date > today && s.Type != SessionType.Strength && !protectedDates.Contains(s.Date);
+        switch (change.Kind)
+        {
+            case CoachChangeKind.None:
+                return prescription;
+            case CoachChangeKind.LighterWeek:
+                if (change.WeekStart is not { } monday || change.Factor is not (>= PersonalCoach.LightestWeek and < 1))
+                    throw new DomainException("A lighter week needs its Monday and a factor between 0.85 and 1.");
+                return prescription with
+                {
+                    Sessions = [.. prescription.Sessions.Select(s => Changeable(s) && EasyOrLong.Contains(s.Type) && s.Date >= monday && s.Date < monday.AddDays(7)
+                        ? s with { Steps = [.. s.Steps.Select(step => Shorter(step, change.Factor!.Value))] } : s)],
+                };
+            case CoachChangeKind.EasyInstead:
+                var target = prescription.Sessions.SingleOrDefault(s => s.Id == change.SessionId);
+                if (target is null || !Changeable(target) || target.Type == SessionType.Race)
+                    throw new DomainException("Only a future, unchanged quality session can become an easy run.");
+                var easy = prescription.Paces.Single(p => p.Zone == PaceZone.Easy);
+                var km = Math.Round(Math.Max(4, target.DistanceKm * 0.75), 1);
+                var replacement = target with
+                {
+                    Type = SessionType.Easy,
+                    Title = "Easy run (eased by your coach)",
+                    TargetRpe = 3,
+                    Zone = PaceZone.Easy,
+                    Steps = [new PrivateStep(StepKind.Run, km, null, PaceZone.Easy, easy.FastestSecondsPerKm, easy.SlowestSecondsPerKm, "easy, conversational", 1, [])],
+                };
+                return prescription with { Sessions = [.. prescription.Sessions.Select(s => s.Id == target.Id ? replacement : s)] };
+            case CoachChangeKind.Paces:
+                if (change.PaceShiftSeconds is not { } shift || Math.Abs(shift) > PersonalCoach.MaxPaceShiftAfterTimeTrial || shift == 0)
+                    throw new DomainException($"Paces move by 1 to {PersonalCoach.MaxPaceShiftAfterTimeTrial} seconds per kilometre at a time.");
+                return prescription with
+                {
+                    Paces = [.. prescription.Paces.Select(p => QualityZones.Contains(p.Zone) ? Faster(p, shift) : p)],
+                    Sessions = [.. prescription.Sessions.Select(s => Changeable(s) || (s.Type == SessionType.Race && s.Date > today)
+                        ? s with { Steps = [.. s.Steps.Select(step => Faster(step, shift))] } : s)],
+                };
+            default:
+                throw new DomainException("Unknown coach change.");
+        }
+    }
+
+    /// <summary>Throws unless every session up to and including today, every gym session and the race are unchanged.</summary>
+    public static void EnsureOnlyFutureChanged(PrivatePrescription before, PrivatePrescription after, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var was = before.Sessions.ToDictionary(s => s.Id);
+        var now = after.Sessions.ToDictionary(s => s.Id);
+        if (!was.Keys.ToHashSet().SetEquals(now.Keys))
+            throw new DomainException("A revision keeps every session; it never adds or removes one.");
+        foreach (var (id, old) in was)
+        {
+            var updated = now[id];
+            var mayChange = old.Date > today && updated.Date == old.Date && old.Type is not (SessionType.Strength or SessionType.Race);
+            if (!mayChange && !Same(old, updated) && !(old.Type == SessionType.Race && old.Date > today && SameExceptPace(old, updated)))
+                throw new DomainException("Only sessions after today can change; past sessions, gym and the race stay as they were.");
+        }
+    }
+
+    private static PrivateStep Shorter(PrivateStep step, double factor) =>
+        step.Kind == StepKind.Repeat || step.DistanceKm is not { } km || step.Zone is not (PaceZone.Easy or PaceZone.LongRun or PaceZone.Recovery)
+            ? step
+            : step with { DistanceKm = Math.Max(0.5, Math.Round(km * factor, 2)) };
+
+    private static PrivatePace Faster(PrivatePace pace, int shift) =>
+        pace with { FastestSecondsPerKm = Math.Max(FastestPaceSeconds, pace.FastestSecondsPerKm - shift), SlowestSecondsPerKm = Math.Max(FastestPaceSeconds, pace.SlowestSecondsPerKm - shift) };
+
+    private static PrivateStep Faster(PrivateStep step, int shift)
+    {
+        if (step.Kind == StepKind.Repeat) return step with { Steps = [.. step.Steps.Select(s => Faster(s, shift))] };
+        if (step.Zone is not { } zone || !QualityZones.Contains(zone) || step.FastestSecondsPerKm is not { } fast || step.SlowestSecondsPerKm is not { } slow) return step;
+        var newFast = Math.Max(FastestPaceSeconds, fast - shift);
+        var newSlow = Math.Max(FastestPaceSeconds, slow - shift);
+        // Words that quote the old band ("goal half pace 5:08-5:13") quote the new one.
+        var effort = step.Effort is null ? null : PaceBand().Replace(step.Effort, $"{PersonalCoach.Clock(newFast)}-{PersonalCoach.Clock(newSlow)}");
+        return step with { FastestSecondsPerKm = newFast, SlowestSecondsPerKm = newSlow, Effort = effort };
+    }
+
+    private static bool SameExceptPace(PrivateSession a, PrivateSession b) =>
+        a.Date == b.Date && a.Type == b.Type && a.Title == b.Title && a.Steps.Count == b.Steps.Count
+        && a.Steps.Zip(b.Steps).All(p => p.First.Kind == p.Second.Kind && p.First.DistanceKm.Equals(p.Second.DistanceKm));
+
+    /// <summary>Two sessions are the same, step by step (records compare lists by reference, so this compares them by value).</summary>
+    public static bool Same(PrivateSession a, PrivateSession b) =>
+        a.Id == b.Id && a.Date == b.Date && a.Type == b.Type && a.Title == b.Title && a.TargetRpe == b.TargetRpe && a.Zone == b.Zone
+        && a.Notes == b.Notes && a.Gym == b.Gym && a.DurationMinutes == b.DurationMinutes && a.ReducedLoad == b.ReducedLoad
+        && a.Steps.Count == b.Steps.Count && a.Steps.Zip(b.Steps).All(p => Same(p.First, p.Second));
+
+    private static bool Same(PrivateStep a, PrivateStep b) =>
+        a.Kind == b.Kind && a.DistanceKm.Equals(b.DistanceKm) && a.DurationSeconds.Equals(b.DurationSeconds) && a.Zone == b.Zone
+        && a.FastestSecondsPerKm.Equals(b.FastestSecondsPerKm) && a.SlowestSecondsPerKm.Equals(b.SlowestSecondsPerKm)
+        && a.Effort == b.Effort && a.Times == b.Times && a.Steps.Count == b.Steps.Count && a.Steps.Zip(b.Steps).All(p => Same(p.First, p.Second));
+
+    [GeneratedRegex(@"\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}", RegexOptions.CultureInvariant, 200)]
+    private static partial Regex PaceBand();
+}
+
+/// <summary>One coach change to a private plan, kept with the sessions it replaced so it can be explained and undone.</summary>
+public sealed record PrescriptionChange(DateOnly WeekStart, DateTimeOffset At, CoachChangeKind Kind, string Summary,
+    IReadOnlyList<PrivateSession> Before, IReadOnlyList<PrivatePace> PacesBefore);

@@ -1,0 +1,402 @@
+using System.Globalization;
+using StartLine.Domain.Activities;
+using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
+
+namespace StartLine.Domain.Coaching;
+
+public enum PersonalVerdict
+{
+    /// <summary>Recovery or load says back off: next week gets lighter.</summary>
+    Ease,
+
+    /// <summary>Keep the plan as written and fix the things flagged.</summary>
+    Hold,
+
+    /// <summary>Everything went well: the plan already builds, so it stays as written.</summary>
+    Progress,
+}
+
+public enum CoachChangeKind
+{
+    None,
+
+    /// <summary>The easy and long running of one week scaled down (never below <see cref="PersonalCoach.LightestWeek"/>).</summary>
+    LighterWeek,
+
+    /// <summary>One quality session becomes an easy run.</summary>
+    EasyInstead,
+
+    /// <summary>The Tempo, Interval and Race pace bands move after a time trial (capped per week).</summary>
+    Paces,
+}
+
+/// <summary>A run from the runner's watch: when, how far, the watch's training load and its samples.</summary>
+public sealed record PersonalRun(DateOnly Date, double Kilometres, double TrainingLoad, IReadOnlyList<ActivitySample> Samples);
+
+/// <summary>One night and morning: resting heart rate, whether HRV was in its balanced range, hours slept.</summary>
+public sealed record PersonalRecovery(DateOnly Date, int? RestingHeartRate, bool? HrvBalanced, double? SleepHours);
+
+/// <summary>The heart-rate caps that keep easy days easy.</summary>
+public sealed record PersonalCoachLimits(int EasyHeartRateCap, int LongRunHeartRateCap)
+{
+    /// <summary>Easy at about 76.5% of max heart rate, long runs 5 beats more: 150 and 155 for a max of 196.</summary>
+    public static PersonalCoachLimits FromMaxHeartRate(int maxHeartRate) =>
+        new((int)Math.Round(maxHeartRate * 0.765), (int)Math.Round(maxHeartRate * 0.765) + 5);
+}
+
+/// <param name="WeekStart">Monday of the week being reviewed.</param>
+/// <param name="Today">The runner's local today (the Monday after that week): only sessions after it may change.</param>
+/// <param name="Runs">Runs from four weeks before <paramref name="WeekStart"/> to the end of that week.</param>
+/// <param name="Recovery">Daily recovery for the same span.</param>
+/// <param name="ProtectedDates">Dates the runner already changed themselves: the coach leaves those sessions alone.</param>
+/// <param name="Previous">Last week's review, for "the same signal two weeks running".</param>
+public sealed record PersonalWeekInput(
+    DateOnly WeekStart,
+    DateOnly Today,
+    DateOnly RaceDate,
+    PrivatePrescription Plan,
+    IReadOnlyList<PersonalRun> Runs,
+    IReadOnlyList<PersonalRecovery> Recovery,
+    PersonalCoachLimits Limits,
+    IReadOnlySet<DateOnly> ProtectedDates,
+    PersonalWeekReview? Previous);
+
+public sealed record SessionOutcome(Guid SessionId, DateOnly Date, string Title, double PlannedKm, double DoneKm, DateOnly? DoneOn,
+    double? ShareAboveCap, double? WorkMinutesPlanned, double? WorkMinutesAtPace);
+
+public sealed record PersonalSignals(double PlannedKm, double DoneKm, int RunsDone, int RunsPlanned, double AcuteLoad, double ChronicLoad,
+    double? LoadRatio, double? RestingHeartRateChange, int HrvOffNights, double? SleepHours, double? EasyPaceAtCap, double? EasyPaceAtCapBefore);
+
+public sealed record CoachChange(CoachChangeKind Kind, DateOnly? WeekStart = null, double? Factor = null, Guid? SessionId = null,
+    int? PaceShiftSeconds = null, string Summary = "")
+{
+    public static readonly CoachChange None = new(CoachChangeKind.None);
+}
+
+public sealed record TimeTrialResult(int Metres, int Seconds, double Vdot, int PredictedHalfSeconds);
+
+/// <param name="EaseSignals">The reasons to ease found this week, kept so next week can tell a repeat from a one-off.</param>
+public sealed record PersonalWeekReview(DateOnly WeekStart, PersonalVerdict Verdict, IReadOnlyList<string> EaseSignals,
+    IReadOnlyList<string> Flags, IReadOnlyList<string> Wins, PersonalSignals Signals, IReadOnlyList<SessionOutcome> Sessions,
+    CoachChange Change, TimeTrialResult? TimeTrial);
+
+/// <summary>
+/// A weekly coach for one runner's private plan, from their own watch data. It reads the week like a coach (did the runs
+/// happen, were easy runs easy, was the work done at pace, how is load and recovery) and makes at most one small change.
+/// Pure: no clock, no I/O. Every threshold is a named constant with a test.
+/// </summary>
+public static class PersonalCoach
+{
+    public const double LightestWeek = 0.85;
+    public const double EasyShareAboveCapAllowed = 0.20;
+    public const double WorkShareFailed = 0.60;
+    public const double WorkShareHeld = 0.90;
+    public const double OverDistance = 1.30;
+    public const double LoadJump = 1.40;
+    public const double LoadSteadyLow = 0.80;
+    public const double LoadSteadyHigh = 1.30;
+    public const double RestingHeartRateUp = 4;
+    public const int HrvOffNights = 3;
+    public const double ShortSleepHours = 5.5;
+    public const double DoneShare = 0.60;
+    public const double ProgressCompliance = 0.80;
+    public const int MaxPaceShiftAfterTimeTrial = 8;
+    public const int TaperDays = 14;
+    public const int MinimumWorkStepSeconds = 45;
+
+    private static readonly SessionType[] EasyTypes =
+        [SessionType.Easy, SessionType.Recovery, SessionType.EasyWithStrides, SessionType.LongRun, SessionType.Shakeout, SessionType.MediumLongRun];
+
+    public static PersonalWeekReview Review(PersonalWeekInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var weekEnd = input.WeekStart.AddDays(6);
+        var planned = input.Plan.Sessions.Where(s => s.Type != SessionType.Strength && s.Date >= input.WeekStart && s.Date <= weekEnd)
+            .OrderBy(s => s.Date).ToList();
+        var runsByDate = input.Runs.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd)
+            .GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.ToList());
+        var plannedDates = planned.Select(s => s.Date).ToHashSet();
+        var flags = new List<string>();
+        var wins = new List<string>();
+        var outcomes = new List<SessionOutcome>();
+        TimeTrialResult? timeTrial = null;
+        var done = 0;
+        var qualityFailed = 0;
+
+        foreach (var session in planned)
+        {
+            var (runs, movedTo) = Take(session, runsByDate, plannedDates);
+            var plannedKm = session.DistanceKm;
+            var doneKm = runs.Sum(r => r.Kilometres);
+            if (doneKm >= DoneShare * plannedKm) done++;
+            if (plannedKm > 0 && doneKm > OverDistance * plannedKm)
+                flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({session.Date:ddd d MMM}): {doneKm:0.0} km against {plannedKm:0.0} planned."));
+
+            double? share = null;
+            var samples = runs.SelectMany(r => r.Samples).ToList();
+            if (runs.Count > 0 && EasyTypes.Contains(session.Type))
+            {
+                var cap = IsLong(session.Type) ? input.Limits.LongRunHeartRateCap : input.Limits.EasyHeartRateCap;
+                share = ShareAbove(runs, cap);
+                if (share > EasyShareAboveCapAllowed)
+                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({session.Date:ddd d MMM}): {share:0%} of it above {cap} bpm. Easy should stay under."));
+            }
+
+            double? workPlanned = null, workAtPace = null;
+            var work = WorkSteps(session.Steps, 1).ToList();
+            if (runs.Count > 0 && work.Count > 0)
+            {
+                var wanted = work.Sum(w => w.Seconds);
+                var slowest = work.Max(w => w.Slowest);
+                var held = runs.Sum(r => SecondsAtOrFaster(r.Samples, slowest));
+                workPlanned = wanted / 60;
+                workAtPace = held / 60;
+                if (held < WorkShareFailed * wanted)
+                {
+                    qualityFailed++;
+                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: {held / 60:0} of {wanted / 60:0} min at work pace ({Clock(slowest)}/km or faster)."));
+                }
+                else if (held >= WorkShareHeld * wanted)
+                    wins.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: work pace held for {held / 60:0} of {wanted / 60:0} min."));
+            }
+
+            if (runs.Count > 0 && IsTimeTrial(session) && TrialMetres(session) is { } metres && BestEffort(runs, metres) is { } seconds)
+            {
+                var vdot = Daniels.Vdot(metres, seconds);
+                timeTrial = new TimeTrialResult((int)metres, (int)Math.Round(seconds), Math.Round(vdot, 1), (int)Math.Round(Daniels.RaceSeconds(vdot, 21097.5)));
+            }
+
+            outcomes.Add(new SessionOutcome(session.Id, session.Date, session.Title, Math.Round(plannedKm, 1), Math.Round(doneKm, 1), movedTo,
+                share is null ? null : Math.Round(share.Value, 2), workPlanned is null ? null : Math.Round(workPlanned.Value, 1),
+                workAtPace is null ? null : Math.Round(workAtPace.Value, 1)));
+        }
+
+        // Load: the watch's training load this week against the average of the four weeks before.
+        var acute = input.Runs.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd).Sum(r => r.TrainingLoad);
+        var chronic = input.Runs.Where(r => r.Date >= input.WeekStart.AddDays(-28) && r.Date < input.WeekStart).Sum(r => r.TrainingLoad) / 4;
+        double? ratio = chronic > 0 ? acute / chronic : null;
+
+        var week = input.Recovery.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd).ToList();
+        var before = input.Recovery.Where(r => r.Date >= input.WeekStart.AddDays(-28) && r.Date < input.WeekStart).ToList();
+        double? restingChange = Mean(week.Select(r => r.RestingHeartRate)) is { } now && Mean(before.Select(r => r.RestingHeartRate)) is { } then ? now - then : null;
+        var hrvOff = week.Count(r => r.HrvBalanced == false);
+        var sleep = Mean(week.Select(r => r.SleepHours));
+
+        var easyNow = PaceAtCap(input.Runs.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd), input.Limits.EasyHeartRateCap);
+        var easyBefore = PaceAtCap(input.Runs.Where(r => r.Date >= input.WeekStart.AddDays(-28) && r.Date < input.WeekStart), input.Limits.EasyHeartRateCap);
+
+        var ease = new List<string>();
+        if (ratio > LoadJump) ease.Add(string.Create(CultureInfo.InvariantCulture, $"Training load jumped: {acute:0} this week against a {chronic:0} average."));
+        if (restingChange >= RestingHeartRateUp) ease.Add(string.Create(CultureInfo.InvariantCulture, $"Resting heart rate is up {restingChange:0.0} bpm on your usual."));
+        if (hrvOff >= HrvOffNights) ease.Add($"HRV was out of its normal range on {hrvOff} nights.");
+        if (sleep < ShortSleepHours) ease.Add(string.Create(CultureInfo.InvariantCulture, $"Sleep averaged {sleep:0.0} hours."));
+        if (qualityFailed > 0) ease.Add(qualityFailed == 1 ? "A quality session fell short of its pace." : $"{qualityFailed} quality sessions fell short of their pace.");
+
+        var compliance = planned.Count > 0 ? (double)done / planned.Count : 0;
+        var repeated = input.Previous is { } previous && ease.Any(e => previous.EaseSignals.Any(p => SameKind(p, e)));
+        var verdict = planned.Count == 0 ? PersonalVerdict.Hold
+            : ease.Count >= 2 || (ease.Count == 1 && repeated) ? PersonalVerdict.Ease
+            : ease.Count == 0 && flags.Count == 0 && compliance >= ProgressCompliance && ratio is null or (>= LoadSteadyLow and <= LoadSteadyHigh) ? PersonalVerdict.Progress
+            : PersonalVerdict.Hold;
+
+        var signals = new PersonalSignals(Math.Round(planned.Sum(s => s.DistanceKm), 1),
+            Math.Round(input.Runs.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd).Sum(r => r.Kilometres), 1), done, planned.Count,
+            Math.Round(acute), Math.Round(chronic), ratio is null ? null : Math.Round(ratio.Value, 2), restingChange is null ? null : Math.Round(restingChange.Value, 1),
+            hrvOff, sleep is null ? null : Math.Round(sleep.Value, 1), easyNow, easyBefore);
+        var change = Decide(input, verdict, ease, timeTrial);
+        return new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial);
+    }
+
+    /// <summary>At most one change, and a small one. Nothing inside the taper; a time trial moves paces part-way at most.</summary>
+    private static CoachChange Decide(PersonalWeekInput input, PersonalVerdict verdict, List<string> ease, TimeTrialResult? timeTrial)
+    {
+        var taperFrom = input.RaceDate.AddDays(-TaperDays);
+        if (timeTrial is not null && input.Plan.Paces.SingleOrDefault(p => p.Zone == PaceZone.Tempo) is { } tempo)
+        {
+            var target = Daniels.SecondsPerKm(timeTrial.Vdot, 0.87);
+            var current = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
+            var shift = (int)Math.Round(Math.Clamp(current - target, -MaxPaceShiftAfterTimeTrial, MaxPaceShiftAfterTimeTrial));
+            if (shift != 0)
+                return new CoachChange(CoachChangeKind.Paces, PaceShiftSeconds: shift, Summary: shift > 0
+                    ? $"Your time trial says you're fitter: threshold, interval and goal paces are {shift} s/km quicker from tomorrow."
+                    : $"Your time trial came in slower than the plan's paces: threshold, interval and goal paces are {-shift} s/km easier from tomorrow.");
+        }
+
+        if (verdict != PersonalVerdict.Ease) return CoachChange.None;
+        var thisWeek = input.Today.AddDays(-(((int)input.Today.DayOfWeek + 6) % 7));
+        var future = input.Plan.Sessions.Where(s => s.Date > input.Today && s.Date < thisWeek.AddDays(7) && s.Date < taperFrom
+            && s.Type is not SessionType.Strength and not SessionType.Race && !input.ProtectedDates.Contains(s.Date)).OrderBy(s => s.Date).ToList();
+        if (future.Count == 0) return CoachChange.None;
+        var strong = ease.Count >= 3;
+        if (strong && future.FirstOrDefault(s => PrivatePrescription.IsHard(s) && !IsLong(s.Type)) is { } quality)
+            return new CoachChange(CoachChangeKind.EasyInstead, SessionId: quality.Id,
+                Summary: $"{quality.Title} on {quality.Date:dddd} becomes an easy run, and the rest of the week stays as planned.");
+        return new CoachChange(CoachChangeKind.LighterWeek, thisWeek, LightestWeek,
+            Summary: "This week's easy and long runs are 15% shorter. Quality sessions stay, so the build carries on.");
+    }
+
+    private static (List<PersonalRun> Runs, DateOnly? MovedTo) Take(PrivateSession session, Dictionary<DateOnly, List<PersonalRun>> byDate, HashSet<DateOnly> plannedDates)
+    {
+        if (byDate.Remove(session.Date, out var same)) return (same, null);
+        var reach = EasyTypes.Contains(session.Type) && !IsLong(session.Type) ? 2 : 1;
+        foreach (var offset in Enumerable.Range(1, reach).SelectMany(k => new[] { -k, k }))
+        {
+            var day = session.Date.AddDays(offset);
+            if (!plannedDates.Contains(day) && byDate.Remove(day, out var moved)) return (moved, day);
+        }
+
+        return ([], null);
+    }
+
+    private static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
+    private static bool IsTimeTrial(PrivateSession s) => s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase);
+    private static double? TrialMetres(PrivateSession s) => s.Steps.Where(x => x.Kind == StepKind.Run && x.Zone == PaceZone.Race && x.DistanceKm is not null)
+        .Select(x => x.DistanceKm!.Value * 1000).DefaultIfEmpty().Max() is var m and > 0 ? m : null;
+
+    private static bool SameKind(string a, string b) => a.Split(' ')[0] == b.Split(' ')[0];
+
+    private static double? Mean(IEnumerable<double?> values) => values.Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty(double.NaN).Average() is var m && !double.IsNaN(m) ? m : null;
+    private static double? Mean(IEnumerable<int?> values) => Mean(values.Select(v => (double?)v));
+
+    private static IEnumerable<(double Seconds, double Slowest)> WorkSteps(IReadOnlyList<PrivateStep> steps, int times)
+    {
+        foreach (var step in steps)
+        {
+            if (step.Kind == StepKind.Repeat)
+            {
+                foreach (var inner in WorkSteps(step.Steps, times * step.Times)) yield return inner;
+                continue;
+            }
+
+            if (step.Kind != StepKind.Run || step.Zone is not (PaceZone.Tempo or PaceZone.Interval or PaceZone.Race)
+                || step.DurationSeconds is < MinimumWorkStepSeconds) continue;
+            var seconds = step.DurationSeconds ?? step.DistanceKm!.Value * (step.FastestSecondsPerKm!.Value + step.SlowestSecondsPerKm!.Value) / 2;
+            yield return (seconds * times, step.SlowestSecondsPerKm!.Value);
+        }
+    }
+
+    /// <summary>Share of the moving time with heart rate above the cap, over the runs' samples.</summary>
+    public static double? ShareAbove(IEnumerable<PersonalRun> runs, int cap)
+    {
+        double above = 0, total = 0;
+        foreach (var run in runs)
+        {
+            foreach (var (a, b) in run.Samples.Zip(run.Samples.Skip(1)))
+            {
+                var step = (b.Elapsed - a.Elapsed).TotalSeconds;
+                if (step is <= 0 or > 10 || a.HeartRate is not { } hr) continue;
+                total += step;
+                if (hr > cap) above += step;
+            }
+        }
+
+        return total > 0 ? above / total : null;
+    }
+
+    /// <summary>Seconds spent at the work pace or faster, on 30-second stretches, with 8 s/km of slack for GPS.</summary>
+    public static double SecondsAtOrFaster(IReadOnlyList<ActivitySample> samples, double slowestSecondsPerKm)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        double held = 0;
+        var j = 0;
+        for (var i = 0; i < samples.Count - 1; i++)
+        {
+            if (j < i) j = i;
+            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < 30) j++;
+            var seconds = (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds;
+            var metres = samples[j].DistanceMetres - samples[i].DistanceMetres;
+            var step = (samples[i + 1].Elapsed - samples[i].Elapsed).TotalSeconds;
+            if (seconds > 0 && metres > 0 && step is > 0 and <= 10 && 1000 * seconds / metres <= slowestSecondsPerKm + 8) held += step;
+        }
+
+        return held;
+    }
+
+    /// <summary>The quickest time over <paramref name="metres"/> inside any of the runs.</summary>
+    public static double? BestEffort(IEnumerable<PersonalRun> runs, double metres)
+    {
+        double? best = null;
+        foreach (var run in runs)
+        {
+            var s = run.Samples;
+            var j = 0;
+            for (var i = 0; i < s.Count; i++)
+            {
+                while (j < s.Count && s[j].DistanceMetres - s[i].DistanceMetres < metres) j++;
+                if (j >= s.Count) break;
+                var t = (s[j].Elapsed - s[i].Elapsed).TotalSeconds;
+                if (best is null || t < best) best = t;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Median pace (s/km) of steady kilometres held within 10 bpm under the easy cap: lower means fitter.</summary>
+    public static double? PaceAtCap(IEnumerable<PersonalRun> runs, int cap)
+    {
+        var paces = new List<double>();
+        foreach (var run in runs)
+        {
+            var s = run.Samples;
+            var i = 0;
+            while (i < s.Count)
+            {
+                if (s[i].DistanceMetres < 1500) { i++; continue; }
+                var j = i;
+                while (j < s.Count && s[j].DistanceMetres - s[i].DistanceMetres < 1000) j++;
+                if (j >= s.Count) break;
+                var hrs = s.Skip(i).Take(j - i).Where(x => x.HeartRate is not null).Select(x => x.HeartRate!.Value).ToList();
+                if (hrs.Count > 0 && hrs.Average() >= cap - 10 && hrs.Average() <= cap && hrs.Max() - hrs.Min() <= 15)
+                    paces.Add((s[j].Elapsed - s[i].Elapsed).TotalSeconds);
+                i = j;
+            }
+        }
+
+        if (paces.Count == 0) return null;
+        paces.Sort();
+        return paces[paces.Count / 2];
+    }
+
+    internal static string Clock(double secondsPerKm)
+    {
+        var total = (int)Math.Round(secondsPerKm);
+        return string.Create(CultureInfo.InvariantCulture, $"{total / 60}:{total % 60:00}");
+    }
+}
+
+/// <summary>Jack Daniels' VDOT: fitness from a race effort, and the pace at a share of it.</summary>
+public static class Daniels
+{
+    public static double Vdot(double metres, double seconds)
+    {
+        var minutes = seconds / 60;
+        var velocity = metres / minutes;
+        var vo2 = -4.60 + (0.182258 * velocity) + (0.000104 * velocity * velocity);
+        var share = 0.8 + (0.1894393 * Math.Exp(-0.012778 * minutes)) + (0.2989558 * Math.Exp(-0.1932605 * minutes));
+        return vo2 / share;
+    }
+
+    /// <summary>Seconds per kilometre at <paramref name="intensity"/> of VDOT (threshold is about 0.87).</summary>
+    public static double SecondsPerKm(double vdot, double intensity)
+    {
+        var vo2 = vdot * intensity;
+        var velocity = (-0.182258 + Math.Sqrt((0.182258 * 0.182258) + (4 * 0.000104 * (vo2 + 4.60)))) / (2 * 0.000104);
+        return 60000 / velocity;
+    }
+
+    /// <summary>The time this VDOT predicts over <paramref name="metres"/>, in seconds.</summary>
+    public static double RaceSeconds(double vdot, double metres)
+    {
+        double low = 300, high = 8 * 3600;
+        for (var i = 0; i < 60; i++)
+        {
+            var mid = (low + high) / 2;
+            if (Vdot(metres, mid) > vdot) low = mid;
+            else high = mid;
+        }
+
+        return (low + high) / 2;
+    }
+}

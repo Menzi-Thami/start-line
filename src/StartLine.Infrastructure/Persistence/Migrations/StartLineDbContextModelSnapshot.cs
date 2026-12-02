@@ -420,6 +420,45 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                     b.ToTable("Readiness", (string)null);
                 });
 
+            modelBuilder.Entity("StartLine.Domain.Coaching.PersonalCoachWeek", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ClaimedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Review")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("RunnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SavedPlanId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunnerId", "WeekStart")
+                        .IsUnique();
+
+                    b.ToTable("PersonalCoachWeeks", (string)null);
+                });
+
             modelBuilder.Entity("StartLine.Domain.Coaching.SessionCheckIn", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1024,6 +1063,12 @@ namespace StartLine.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Prescription")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PrescriptionChanges")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValueSql("N'[]'");
 
                     b.Property<Guid>("RunnerId")
                         .HasColumnType("uniqueidentifier");
@@ -1753,6 +1798,15 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("StartLine.Domain.Coaching.DailyReadiness", b =>
+                {
+                    b.HasOne("StartLine.Domain.Runners.Runner", null)
+                        .WithMany()
+                        .HasForeignKey("RunnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StartLine.Domain.Coaching.PersonalCoachWeek", b =>
                 {
                     b.HasOne("StartLine.Domain.Runners.Runner", null)
                         .WithMany()

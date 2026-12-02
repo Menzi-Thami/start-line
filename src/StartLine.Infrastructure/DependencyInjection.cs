@@ -138,5 +138,18 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<PushTestOptions>, PushTestOptionsValidator>();
         services.AddScoped<PushTestRunner>();
         services.AddHostedService<PushTestWorker>();
+        AddPersonalCoach(services);
+    }
+
+    // One runner's own coach, off unless PersonalCoach:Enabled, :RunnerId and :GarminApiKey are set (docs/personal-coach.md).
+    private static void AddPersonalCoach(IServiceCollection services)
+    {
+        services.AddOptions<PersonalCoach.PersonalCoachOptions>().BindConfiguration(PersonalCoach.PersonalCoachOptions.Section);
+        services.AddSingleton<Application.Features.PersonalCoach.IPersonalCoachSettings, PersonalCoach.PersonalCoachSettings>();
+        // No request logging: the Garmin key and token travel in headers.
+        services.AddHttpClient<Application.Features.PersonalCoach.IPersonalTrainingData, PersonalCoach.GarminPersonalApi>((sp, http) =>
+                http.Timeout = sp.GetRequiredService<IOptions<PersonalCoach.PersonalCoachOptions>>().Value.Timeout)
+            .RemoveAllLoggers();
+        services.AddHostedService<PersonalCoach.PersonalCoachWorker>();
     }
 }

@@ -109,6 +109,26 @@ public sealed class SavedPlan
 
     public IReadOnlyList<SessionRevision> Adjustments { get; private set; } = [];
 
+    /// <summary>The coach's changes to a private prescription, oldest first, each with the sessions it replaced.</summary>
+    public IReadOnlyList<PrescriptionChange> PrescriptionChanges { get; private set; } = [];
+
+    /// <summary>
+    /// The weekly coach changes the current private prescription in place: same plan, same chapter, every tick kept. Only
+    /// sessions after <paramref name="today"/> may differ, and a week gets one change at most.
+    /// </summary>
+    public void ReviseByCoach(PrivatePrescription revised, PrescriptionChange change, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(revised);
+        ArgumentNullException.ThrowIfNull(change);
+        if (Prescription is null || Status != SavedPlanStatus.Active)
+            throw new DomainException("Only the current private plan can be revised by the coach.");
+        if (PrescriptionChanges.Any(c => c.WeekStart == change.WeekStart))
+            throw new DomainException("The coach has already changed this week.");
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
+        Prescription = revised;
+        PrescriptionChanges = [.. PrescriptionChanges, change];
+    }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }

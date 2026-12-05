@@ -16,7 +16,7 @@ review the week just gone:
    `PersonalCoachTests`):
    - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;
    - easy runs kept under the easy heart-rate cap (76.5% of max, long runs 5 beats more), more than 20% above it flagged;
-   - quality sessions: minutes actually run at the work pace or faster, under 60% flagged;
+   - quality sessions: minutes at the work pace or faster, under 60% flagged only if the run has at least the planned work duration in usable pace samples; otherwise pace is not assessed, and distance still counts toward completion;
    - training load this week against the four weeks before (Garmin's per-run training load);
    - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
    - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted flat half.

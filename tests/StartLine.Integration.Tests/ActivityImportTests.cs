@@ -284,6 +284,11 @@ public sealed class ActivityImportTests(StartLineApiFactory factory) : IClassFix
         assessment.GetProperty("purpose").GetString().ShouldBe("Threshold");
         assessment.GetProperty("execution").GetString().ShouldBe("WithinGuide");
         assessment.GetProperty("confidence").GetString().ShouldBe("Estimated");
+        var id = run.GetProperty("id").GetGuid();
+        var reloaded = await Json(await client.GetAsync(Url($"/api/v1/me/activities/{id}")));
+        reloaded.GetProperty("sessionAssessment").GetRawText().ShouldBe(assessment.GetRawText());
+        var listed = await Json(await client.GetAsync(Url("/api/v1/me/activities")));
+        listed[0].GetProperty("sessionAssessment").GetRawText().ShouldBe(assessment.GetRawText());
         var roles = run.GetProperty("splits").EnumerateArray().Select(s => s.GetProperty("role").GetString()).ToList();
         roles[0].ShouldBe("WarmUp");
         roles.ShouldContain("Work");

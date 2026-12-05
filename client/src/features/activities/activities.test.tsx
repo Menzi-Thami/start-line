@@ -322,10 +322,19 @@ describe('a run', () => {
     expect(screen.getByRole('group', { name: 'Recorded split pace profile' })).toBeInTheDocument()
   })
 
-  it('says a tempo started fast', async () => {
-    runsApi([tempo])
+  it('assesses sustained tempo work without reviving the legacy split-based verdict', async () => {
+    runsApi([{ ...tempo, sessionAssessment: {
+      purpose: 'Threshold', completion: 'PlannedVolumeRecorded', execution: 'WithinGuide',
+      confidence: 'Estimated', alignment: 'Inferred', observedPaceSecondsPerKm: 370.2,
+      guideFastestSecondsPerKm: 368, guideSlowestSecondsPerKm: 385, stages: [],
+    } }])
     renderApp(`/?view=runs&run=${tempo.id}`)
-    expect(await screen.findByText('Tempo run started 14 s/km fast, then settled into range.')).toBeInTheDocument()
+    const assessment = await screen.findByRole('region', { name: 'Session assessment' })
+    expect(assessment).toHaveTextContent('Tempo / threshold')
+    expect(assessment).toHaveTextContent('Within the pace guide')
+    expect(assessment).toHaveTextContent('Estimated')
+    expect(assessment).toHaveTextContent('warm-up and recovery pace are not graded')
+    expect(screen.queryByText('Tempo run started 14 s/km fast, then settled into range.')).not.toBeInTheDocument()
   })
 
   it('shows time in zones from the max heart rate the runner set', async () => {

@@ -13,7 +13,9 @@ public sealed class SessionAssessmentTests
     private static SessionStep Run(double km, PaceRange pace, PaceZone zone = PaceZone.Easy) => new(StepKind.Run, DistanceKm: km, Zone: zone, Pace: pace);
 
     private static PlannedSessionMatch Planned(SessionType type, double km, params SessionStep[] steps) =>
-        new("Synthetic plan", type, type.ToString(), km, 400, 460) { Steps = steps };
+        new("Synthetic plan", type, type.ToString(), km, 400, 460,
+            EasyFastestPaceSecondsPerKm: 400, EasySlowestPaceSecondsPerKm: 460)
+        { Steps = steps };
 
     [Theory]
     [InlineData(SessionType.Easy)]
@@ -165,11 +167,82 @@ public sealed class SessionAssessmentTests
     [Fact]
     public void Pure_timed_session_uses_time_and_never_its_estimated_kilometres_again()
     {
-        var activity = new RunBuilder().Run(3000, 600).Record(Planned(SessionType.Easy, 10,
-            new SessionStep(StepKind.Run, Duration: TimeSpan.FromMinutes(30), Pace: Easy, Zone: PaceZone.Easy)));
+        List<SessionStep> transient = [new(StepKind.Run, Duration: TimeSpan.FromMinutes(30), Pace: Easy, Zone: PaceZone.Easy)];
+        var activity = new RunBuilder().Run(3000, 600).Record(Planned(SessionType.Easy, 10) with { Steps = transient });
+        transient.Clear();
         var assessment = SessionAssessment.Assess(activity);
         assessment.Completion.ShouldBe(SessionCompletion.PlannedVolumeRecorded);
         assessment.Execution.ShouldBe(SessionExecution.WithinGuide);
+    }
+
+    [Theory]
+    [InlineData(SessionType.ProgressionRun)]
+    [InlineData(SessionType.LongRunFastFinish)]
+    [InlineData(SessionType.LongRunRacePace)]
+    public void Frozen_windows_keep_rounded_easy_and_work_guides_after_transient_steps_are_gone(SessionType type)
+    {
+        var easy = new PaceRange(Pace.FromSecondsPerKilometre(400.4), Pace.FromSecondsPerKilometre(459.6));
+        List<SessionStep> transient = [Run(3, easy), Run(3, Work, PaceZone.Tempo)];
+        var planned = Planned(type, 6) with { Zone = PaceZone.Tempo, Shape = WorkShape.Continuous, WorkZone = PaceZone.Tempo, Steps = transient };
+        var activity = new RunBuilder().Run(3000, 500).Run(3000, 300).Record(planned);
+        var before = SessionAssessment.Assess(activity);
+
+        transient.Clear();
+
+        var after = SessionAssessment.Assess(activity);
+        JsonSerializer.Serialize(after).ShouldBe(JsonSerializer.Serialize(before));
+        after.Completion.ShouldBe(SessionCompletion.PlannedVolumeRecorded);
+        after.Execution.ShouldBe(SessionExecution.WithinGuide);
+        after.Stages[0].Purpose.ShouldBe(StagePurpose.Main);
+        after.Stages[0].Observation.ShouldBe(StageObservation.WithinGuide);
+        after.Stages[1].Purpose.ShouldBe(StagePurpose.Work);
+        after.Stages[1].Observation.ShouldBe(StageObservation.WithinGuide);
+    }
+
+    [Theory]
+    [InlineData(WorkShape.Reps)]
+    [InlineData(WorkShape.Steady)]
+    public void Flattened_repeated_work_cannot_gain_strict_grades_when_transient_steps_are_gone(WorkShape shape)
+    {
+        List<SessionStep> transient = [new(StepKind.WarmUp, DistanceKm: 1, Pace: Easy), Run(1, Work, PaceZone.Race),
+            new(StepKind.Recover, Duration: TimeSpan.FromSeconds(60)), Run(1, Work, PaceZone.Race)];
+        var planned = Planned(SessionType.RacePace, 3.1) with { Shape = shape, WorkZone = PaceZone.Race, Steps = transient };
+        var activity = new RunBuilder().Run(1000, 450).Run(1000, 300).Stand(60).Run(1000, 300).Record(planned);
+        transient.Clear();
+
+        var result = SessionAssessment.Assess(activity);
+        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
+        result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
+        result.Stages.ShouldAllBe(stage => stage.Observation == StageObservation.NotPaceAssessed);
+    }
+
+    [Fact]
+    public void Multiple_work_windows_without_recoveries_cannot_prove_continuous_work()
+    {
+        List<SessionStep> transient = [new(StepKind.Repeat, Times: 2, Block: new SessionSteps([Run(1, Work, PaceZone.Race)]))];
+        var planned = Planned(SessionType.RacePace, 2) with { Shape = WorkShape.ByEffort, Steps = transient };
+        var activity = new RunBuilder().Run(2000, 300).Record(planned);
+        transient.Clear();
+
+        var result = SessionAssessment.Assess(activity);
+        result.Completion.ShouldBe(SessionCompletion.PlannedVolumeRecorded);
+        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
+        result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
+        result.Stages.ShouldAllBe(stage => stage.Observation == StageObservation.NotPaceAssessed);
+    }
+
+    [Fact]
+    public void Identical_flattened_work_windows_cannot_prove_progression()
+    {
+        List<SessionStep> transient = [new(StepKind.Repeat, Times: 2, Block: new SessionSteps([Run(1, Work, PaceZone.Tempo)]))];
+        var planned = Planned(SessionType.ProgressionRun, 2) with { Shape = WorkShape.ByEffort, Steps = transient };
+        var activity = new RunBuilder().Run(2000, 300).Record(planned);
+        transient.Clear();
+
+        var result = SessionAssessment.Assess(activity);
+        result.Completion.ShouldBe(SessionCompletion.PlannedVolumeRecorded);
+        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
+        result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
     }
 
     [Fact]

@@ -36,6 +36,7 @@ public sealed record SessionAssessment(
     public const int ShortEffortSeconds = 45;
     public const double PaceToleranceFraction = 0.05;
     public const int MinimumPaceToleranceSeconds = 5;
+    public const double FrozenGuideRoundingSeconds = 0.500001;
 
     public static SessionAssessment Assess(Activity activity, bool allowWindows = true)
     {
@@ -44,20 +45,17 @@ public sealed record SessionAssessment(
         if (planned is null || !allowWindows) return Unavailable(planned is null ? SessionPurpose.Unstructured : PurposeOf(planned));
 
         var purpose = PurposeOf(planned);
-        var steps = new List<MeasuredStep>();
-        var validSteps = Expand(planned.Steps, steps, 0, false);
-        var completion = CompletionOf(activity, planned, validSteps ? steps : []);
         var observed = activity.WorkoutExecution?.Stages;
-        if (!validSteps || steps.Count == 0 || observed is null || observed.Count != steps.Count
-            || observed.Where((stage, index) => stage.Number != index + 1 || stage.Kind != steps[index].Step.Kind).Any())
-            return Unavailable(purpose) with { Completion = completion };
+        var steps = MeasuredSteps(planned, observed, purpose);
+        if (steps is null) return Unavailable(purpose);
+        var completion = CompletionOf(activity, planned, steps);
 
         var stages = new List<StageAssessment>();
         var candidates = new List<(int Index, double Pace, PaceRange Guide, bool Easy)>();
         for (var i = 0; i < steps.Count; i++)
         {
             var (step, repeated) = steps[i];
-            var window = observed[i];
+            var window = observed![i];
             var role = RoleOf(step, purpose);
             var usable = double.IsFinite(window.MovingSeconds) && window.MovingSeconds >= MinimumContinuousSeconds
                 && window.PaceSecondsPerKm is { } pace && double.IsFinite(pace) && pace > 0;
@@ -75,7 +73,7 @@ public sealed record SessionAssessment(
 
         // A single whole-run stage has no inferred internal boundary. Its intent still cannot be proven by GPS pace.
         var alignment = steps.Count == 1 && steps[0].Step.Kind == StepKind.Run
-            && observed[0].RecordedMetres >= activity.DistanceMetres * (1 - VolumeTolerance)
+            && observed![0].RecordedMetres >= activity.DistanceMetres * (1 - VolumeTolerance)
             && observed[0].MovingSeconds >= activity.MovingTime.TotalSeconds * (1 - VolumeTolerance)
             ? AssessmentAlignment.WholeRecording : AssessmentAlignment.Inferred;
         if (candidates.Count == 0)
@@ -85,7 +83,13 @@ public sealed record SessionAssessment(
         {
             // Progression is a sequence of sustained sections. A good finish cannot stand in for the earlier work.
             var mainCount = steps.Count(s => s.Step.Kind == StepKind.Run && !s.Repeated && !IsShort(s.Step));
-            var completeSequence = candidates.Count >= 2 && candidates.Count == mainCount;
+            var transitions = candidates.Zip(candidates.Skip(1)).ToList();
+            var progressiveGuides = transitions.Count > 0
+                && transitions.All(t => t.Second.Guide.Fastest.SecondsPerKilometre <= t.First.Guide.Fastest.SecondsPerKilometre
+                    && t.Second.Guide.Slowest.SecondsPerKilometre <= t.First.Guide.Slowest.SecondsPerKilometre)
+                && transitions.Any(t => t.Second.Guide.Fastest.SecondsPerKilometre < t.First.Guide.Fastest.SecondsPerKilometre
+                    || t.Second.Guide.Slowest.SecondsPerKilometre < t.First.Guide.Slowest.SecondsPerKilometre);
+            var completeSequence = candidates.Count >= 2 && candidates.Count == mainCount && progressiveGuides;
             var allWithin = completeSequence && candidates.All(c => stages[c.Index].Observation == StageObservation.WithinGuide);
             return new(purpose, completion, allWithin ? SessionExecution.WithinGuide : SessionExecution.NeedsRunnerCheck,
                 completeSequence ? AssessmentConfidence.Estimated : AssessmentConfidence.Unknown, alignment, null, null, null, stages);
@@ -94,7 +98,7 @@ public sealed record SessionAssessment(
         if (purpose == SessionPurpose.Race && alignment != AssessmentAlignment.WholeRecording)
             return new(purpose, completion, SessionExecution.NeedsRunnerCheck, AssessmentConfidence.Unknown, alignment, null, null, null, stages);
 
-        var main = candidates.OrderBy(c => c.Easy).ThenByDescending(c => observed[c.Index].MovingSeconds).First();
+        var main = candidates.OrderBy(c => c.Easy).ThenByDescending(c => observed![c.Index].MovingSeconds).First();
         var mainPace = purpose == SessionPurpose.Race
             ? activity.ElapsedTime.TotalSeconds / activity.DistanceKm : main.Pace;
         var result = Observe(mainPace, main.Guide, main.Easy);
@@ -139,8 +143,7 @@ public sealed record SessionAssessment(
         || step.DistanceKm is { } km && step.Pace is { } pace && km * pace.Slowest.SecondsPerKilometre < ShortEffortSeconds;
 
     private static bool IsEasy(SessionStep step, SessionPurpose purpose) => step.Zone is PaceZone.Easy or PaceZone.Recovery
-        || purpose is SessionPurpose.Easy or SessionPurpose.EasyWithStrides
-        || purpose == SessionPurpose.LongRun && step.Zone is not (PaceZone.Tempo or PaceZone.Race or PaceZone.Interval);
+        || purpose is SessionPurpose.Easy or SessionPurpose.EasyWithStrides;
 
     private static StagePurpose RoleOf(SessionStep step, SessionPurpose purpose) => step.Kind switch
     {
@@ -193,26 +196,47 @@ public sealed record SessionAssessment(
 
     private readonly record struct MeasuredStep(SessionStep Step, bool Repeated);
 
-    private static bool Expand(IReadOnlyList<SessionStep> source, List<MeasuredStep> result, int depth, bool repeated)
+    private static List<MeasuredStep>? MeasuredSteps(PlannedSessionMatch planned, IReadOnlyList<StageExecution>? observed, SessionPurpose purpose)
     {
-        if (depth > 4) return false;
-        foreach (var step in source)
+        // Steps are transient import inputs. The persisted execution already froze each window's prescription;
+        // interpreting that same snapshot on upload and reload also supports recordings imported before this policy.
+        if (observed is null || observed.Count is 0 or > WorkoutExecution.MaximumStages) return null;
+        var separatedWork = observed.Any(stage => stage.Kind == StepKind.Recover);
+        var ambiguousWork = purpose is not (SessionPurpose.LongRun or SessionPurpose.Progression or SessionPurpose.EasyWithStrides)
+            && observed.Count(stage => stage.Kind == StepKind.Run) > 1;
+        var result = new List<MeasuredStep>();
+        foreach (var window in observed)
         {
-            if (step is null || !Enum.IsDefined(step.Kind)) return false;
-            if (step.Kind == StepKind.Repeat)
-            {
-                if (step.Times is < 1 or > 50 || step.Block is null || step.DistanceKm is not null || step.Duration is not null) return false;
-                for (var i = 0; i < step.Times; i++) if (!Expand(step.Block, result, depth + 1, true)) return false;
-            }
-            else
-            {
-                if ((step.DistanceKm is null) == (step.Duration is null)
-                    || step.DistanceKm is { } km && (!double.IsFinite(km) || km <= 0)
-                    || step.Duration is { TotalSeconds: <= 0 }) return false;
-                result.Add(new(step, repeated));
-            }
-            if (result.Count > WorkoutExecution.MaximumStages) return false;
+            if (window.Number != result.Count + 1 || !Enum.IsDefined(window.Kind) || window.Kind == StepKind.Repeat
+                || (window.PlannedMetres is null) == (window.PlannedSeconds is null)
+                || window.PlannedMetres is { } metres && (!double.IsFinite(metres) || metres <= 0)
+                || window.PlannedSeconds is { } seconds && (!double.IsFinite(seconds) || seconds <= 0 || seconds >= TimeSpan.MaxValue.TotalSeconds))
+                return null;
+            var guide = window.FastestSecondsPerKm is { } fast && window.SlowestSecondsPerKm is { } slow
+                && double.IsFinite(fast) && double.IsFinite(slow) && fast > 0 && slow >= fast
+                ? new PaceRange(Pace.FromSecondsPerKilometre(fast), Pace.FromSecondsPerKilometre(slow)) : null;
+            var easy = purpose is SessionPurpose.Easy or SessionPurpose.EasyWithStrides
+                || MatchesGuide(guide, planned.EasyFastestPaceSecondsPerKm, planned.EasySlowestPaceSecondsPerKm)
+                || purpose == SessionPurpose.LongRun
+                    && (planned.SessionType is SessionType.LongRun or SessionType.MediumLongRun
+                        || planned.EasyFastestPaceSecondsPerKm is null && planned.EasySlowestPaceSecondsPerKm is null
+                            && planned.Zone is null or PaceZone.Easy or PaceZone.Recovery or PaceZone.LongRun
+                            && MatchesGuide(guide, planned.FastestPaceSecondsPerKm, planned.SlowestPaceSecondsPerKm));
+            var step = new SessionStep(window.Kind, DistanceKm: window.PlannedMetres / 1000,
+                Duration: window.PlannedSeconds is { } duration ? TimeSpan.FromSeconds(duration) : null,
+                Zone: easy ? PaceZone.Easy : planned.WorkZone, Pace: guide);
+            // Separate or repeated work cannot gain strict grades just because repeat containers were flattened.
+            // The initial easy base on a strides day remains its own continuous work.
+            var repeated = planned.Shape == WorkShape.Reps || ambiguousWork
+                || purpose == SessionPurpose.EasyWithStrides && result.Any(s => s.Step.Kind == StepKind.Run)
+                || separatedWork && purpose != SessionPurpose.EasyWithStrides;
+            result.Add(new(step, repeated));
         }
-        return true;
+        return result;
     }
+
+    private static bool MatchesGuide(PaceRange? guide, double? fast, double? slow) => guide is not null
+        && fast is { } fastest && slow is { } slowest
+        && Math.Abs(fastest - guide.Fastest.SecondsPerKilometre) <= FrozenGuideRoundingSeconds
+        && Math.Abs(slowest - guide.Slowest.SecondsPerKilometre) <= FrozenGuideRoundingSeconds;
 }

@@ -15,6 +15,7 @@ The run-analysis assessment separates recorded completion, execution against thi
 | Race | Recorded race volume and available goal context remain separate from easy-run pace guidance | Domain policy tests, browser journey |
 | Missing or partial recording | Unknown/shorter completion and unassessed execution remain honest; no automatic green pass | Domain policy tests, browser journey |
 | Existing recording with no new assessment | Legacy payload remains usable without resurrecting the old universal pace score | Component/browser compatibility coverage |
+| Saved recording after reload | Upload, detail and list assess the frozen stage and prescription snapshots consistently; transient workout steps and later plan changes cannot alter the assessment | Domain snapshot tests, SQL import/reload/list regression |
 | Reload and changed account | The same synthetic recording retains its assessment after reload; a different identity cannot display the previous owner's assessment | Browser fixture with synthetic authentication and scoped API responses |
 | Rendering | Light/dark, phone/tablet/desktop widths, kilometre/mile formatting, no overflow | Browser journey and screenshots in test-results |
 

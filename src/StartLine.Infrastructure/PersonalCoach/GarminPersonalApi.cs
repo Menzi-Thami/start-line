@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -105,9 +106,14 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.ParseAdd("application/zip, application/x-zip-compressed, application/octet-stream");
         using var response = await http.SendAsync(request, cancellationToken);
+        // A missing original file does not invalidate the run's distance or load.
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.NoContent)
+            return [];
+
         response.EnsureSuccessStatusCode();
         await using var body = new MemoryStream();
         await response.Content.CopyToAsync(body, cancellationToken);
+        if (body.Length == 0) return [];
         body.Position = 0;
         try
         {

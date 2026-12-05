@@ -34,6 +34,12 @@ review the week just gone:
    plans require. Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
 
 If Garmin is unreachable the week is retried every 15 minutes the same morning, up to four times; the plan is untouched.
+If just one original activity file is unavailable, the run still counts from its Garmin summary, without pace or heart-rate
+assessment for the missing samples. The rest of the week is still reviewed.
+
+An abandoned review can be reclaimed after 30 minutes during the Monday window. Only the current attempt may save
+a decision. The review and any plan change are saved together before the notification is queued. On a later Monday
+pass, a completed review can retry queuing a missing push without rereading Garmin or revising the plan again.
 
 This coach is the one exception to "the coach's calls use check-ins and uploads only": it is the owner's own coach, on
 the owner's own Garmin data, switched on by the owner. The rules-only weekly coach for every other runner is unchanged.

@@ -77,7 +77,16 @@ internal sealed partial class PersonalCoachRunner(
         if (runner is not { PrivatePrescriptionsEnabled: true } || WeekDue(runner, now) is not { } week) return false;
         var saved = await db.SavedPlans.SingleOrDefaultAsync(p => p.RunnerId == runnerId && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (saved?.Prescription is null) return false;
-        if (await ClaimAsync(runnerId, week, now, cancellationToken) is not { } claim) return false;
+        if (await ClaimAsync(runnerId, week, now, cancellationToken) is not { } claim)
+        {
+            // A previous pass may have saved the review but stopped before queuing its push.
+            var completed = await db.PersonalCoachWeeks.AsNoTracking()
+                .Where(w => w.RunnerId == runnerId && w.WeekStart == week && w.Status == PersonalCoachWeekStatus.Done)
+                .Select(w => new { w.SavedPlanId, w.CompletedAt }).SingleOrDefaultAsync(cancellationToken);
+            if (completed?.SavedPlanId is { } planId && planId == saved.Id && completed.CompletedAt is { } completedAt)
+                await TryNotifyAsync(runnerId, planId, week, completedAt, cancellationToken);
+            return false;
+        }
 
         try
         {
@@ -111,26 +120,41 @@ internal sealed partial class PersonalCoachRunner(
             }
 
             claim.Complete(saved.Id, review, now);
+            // Save the plan and the attempt-fenced review in the same transaction.
             await db.SaveChangesAsync(cancellationToken);
-            await NotifyAsync(runnerId, saved.Id, week, now, cancellationToken);
             LogReviewed(logger, week, review.Verdict, review.Change.Kind);
-            return true;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            await db.PersonalCoachWeeks.Where(w => w.Id == claim.Id)
+            await db.PersonalCoachWeeks
+                .Where(w => w.Id == claim.Id && w.Attempts == claim.Attempts && w.Status == PersonalCoachWeekStatus.Reviewing)
                 .ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, PersonalCoachWeekStatus.Failed), cancellationToken);
             LogFailed(logger, week, claim.Attempts, e);
             return false;
         }
+
+        await TryNotifyAsync(runnerId, saved.Id, week, now, cancellationToken);
+        return true;
     }
 
-    private async Task NotifyAsync(Guid runnerId, Guid planId, DateOnly week, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task TryNotifyAsync(Guid runnerId, Guid planId, DateOnly week, DateTimeOffset completedAt, CancellationToken cancellationToken)
     {
-        var devices = await db.PushSubscriptions.Where(d => d.RunnerId == runnerId).ToListAsync(cancellationToken);
-        foreach (var device in devices)
-            await deliverer.QueueAsync(device, NotificationKind.CoachReview, planId, week.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), now, now.AddDays(1), cancellationToken);
-        if (devices.Count > 0) await deliverer.FlushAsync(cancellationToken);
+        try
+        {
+            var devices = await db.PushSubscriptions.Where(d => d.RunnerId == runnerId).ToListAsync(cancellationToken);
+            foreach (var device in devices)
+            {
+                // QueueAsync deduplicates by device, kind and week; it can be called again after an interrupted enqueue.
+                await deliverer.QueueAsync(device, NotificationKind.CoachReview, planId, week.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    completedAt, completedAt.AddDays(1), cancellationToken);
+                await deliverer.FlushAsync(cancellationToken, device.Id);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // A failed push must never hide a finished review or trigger another coaching decision.
+            LogNotificationFailed(logger, week, e);
+        }
     }
 
     /// <summary>This runner's review for the week, claimed now; null when it's done, being done, or given up.</summary>
@@ -139,12 +163,15 @@ internal sealed partial class PersonalCoachRunner(
         var existing = await db.PersonalCoachWeeks.AsNoTracking().SingleOrDefaultAsync(w => w.RunnerId == runnerId && w.WeekStart == week, cancellationToken);
         if (existing is not null)
         {
-            if (!existing.CanRetry) return null;
+            if (!existing.CanRetryAt(now)) return null;
             var attempts = existing.Attempts;
+            var status = existing.Status;
             var claimed = await db.PersonalCoachWeeks
-                .Where(w => w.Id == existing.Id && w.Status == PersonalCoachWeekStatus.Failed && w.Attempts == attempts)
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, PersonalCoachWeekStatus.Reviewing).SetProperty(w => w.Attempts, attempts + 1), cancellationToken);
-            return claimed == 0 ? null : await db.PersonalCoachWeeks.SingleAsync(w => w.Id == existing.Id, cancellationToken);
+                .Where(w => w.Id == existing.Id && w.Status == status && w.Attempts == attempts)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, PersonalCoachWeekStatus.Reviewing)
+                    .SetProperty(w => w.Attempts, attempts + 1).SetProperty(w => w.ClaimedAt, now), cancellationToken);
+            return claimed == 0 ? null : await db.PersonalCoachWeeks.SingleOrDefaultAsync(
+                w => w.Id == existing.Id && w.Status == PersonalCoachWeekStatus.Reviewing && w.Attempts == attempts + 1, cancellationToken);
         }
 
         var claim = PersonalCoachWeek.Claim(runnerId, week, now);
@@ -167,6 +194,9 @@ internal sealed partial class PersonalCoachRunner(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Personal coach change for the week of {Week} refused by the plan's rules: {Reason}")]
     private static partial void LogChangeRefused(ILogger logger, DateOnly week, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Personal coach notification for the week of {Week} failed; the review is saved.")]
+    private static partial void LogNotificationFailed(ILogger logger, DateOnly week, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Personal coach review for the week of {Week} failed (attempt {Attempt}).")]
     private static partial void LogFailed(ILogger logger, DateOnly week, int attempt, Exception exception);

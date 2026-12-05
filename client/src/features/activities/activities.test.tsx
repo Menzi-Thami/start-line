@@ -296,18 +296,19 @@ describe('a run', () => {
     expect(screen.getByRole('heading', { name: 'Removing this run' })).toBeInTheDocument()
   })
 
-  it('says how the run went against the plan once, with the next session', async () => {
+  it('retains recorded plan facts and next session without inventing an assessment for legacy data', async () => {
     runsApi([longRun])
     renderApp(`/?view=runs&run=${longRun.id}`)
 
     const card = (await screen.findByRole('heading', { name: 'Plan vs actual' })).closest('section')!
-    expect(within(card).getByText('Long run, but quicker than long-run pace.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Session assessment' })).toHaveTextContent('Not enough data')
+    expect(screen.queryByText('Long run, but quicker than long-run pace.')).not.toBeInTheDocument()
     expect(within(card).getByText('14 km at 7:21–8:10/km')).toBeInTheDocument()
     expect(within(card).getByText('15.4 km at 6:40/km')).toBeInTheDocument()
     expect(within(card).getByText('+1.4 km')).toBeInTheDocument()
-    expect(within(card).getByText(/42 s\/km quicker than the plan’s range/)).toBeInTheDocument()
-    expect(within(card).getByText(/quicker than your goal pace of 7:00\/km/)).toBeInTheDocument()
-    expect(within(card).getByText('Next up: Fartlek, Tuesday 5 January 2027. Start it at the slow end of its range.')).toBeInTheDocument()
+    expect(within(card).getByText('Race goal pace')).toBeInTheDocument()
+    expect(within(card).getByText('7:00/km')).toBeInTheDocument()
+    expect(within(card).getByText('Next up: Fartlek, Tuesday 5 January 2027.')).toBeInTheDocument()
   })
 
   it('shows every split at its real distance, the final partial one included, with one short caveat', async () => {

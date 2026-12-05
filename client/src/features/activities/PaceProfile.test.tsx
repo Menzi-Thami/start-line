@@ -20,4 +20,9 @@ describe('recorded split pace profile', () => {
     expect(screen.queryByRole('group')).not.toBeInTheDocument()
     expect(screen.getByText(/Not enough recorded splits/)).toBeInTheDocument()
   })
+  it('can keep recorded splits visible without a contradictory whole-run target band', () => {
+    render(<PaceProfile splits={run.splits} plan={run.plan} units="km" showTarget={false} />)
+    expect(screen.getByRole('group', { name: 'Recorded split pace profile' })).toBeVisible()
+    expect(screen.queryByText(/Shaded band/)).not.toBeInTheDocument()
+  })
 })

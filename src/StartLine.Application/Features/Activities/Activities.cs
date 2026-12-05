@@ -107,7 +107,13 @@ internal sealed class ListMyActivitiesHandler(IApplicationDbContext db, CurrentR
             .Take(Activity.MaxPerRunner)
             .ToListAsync(cancellationToken);
         var worn = await Shoes.ShoeViews.WornInAsync(db, runner.Id, [.. activities.Select(a => a.Id)], cancellationToken);
-        return [.. activities.Select(a => ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id)))];
+        var ambiguousDays = activities.GroupBy(a => a.LocalDate).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        return [.. activities.Select(a =>
+        {
+            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id));
+            return ambiguousDays.Contains(a.LocalDate)
+                ? summary with { SessionAssessment = SessionAssessment.Assess(a, allowWindows: false) } : summary;
+        })];
     }
 }
 
@@ -198,9 +204,9 @@ internal static class WorkoutEvidenceVisibility
 {
     internal static async Task<ActivityDto> FilterAsync(IApplicationDbContext db, Activity activity, ActivityDto result, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (result.WorkoutExecution is null) return result;
+        if (result.SessionAssessment is null) return result;
         var anotherRun = await db.Activities.Visible(now).AnyAsync(other => other.RunnerId == activity.RunnerId
             && other.LocalDate == activity.LocalDate && other.Id != activity.Id, cancellationToken);
-        return anotherRun ? result with { WorkoutExecution = null } : result;
+        return anotherRun ? result with { WorkoutExecution = null, SessionAssessment = SessionAssessment.Assess(activity, allowWindows: false) } : result;
     }
 }

@@ -19,7 +19,8 @@ public sealed record ActivitySummaryDto(
     PaceVerdict? Pace,
     int? AverageHeartRate,
     SourceDto Source,
-    Shoes.ShoeRefDto? Shoe = null)
+    Shoes.ShoeRefDto? Shoe = null,
+    SessionAssessment? SessionAssessment = null)
 {
     public static ActivitySummaryDto From(Activity a) => From(a, null);
 
@@ -27,8 +28,9 @@ public sealed record ActivitySummaryDto(
     {
         ArgumentNullException.ThrowIfNull(a);
         return new(a.Id, a.StartedAt, a.LocalDate, a.Kind, Round(a.DistanceKm, 2), Math.Round(a.MovingTime.TotalSeconds),
-            Round(a.PaceSecondsPerKm, 1), a.PlannedSession?.Title, a.PlannedSession?.SessionType, a.ComparedWithPlan?.Pace,
-            a.AverageHeartRate, SourceDto.From(a), shoe);
+            Round(a.PaceSecondsPerKm, 1), a.PlannedSession?.Title, a.PlannedSession?.SessionType,
+            a.PlannedSession is null ? null : PaceVerdict.NoTarget,
+            a.AverageHeartRate, SourceDto.From(a), shoe, Domain.Activities.SessionAssessment.Assess(a));
     }
 
     internal static double Round(double value, int digits) => Math.Round(value, digits, MidpointRounding.AwayFromZero);
@@ -61,7 +63,8 @@ public sealed record ActivityDto(
     HeartRateDto? HeartRate,
     SourceDto Source,
     Shoes.ShoeRefDto? Shoe = null,
-    WorkoutExecution? WorkoutExecution = null)
+    WorkoutExecution? WorkoutExecution = null,
+    SessionAssessment? SessionAssessment = null)
 {
     /// <param name="bestFromOtherRuns">The runner's fastest time per standard distance across their other runs.</param>
     /// <param name="runnerMaxHeartRate">The max heart rate the runner set, or null: no zones without it.</param>
@@ -89,15 +92,18 @@ public sealed record ActivityDto(
             a.AverageHeartRate,
             a.MaxHeartRate,
             a.Calories,
-            a.PlannedSession is { } planned && review.Plan is { } comparison ? PlannedVsActualDto.From(planned, comparison) : null,
+            a.PlannedSession is { } planned && review.Plan is { } comparison
+                ? PlannedVsActualDto.From(planned, comparison) with { Pace = PaceVerdict.NoTarget, SecondsPerKmOffTarget = 0 } : null,
             ReviewDto.From(review),
-            [.. a.Splits.Zip(review.Splits, (s, score) => SplitDto.From(s, score, s.Number == quickest, s.Number == hardest))],
+            [.. a.Splits.Zip(review.Splits, (s, score) => SplitDto.From(s, score, s.Number == quickest, s.Number == hardest)
+                with { Fit = ZoneFit.Unscored, SecondsPerKmOffZone = 0 })],
             HalvesDto.From(a.Halves),
             [.. a.BestEfforts.OrderBy(e => e.DistanceMetres).Select(e => BestEffortDto.From(e, bestFromOtherRuns, isRace))],
             HeartRateDto.From(a, runnerMaxHeartRate),
             SourceDto.From(a),
             shoe,
-            a.WorkoutExecution);
+            a.WorkoutExecution,
+            Domain.Activities.SessionAssessment.Assess(a));
         return showHeartRate
             ? dto
             : dto with

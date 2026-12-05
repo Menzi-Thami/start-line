@@ -127,22 +127,30 @@ public sealed class ActivityImportTests(StartLineApiFactory factory) : IClassFix
         compared.GetProperty("planName").GetString().ShouldBe("Comrades Marathon");
         compared.GetProperty("plannedKm").GetDouble().ShouldBe(session.GetProperty("distanceKm").GetDouble());
         compared.GetProperty("actualKm").GetDouble().ShouldBe(8, tolerance: 0.01);
-        compared.GetProperty("pace").GetString().ShouldBeOneOf("Faster", "OnTarget", "Slower", "NoTarget");
+        compared.GetProperty("pace").GetString().ShouldBe("NoTarget");
+        run.GetProperty("sessionAssessment").GetProperty("confidence").GetString().ShouldBeOneOf("Estimated", "Unknown");
         var stages = run.GetProperty("workoutExecution").GetProperty("stages");
         stages.GetArrayLength().ShouldBeGreaterThan(0);
         var id = run.GetProperty("id").GetGuid();
         var reloaded = await Json(await client.GetAsync(Url($"/api/v1/me/activities/{id}")));
         reloaded.GetProperty("workoutExecution").GetProperty("stages").GetArrayLength().ShouldBe(stages.GetArrayLength());
+        reloaded.GetProperty("workoutExecution").GetRawText().ShouldBe(run.GetProperty("workoutExecution").GetRawText());
+        reloaded.GetProperty("sessionAssessment").GetRawText().ShouldBe(run.GetProperty("sessionAssessment").GetRawText());
         var stranger = await SignedUp();
         (await stranger.GetAsync(Url($"/api/v1/me/activities/{id}"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var another = await Uploaded(client, FitFiles.Run(day.ToDateTime(new TimeOnly(5, 0), DateTimeKind.Utc), 6000, 360));
         another.GetProperty("workoutExecution").ValueKind.ShouldBe(JsonValueKind.Null);
+        another.GetProperty("sessionAssessment").GetProperty("execution").GetString().ShouldBe("NotAssessed");
         var ambiguous = await Json(await client.GetAsync(Url($"/api/v1/me/activities/{id}")));
         ambiguous.GetProperty("workoutExecution").ValueKind.ShouldBe(JsonValueKind.Null);
+        ambiguous.GetProperty("sessionAssessment").GetProperty("confidence").GetString().ShouldBe("Unknown");
+        ambiguous.GetProperty("sessionAssessment").GetProperty("completion").GetString().ShouldBe("Unknown");
 
 
 
         var listed = await Json(await client.GetAsync(Url("/api/v1/me/activities")));
+        listed.EnumerateArray().ShouldAllBe(a => a.GetProperty("pace").GetString() == "NoTarget"
+            && a.GetProperty("sessionAssessment").GetProperty("execution").GetString() == "NotAssessed");
         listed[0].GetProperty("plannedTitle").GetString().ShouldBe(session.GetProperty("title").GetString());
     }
 
@@ -251,7 +259,7 @@ public sealed class ActivityImportTests(StartLineApiFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task A_tempo_is_judged_on_its_work_block_with_the_warm_up_and_cool_down_marked()
+    public async Task A_tempo_has_an_estimated_work_observation_with_warm_up_and_cool_down_separate()
     {
         var client = await SignedUp();
         var saved = await client.PostAsJsonAsync(Url("/api/v1/me/plans"), new { plan = ComradesPlan });
@@ -271,7 +279,16 @@ public sealed class ActivityImportTests(StartLineApiFactory factory) : IClassFix
         var compared = run.GetProperty("plan");
         compared.GetProperty("shape").GetString().ShouldBe("Continuous");
         compared.GetProperty("judged").GetString().ShouldBe("WorkBlock");
-        compared.GetProperty("pace").GetString().ShouldBe("OnTarget");
+        compared.GetProperty("pace").GetString().ShouldBe("NoTarget");
+        var assessment = run.GetProperty("sessionAssessment");
+        assessment.GetProperty("purpose").GetString().ShouldBe("Threshold");
+        assessment.GetProperty("execution").GetString().ShouldBe("WithinGuide");
+        assessment.GetProperty("confidence").GetString().ShouldBe("Estimated");
+        var id = run.GetProperty("id").GetGuid();
+        var reloaded = await Json(await client.GetAsync(Url($"/api/v1/me/activities/{id}")));
+        reloaded.GetProperty("sessionAssessment").GetRawText().ShouldBe(assessment.GetRawText());
+        var listed = await Json(await client.GetAsync(Url("/api/v1/me/activities")));
+        listed[0].GetProperty("sessionAssessment").GetRawText().ShouldBe(assessment.GetRawText());
         var roles = run.GetProperty("splits").EnumerateArray().Select(s => s.GetProperty("role").GetString()).ToList();
         roles[0].ShouldBe("WarmUp");
         roles.ShouldContain("Work");

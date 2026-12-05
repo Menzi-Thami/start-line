@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Runner } from '../../shared/Runner'
-import { formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
+import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
 import type { Activity, Split } from '../../../lib/types'
-import { actualLine, distanceDifference, plannedLine, runVerdict } from '../activity-copy'
+import { actualLine, distanceDifference, plannedLine } from '../activity-copy'
+import { SessionAssessmentCard } from '../SessionAssessmentCard'
 import './run-analysis-highlights.css'
 
 /** Presentation-only run analysis. Never substitutes mock data for recorded activity. */
@@ -31,9 +32,11 @@ export function PlanExecutionCard({ run, units, onOpenPlanDay }: {
   units: Units
   onOpenPlanDay?: (date: string) => void
 }) {
-  if (!run.plan) return null
-  const verdict = runVerdict(run, units)
+  const assessment = run.sessionAssessment
+  if (!run.plan) return assessment ? <SessionAssessmentCard assessment={assessment} units={units} /> : null
   return (
+    <>
+    <SessionAssessmentCard assessment={assessment} units={units} />
     <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
       <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">Plan vs actual</h3></div>
       <div className="ra-plan-grid">
@@ -41,15 +44,13 @@ export function PlanExecutionCard({ run, units, onOpenPlanDay }: {
           <div><dt>Prescribed</dt><dd>{plannedLine(run.plan, units)}</dd></div>
           <div><dt>You ran</dt><dd>{actualLine(run.plan, units)}</dd></div>
           <div><dt>Distance difference</dt><dd>{distanceDifference(run.plan, units)}</dd></div>
+          {run.plan.goalPaceSecondsPerKm != null && <div><dt>Race goal pace</dt><dd>{formatPace(run.plan.goalPaceSecondsPerKm, units)}</dd></div>}
         </dl>
-        <div className="ra-coaching">
-          <strong>{verdict.headline}</strong>
-          {verdict.details.map(line => <p key={line}>{line}</p>)}
-          {verdict.next && <p>{verdict.next}</p>}
-        </div>
       </div>
+      {run.plan.nextTitle && run.plan.nextDate && <p>Next up: {run.plan.nextTitle}, {formatDate(run.plan.nextDate, 'long')}.</p>}
       {onOpenPlanDay && <button type="button" className="link-button" onClick={() => onOpenPlanDay(run.localDate)}>Open training day →</button>}
     </section>
+    </>
   )
 }
 

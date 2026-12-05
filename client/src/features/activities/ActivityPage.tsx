@@ -35,7 +35,15 @@ interface Props {
  * One run on a single scroll: the numbers, how it went against the plan, its splits and pace, the workout's parts, any
  * bests, the shoe and a sticker to share, then removing it.
  */
-export function ActivityPage({ id, initial, units, onBack, backLabel, onDeleted, onOpenAccount, onOpenPlanDay }: Props) {
+export function ActivityPage(props: Props) {
+  const auth = useAuth()
+  const owner = auth.account?.id ?? auth.account?.email ?? 'signed-out'
+  const [initialOwner] = useState(owner)
+  // A selected recording and its assessment belong to one account. Hide them immediately on an account/id change.
+  return <ActivityPageForRunner key={`${owner}:${props.id}`} {...props} initial={owner === initialOwner ? props.initial : undefined} />
+}
+
+function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDeleted, onOpenAccount, onOpenPlanDay }: Props) {
   const auth = useAuth()
   const [state, setState] = useState<LoadState>(() => (initial?.id === id ? { kind: 'ready', activity: initial, checkedAt: Date.now() } : { kind: 'loading' }))
   const [attempt, setAttempt] = useState(0)
@@ -122,6 +130,7 @@ export function ActivityPage({ id, initial, units, onBack, backLabel, onDeleted,
 
   const run = state.activity
   const execution = run.source.kind === 'Strava' && (!run.source.cachedUntil || !Number.isFinite(Date.parse(run.source.cachedUntil))) ? null : run.workoutExecution
+  const assessment = run.source.kind === 'Strava' && (!run.source.cachedUntil || !Number.isFinite(Date.parse(run.source.cachedUntil))) ? null : run.sessionAssessment
   const title = run.plan?.title ?? KIND_LABEL[run.kind]
   const halves = run.splits.length > 0 ? halvesSummary(run.halves, units) : ''
 
@@ -147,15 +156,15 @@ export function ActivityPage({ id, initial, units, onBack, backLabel, onDeleted,
         </p>
       )}
       <RunSummaryHero run={run} units={units} />
-      <PlanExecutionCard run={run} units={units} onOpenPlanDay={onOpenPlanDay} />
+      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} onOpenPlanDay={onOpenPlanDay} />
       {run.splits.length > 0 ? <>
         <PaceSplitsVisual splits={run.splits} units={units} />
         <p className="field-help">{halves} Splits show the pace you recorded, not whether each rep was done.</p>
-        <PaceProfile splits={run.splits} plan={run.plan} units={units} />
+        <PaceProfile splits={run.splits} plan={run.plan} units={units} showTarget={false} />
       </> : <p className="field-help">This recording has no kilometre splits.</p>}
       {run.heartRate && <HeartRateSection heartRate={run.heartRate} onOpenAccount={onOpenAccount} />}
       {execution && <>
-        <WorkoutStages execution={execution} units={units} />
+        <WorkoutStages execution={execution} assessment={assessment} units={units} />
         <p className="field-help">A guide from your recording: your check-in is what counts.</p>
       </>}
       {run.bestEfforts.length > 0 && <BestEfforts efforts={run.bestEfforts} units={units} />}

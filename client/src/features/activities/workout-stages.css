@@ -61,3 +61,16 @@
 }
 .pace-gauge-none { display: block; }
 @media (max-width: 30rem) { .workout-stage-rows .pace-gauge-none { grid-column: 2 / 3; grid-row: 2; } }
+
+/* Session purpose and evidence remain separate; supporting parts have no pass/fail pace badges. */
+.session-purpose { color: var(--ink-2); margin-block: var(--space-2) var(--space-3); }
+.session-assessment-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-3); }
+.session-assessment-facts dt { color: var(--ink-2); font-size: var(--text-sm); }
+.session-assessment-facts dd { margin: var(--space-1) 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.workout-stage-rows .workout-stage { grid-template-columns: 22px minmax(0, 1fr) auto minmax(7rem, 11rem); }
+.workout-stage-rows .workout-stage-verdict { white-space: normal; text-align: right; }
+@media (max-width: 40rem) {
+  .session-assessment-facts { grid-template-columns: minmax(0, 1fr); }
+  .workout-stage-rows .workout-stage { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .workout-stage-rows .workout-stage-verdict { grid-column: 2 / -1; grid-row: 2; }
+}

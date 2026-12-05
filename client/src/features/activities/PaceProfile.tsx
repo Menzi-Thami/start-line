@@ -3,14 +3,14 @@ import { formatPace, type Units } from '../../lib/format'
 import type { Split, PlannedVsActual } from '../../lib/types'
 
 /** Read-only split evidence. A kilometre average cannot establish precise interval execution. */
-export function PaceProfile({ splits, plan, units }: { splits: readonly Split[]; plan: PlannedVsActual | null; units: Units }) {
+export function PaceProfile({ splits, plan, units, showTarget = true }: { splits: readonly Split[]; plan: PlannedVsActual | null; units: Units; showTarget?: boolean }) {
   const titleId = useId()
   const [selected, setSelected] = useState<number | null>(null)
   const points = splits.filter(split => Number.isFinite(split.paceSecondsPerKm) && split.paceSecondsPerKm > 0)
   if (points.length < 2) return <p>Not enough recorded splits to show a pace profile.</p>
   const fast = plan?.targetFastestSecondsPerKm
   const slow = plan?.targetSlowestSecondsPerKm
-  const hasTarget = fast != null && slow != null && Number.isFinite(fast) && Number.isFinite(slow) && fast > 0 && slow >= fast
+  const hasTarget = showTarget && fast != null && slow != null && Number.isFinite(fast) && Number.isFinite(slow) && fast > 0 && slow >= fast
   const values = [...points.map(split => split.paceSecondsPerKm), ...(hasTarget ? [fast, slow] : [])]
   const low = Math.min(...values) - 10
   const high = Math.max(...values) + 10

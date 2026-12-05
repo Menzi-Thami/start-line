@@ -2,6 +2,10 @@
 
 Reminders are opt-in for each device in Account. New devices default to **06:00 in the runner's profile time zone**, including recovery and strength days. Existing devices keep their chosen time and run-day-only preference; opt into the new setting in Account. The optional Monday summary remains available. Reminders run only between the current plan's start and race date.
 
+Morning reminders identify the day's run. Private plans use a short title such as **Today: Long run · 12 km**, with the full workout kept inside Taperday. Only the public workout kind and planned distance are included: original private titles, notes, instructions, paces and other days are not pushed. Strength-only and recovery days are identified without inventing a run. Distances use the runner's chosen units. Monday summaries put today's session first so it is visible before the week context on a small notification.
+
+Weekly personal-coach notifications also begin with the current local day's workout kind and distance, followed by the invitation to open the review. The day and units are resolved when the queued notification is delivered, including after quiet hours. The coaching verdict, recovery signals, recorded run metrics and private workout text remain inside the app. Existing ownership, active-plan, delivery-window and per-device deduplication checks still apply.
+
 Recent Strava activities receive one **Nice work — run finished!** notification per actual run, including rest-day runs and substitutions. Tapping opens the actual run. It never completes the prescribed workout automatically. The sender atomically claims an activity before sending, preventing repeated webhook/update/refresh notifications and concurrent duplicates. Each different run can be congratulated. Runs over two days old and future-dated activities are quiet. The marker belongs to the cached activity and disappears with it. Default messages contain no run metrics; the existing `Push__IncludeRunData` boundary remains in force.
 
 ## Choose updates and quiet hours

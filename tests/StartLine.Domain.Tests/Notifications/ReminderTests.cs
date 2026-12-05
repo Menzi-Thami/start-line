@@ -86,6 +86,102 @@ public sealed class ReminderTests
             .ShouldBe("3.7 mi at 9:23–10:12/mi. Conversational effort.");
     }
 
+    [Theory]
+    [InlineData(SessionType.Easy, "Easy run")]
+    [InlineData(SessionType.LongRun, "Long run")]
+    [InlineData(SessionType.Tempo, "Tempo run")]
+    [InlineData(SessionType.EasyWithStrides, "Easy run + strides")]
+    public void A_private_reminder_names_the_run_and_distance_without_original_workout_text(SessionType type, string label)
+    {
+        var day = new DateOnly(2026, 11, 3);
+        var plan = Plan with
+        {
+            Weeks = [Week(1, Plan.StartDate, TrainingPhase.Base,
+                Run(day, type, "PRIVATE ORIGINAL TITLE", 6, PaceZone.Easy, "PRIVATE REP INSTRUCTIONS"))],
+        };
+        var facts = new ReminderFacts(plan, Units.Kilometres, new LastWeek(4, 3, 40, 36), "PRIVATE COACH NOTE");
+
+        Reminders.ForPrivate(facts, day, weekAhead: true).ShouldBe(new Reminder(day,
+            $"Today: {label} · 6 km", "Open Taperday for the full workout."));
+    }
+
+    [Fact]
+    public void A_private_summary_uses_the_runners_miles_without_pushing_pace()
+    {
+        var day = new DateOnly(2026, 11, 3);
+
+        Reminders.ForPrivate(Facts with { Units = Units.Miles }, day, weekAhead: false).ShouldBe(new Reminder(day,
+            "Today: Easy run · 3.7 mi", "Open Taperday for the full workout."));
+    }
+
+    [Fact]
+    public void A_private_race_day_names_the_event_distance_without_race_instructions_or_goal_pace()
+    {
+        Reminders.ForPrivate(Facts, Plan.RaceDate, weekAhead: false).ShouldBe(new Reminder(Plan.RaceDate,
+            "Today: Race day · 5 km", "Open Taperday for the full workout."));
+    }
+
+    [Fact]
+    public void A_private_weekly_summary_is_only_todays_run_not_the_week_or_coaching_evidence()
+    {
+        var day = new DateOnly(2026, 11, 9);
+        var facts = Facts with { LastWeek = new LastWeek(3, 3, 24, 23.4), CoachSays = "PRIVATE COACH NOTE" };
+
+        Reminders.ForPrivate(facts, day, weekAhead: true).ShouldBe(new Reminder(day,
+            "Today: Easy run + strides · 6 km", "Open Taperday for the full workout."));
+    }
+
+    [Theory]
+    [InlineData(2, "Recovery day", "No run scheduled today. Rest is part of your training.")]
+    [InlineData(4, "Today: Strength", "No run scheduled today. Open Taperday for your strength session.")]
+    public void Private_daily_rest_and_strength_messages_do_not_invent_a_run(int novemberDay, string title, string body)
+    {
+        var day = new DateOnly(2026, 11, novemberDay);
+
+        Reminders.ForPrivate(Facts, day, weekAhead: false, daily: true).ShouldBe(new Reminder(day, title, body));
+        Reminders.ForPrivate(Facts, day, weekAhead: false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_private_week_ahead_message_on_a_rest_Monday_says_recovery()
+    {
+        var day = new DateOnly(2026, 11, 9);
+        var plan = Plan with
+        {
+            Weeks = [Plan.Weeks[0], Plan.Weeks[1] with { Sessions = Plan.Weeks[1].Sessions.Skip(1).ToList() }, Plan.Weeks[2]],
+        };
+
+        Reminders.ForPrivate(Facts with { Plan = plan }, day, weekAhead: true).ShouldBe(new Reminder(day,
+            "Recovery day", "No run scheduled today. Rest is part of your training."));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(23)]
+    public void Private_daily_summaries_stay_inside_the_plan_dates(int novemberDay)
+    {
+        Reminders.ForPrivate(Facts, new DateOnly(2026, 11, novemberDay), weekAhead: true, daily: true).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_private_summary_follows_a_moved_run_and_keeps_gym_separate()
+    {
+        var original = new DateOnly(2026, 11, 3);
+        var moved = original.AddDays(1);
+        var plan = Plan with
+        {
+            Weeks = [Plan.Weeks[0] with
+            {
+                Sessions = Plan.Weeks[0].Sessions.Select(s => s.Date == original ? s with { Date = moved } : s).ToList(),
+            }, Plan.Weeks[1], Plan.Weeks[2]],
+        };
+        var facts = Facts with { Plan = plan };
+
+        Reminders.ForPrivate(facts, original, weekAhead: false).ShouldBeNull();
+        Reminders.ForPrivate(facts, moved, weekAhead: false).ShouldBe(new Reminder(moved,
+            "Today: Easy run · 6 km", "Open Taperday for the full workout."));
+    }
+
     [Fact]
     public void A_rest_day_has_no_reminder_and_strength_alone_is_not_a_run()
     {
@@ -165,12 +261,12 @@ public sealed class ReminderTests
 
         reminder.Title.ShouldBe("Week 2 of 3 · Build");
         reminder.Body.ShouldBe(
-            $"{WeekGuidance.For(Plan.Weeks[1])} Last week you checked in 2 of 3 runs. "
-            + "This week: 25 km, with Intervals on Wednesday and a 12 km long run on Saturday. Today: Easy run + strides, 6 km.");
+            $"Today: Easy run + strides, 6 km. {WeekGuidance.For(Plan.Weeks[1])} Last week you checked in 2 of 3 runs. "
+            + "This week: 25 km, with Intervals on Wednesday and a 12 km long run on Saturday.");
     }
 
     [Fact]
-    public void With_run_data_the_new_week_leads_with_the_coachs_call_and_the_distance_run()
+    public void With_run_data_the_new_week_puts_today_before_the_coachs_call_and_distance_run()
     {
         var facts = Facts with
         {
@@ -179,7 +275,7 @@ public sealed class ReminderTests
         };
 
         Reminders.Due(Device(weekAhead: true), facts, At(11, 9, 7))!.Body.ShouldStartWith(
-            "Coach: Strong week. Last week went to plan. Last week: 3 of 3 runs, 23.4 km of 24 km. This week: 25 km");
+            "Today: Easy run + strides, 6 km. Coach: Strong week. Last week went to plan. Last week: 3 of 3 runs, 23.4 km of 24 km. This week: 25 km");
     }
 
     [Fact]
@@ -208,7 +304,7 @@ public sealed class ReminderTests
         var reminder = Reminders.Due(Device(weekAhead: true), Facts with { Plan = plan }, At(11, 9, 7))!;
 
         reminder.Title.ShouldBe("Week 2 of 3 · Build");
-        reminder.Body.ShouldNotContain("Today:");
+        reminder.Body.ShouldStartWith("Today: no run scheduled.");
         Reminders.Due(Device(weekAhead: false), Facts with { Plan = plan }, At(11, 9, 7)).ShouldBeNull();
     }
 

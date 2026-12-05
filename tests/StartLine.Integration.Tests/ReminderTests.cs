@@ -257,22 +257,10 @@ public sealed class ReminderSendingTests
     }
 
     [Fact]
-    public async Task A_private_plan_is_reminded_on_its_run_days_without_its_schedule()
+    public async Task A_private_plan_names_each_days_run_once_without_original_workout_text()
     {
         await using var factory = new RemindersFactory();
-        var client = await factory.SignedUp("Etc/UTC");
-        var id = (await client.GetFromJsonAsync<JsonElement>(ReminderClients.Url("/api/v1/me"))).GetProperty("id").GetGuid();
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
-            (await db.Runners.SingleAsync(r => r.Id == id)).SetPrivatePrescriptionsEnabled(true);
-            await db.SaveChangesAsync();
-        }
-
-        // The synthetic prescription runs on Tuesdays, Thursdays and Sundays from Thursday 8 October; Mondays are gym only.
-        var preview = await ReminderClients.Json(await client.PostAsJsonAsync(ReminderClients.Url("/api/v1/me/private-prescriptions/preview"), PrivatePrescriptionTests.Payload()));
-        (await client.PostAsJsonAsync(ReminderClients.Url($"/api/v1/me/private-prescriptions/{preview.GetProperty("importId").GetGuid()}/activate"),
-            new { token = preview.GetProperty("token").GetString(), consentToReplace = true })).EnsureSuccessStatusCode();
+        var (client, _) = await SavePrivatePlan(factory);
         var endpoint = RemindersFactory.NewEndpoint();
         (await client.TurnOn(endpoint)).EnsureSuccessStatusCode();
         var sunday = new DateOnly(2026, 10, 11);
@@ -285,17 +273,123 @@ public sealed class ReminderSendingTests
         await RunDue(factory);
         await RunDue(factory);
         var sent = factory.Push.To(endpoint).ShouldHaveSingleItem();
-        sent.Title.ShouldBe(Reminders.PrivateTitle);
-        sent.Body.ShouldBe(Reminders.PrivateBody);
+        sent.Title.ShouldBe("Today: Long run · 6 km");
+        sent.Body.ShouldBe("Open Taperday for the full workout.");
 
-        // Monday's gym session alone says nothing; Tuesday's run is reminded, in the same words.
+        // Monday's gym session alone says nothing with run-day-only reminders. Tuesday names its own run.
         factory.Time.SetUtcNow(Utc(sunday.AddDays(1), 12));
         await RunDue(factory);
         factory.Push.To(endpoint).Count.ShouldBe(1);
         factory.Time.SetUtcNow(Utc(sunday.AddDays(2), 7));
         await RunDue(factory);
         factory.Push.To(endpoint).Count.ShouldBe(2);
-        factory.Push.To(endpoint).ShouldAllBe(m => m.Title == Reminders.PrivateTitle && m.Body == Reminders.PrivateBody && !m.Body.Contains("Synthetic"));
+        factory.Push.To(endpoint)[^1].Title.ShouldBe("Today: Easy run · 6 km");
+        factory.Push.To(endpoint).ShouldAllBe(m => m.Body == "Open Taperday for the full workout."
+            && !m.Title.Contains("Synthetic") && !m.Body.Contains("Synthetic") && !m.Body.Contains("/km"));
+    }
+
+    private static async Task<(HttpClient Client, Guid PlanId)> SavePrivatePlan(RemindersFactory factory, string timeZone = "Etc/UTC", string units = "Kilometres")
+    {
+        var client = await factory.SignedUp(timeZone);
+        if (units != "Kilometres")
+            (await client.PutAsJsonAsync(ReminderClients.Url("/api/v1/me"), new
+            {
+                displayName = "Synthetic runner",
+                timeZone,
+                units,
+                weeklyEmails = false,
+                acceptPrivacyNotice = true,
+            })).EnsureSuccessStatusCode();
+        var id = (await client.GetFromJsonAsync<JsonElement>(ReminderClients.Url("/api/v1/me"))).GetProperty("id").GetGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            (await db.Runners.SingleAsync(r => r.Id == id)).SetPrivatePrescriptionsEnabled(true);
+            await db.SaveChangesAsync();
+        }
+
+        // The synthetic prescription runs on Tuesdays, Thursdays and Sundays from Thursday 8 October; Mondays are gym only.
+        var preview = await ReminderClients.Json(await client.PostAsJsonAsync(ReminderClients.Url("/api/v1/me/private-prescriptions/preview"), PrivatePrescriptionTests.Payload()));
+        var activated = await client.PostAsJsonAsync(ReminderClients.Url($"/api/v1/me/private-prescriptions/{preview.GetProperty("importId").GetGuid()}/activate"),
+            new { token = preview.GetProperty("token").GetString(), consentToReplace = true });
+        activated.EnsureSuccessStatusCode();
+        return (client, (await ReminderClients.Json(activated)).GetProperty("planId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_private_summary_uses_the_local_date_and_profile_units_even_before_that_date_in_UTC()
+    {
+        await using var factory = new RemindersFactory();
+        var (client, _) = await SavePrivatePlan(factory, "Pacific/Kiritimati", "Miles");
+        var endpoint = RemindersFactory.NewEndpoint();
+        (await client.TurnOn(endpoint)).EnsureSuccessStatusCode();
+
+        // Saturday 16:59 UTC is Sunday 06:59 in UTC+14: Sunday's run is not due yet.
+        factory.Time.SetUtcNow(Utc(new DateOnly(2026, 10, 10), 16, 59));
+        await RunDue(factory);
+        factory.Push.To(endpoint).ShouldBeEmpty();
+        factory.Time.SetUtcNow(Utc(new DateOnly(2026, 10, 10), 17));
+        await RunDue(factory);
+        await RunDue(factory);
+        var sent = factory.Push.To(endpoint).ShouldHaveSingleItem();
+        sent.Title.ShouldBe("Today: Long run · 3.7 mi");
+        sent.Body.ShouldBe("Open Taperday for the full workout.");
+        sent.Tag.ShouldBe("reminder-2026-10-11");
+        sent.Url.ShouldBe("/?view=home");
+    }
+
+    [Fact]
+    public async Task Private_daily_rest_and_strength_days_say_no_run_and_keep_the_workout_inside_the_app()
+    {
+        await using var factory = new RemindersFactory();
+        var (client, _) = await SavePrivatePlan(factory);
+        var endpoint = RemindersFactory.NewEndpoint();
+        var payload = JsonSerializer.SerializeToElement(RemindersFactory.Subscription(endpoint))
+            .EnumerateObject().ToDictionary(p => p.Name, p => (object)p.Value);
+        payload["daily"] = true;
+        (await client.PutAsJsonAsync(ReminderClients.Url("/api/v1/me/reminders/devices"), payload)).EnsureSuccessStatusCode();
+
+        factory.Time.SetUtcNow(Utc(new DateOnly(2026, 10, 9), 7));
+        await RunDue(factory);
+        await RunDue(factory);
+        var gym = factory.Push.To(endpoint).ShouldHaveSingleItem();
+        gym.Title.ShouldBe("Today: Strength");
+        gym.Body.ShouldBe("No run scheduled today. Open Taperday for your strength session.");
+
+        factory.Time.SetUtcNow(Utc(new DateOnly(2026, 10, 10), 7));
+        await RunDue(factory);
+        factory.Push.To(endpoint).Count.ShouldBe(2);
+        var rest = factory.Push.To(endpoint)[^1];
+        rest.Title.ShouldBe("Recovery day");
+        rest.Body.ShouldBe("No run scheduled today. Rest is part of your training.");
+        factory.Push.To(endpoint).ShouldAllBe(m => !m.Title.Contains("Synthetic") && !m.Body.Contains("Synthetic"));
+    }
+
+    [Fact]
+    public async Task A_private_reminder_follows_a_saved_move_instead_of_the_old_run_date()
+    {
+        await using var factory = new RemindersFactory();
+        var (client, planId) = await SavePrivatePlan(factory);
+        var change = new { situation = "MoveRun", date = "2026-10-11", moveTo = "2026-10-10" };
+        var preview = await ReminderClients.Json(await client.PostAsJsonAsync(ReminderClients.Url($"/api/v1/me/plans/{planId}/life-happens/preview"), change));
+        (await client.PostAsJsonAsync(ReminderClients.Url($"/api/v1/me/plans/{planId}/life-happens/apply"), new
+        {
+            change,
+            token = preview.GetProperty("token").GetString(),
+        })).EnsureSuccessStatusCode();
+        var endpoint = RemindersFactory.NewEndpoint();
+        (await client.TurnOn(endpoint)).EnsureSuccessStatusCode();
+
+        factory.Time.SetUtcNow(Utc(new DateOnly(2026, 10, 10), 7));
+        await RunDue(factory);
+        var sent = factory.Push.To(endpoint).ShouldHaveSingleItem();
+        sent.Title.ShouldBe("Today: Long run · 6 km");
+        sent.Tag.ShouldBe("reminder-2026-10-10");
+
+        factory.Time.SetUtcNow(Utc(new DateOnly(2026, 10, 11), 7));
+        await RunDue(factory);
+        await RunDue(factory);
+        factory.Push.To(endpoint).Count.ShouldBe(1);
     }
 
     // A 10K on Sunday 20 December, saved on Thursday 8 October (the factory's clock), so the plan starts Monday 12 October.
@@ -476,7 +570,7 @@ public sealed class ReminderWeekTests
     }
 
     [Fact]
-    public async Task With_run_data_Monday_leads_with_the_accepted_coachs_call_the_plan_page_then_shows()
+    public async Task With_run_data_Monday_puts_today_before_the_accepted_coachs_call_the_plan_page_then_shows()
     {
         await using var factory = new RemindersFactory { IncludeRunData = true };
         var client = await factory.SignedUp("Africa/Johannesburg");
@@ -491,7 +585,7 @@ public sealed class ReminderWeekTests
         await ReminderSendingTests.RunDue(factory);
 
         var sent = factory.Push.To(endpoint).ShouldHaveSingleItem();
-        sent.Body.ShouldStartWith("Coach: ");
+        sent.Body.ShouldStartWith("Today: no run scheduled. Coach: ");
         sent.Body.ShouldContain(" km of ");
         // The call was made and kept, so opening the plan shows the same one.
         var coached = await client.PostAsync(ReminderClients.Url($"/api/v1/me/plans/{id}/coach"), null);

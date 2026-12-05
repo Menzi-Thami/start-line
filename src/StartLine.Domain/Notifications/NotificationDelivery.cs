@@ -16,7 +16,7 @@ public enum NotificationKind
     /// <summary>The evening before the plan's first run. Once per plan, to every device that allows notifications.</summary>
     FirstRun,
 
-    /// <summary>The personal coach's weekly review is ready. Says nothing about the plan itself.</summary>
+    /// <summary>The personal coach's weekly review is ready, with only today's workout kind and distance.</summary>
     CoachReview,
 }
 

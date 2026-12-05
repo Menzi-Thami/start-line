@@ -34,17 +34,6 @@ public static class Reminders
     public const string RaceTitle = "Race day";
     public const string NoCoachYet = "Open Taperday for your coach’s note on the week.";
 
-    /// <summary>What a private plan's reminder says, whatever the day holds: no session, distance or pace leaves the server.</summary>
-    public const string PrivateTitle = "Today’s plan is ready";
-    public const string PrivateBody = "Open Taperday to see what’s planned for today.";
-
-    /// <summary>The same reminder, on the same day, with the private schedule left out.</summary>
-    public static Reminder Private(Reminder reminder)
-    {
-        ArgumentNullException.ThrowIfNull(reminder);
-        return reminder with { Title = PrivateTitle, Body = PrivateBody };
-    }
-
     private const double KmPerMile = 1.609344;
 
     /// <summary>
@@ -121,6 +110,49 @@ public static class Reminders
             : new Reminder(day, $"Today: {string.Join(" + ", runs.Select(s => s.Title))}", RunsBody(runs, plan, facts.Units));
     }
 
+    /// <summary>
+    /// A private plan's current day, identified by workout kind and planned distance only. Original titles, pace,
+    /// instructions, notes, the rest of the schedule and coaching evidence stay inside the authenticated app.
+    /// </summary>
+    public static Reminder? ForPrivate(ReminderFacts facts, DateOnly day, bool weekAhead, bool daily = false)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        var plan = facts.Plan;
+        if (!HasSomethingToSay(plan, day, weekAhead, daily)) return null;
+
+        var runs = RunsOn(plan, day);
+        if (runs.Count > 0)
+        {
+            var summaries = runs.Select(s => $"{SessionName(s.Type)} · {Distance(s.DistanceKm, facts.Units)}");
+            return new(day, $"Today: {string.Join(" + ", summaries)}", "Open Taperday for the full workout.");
+        }
+
+        return plan.Weeks.SelectMany(w => w.Sessions).Any(s => s.Date == day && s.Type == SessionType.Strength)
+            ? new(day, "Today: Strength", "No run scheduled today. Open Taperday for your strength session.")
+            : new(day, "Recovery day", "No run scheduled today. Rest is part of your training.");
+    }
+
+    private static string SessionName(SessionType type) => type switch
+    {
+        SessionType.Easy => "Easy run",
+        SessionType.Recovery => "Recovery run",
+        SessionType.EasyWithStrides => "Easy run + strides",
+        SessionType.Hills => "Hills",
+        SessionType.Fartlek => "Fartlek",
+        SessionType.Intervals => "Intervals",
+        SessionType.Tempo => "Tempo run",
+        SessionType.CruiseIntervals => "Cruise intervals",
+        SessionType.ProgressionRun => "Progression run",
+        SessionType.RacePace => "Race-pace run",
+        SessionType.MediumLongRun => "Medium-long run",
+        SessionType.LongRun => "Long run",
+        SessionType.LongRunFastFinish => "Long run with a fast finish",
+        SessionType.LongRunRacePace => "Long run with race-pace work",
+        SessionType.Shakeout => "Shakeout",
+        SessionType.Race => RaceTitle,
+        _ => "Run",
+    };
+
     private static Reminder RecoveryDay(TrainingPlan plan, DateOnly day)
     {
         var strength = plan.Weeks.SelectMany(w => w.Sessions).FirstOrDefault(s => s.Date == day && s.Type == SessionType.Strength);
@@ -173,10 +205,13 @@ public static class Reminders
     private static string WeekTitle(TrainingPlan plan, PlanWeek week) =>
         $"Week {week.Number} of {plan.Weeks.Count} · {PhaseName(week.Phase)}{(week.IsCutback ? " (easier week)" : "")}";
 
-    /// <summary>The coach's call, last week, this week, then today: most useful first, as a lock screen cuts the end off.</summary>
+    /// <summary>Today first, then the coach and week: a lock screen may cut the end off.</summary>
     private static string WeekBody(ReminderFacts facts, PlanWeek week, List<PlannedSession> today)
     {
-        List<string> lines = [facts.CoachSays is { Length: > 0 } coach ? $"Coach: {coach}" : WeekGuidance.For(week)];
+        List<string> lines = [today.Count > 0
+            ? $"Today: {string.Join(" + ", today.Select(s => s.Title))}, {Distance(today.Sum(s => s.DistanceKm), facts.Units)}."
+            : "Today: no run scheduled."];
+        lines.Add(facts.CoachSays is { Length: > 0 } coach ? $"Coach: {coach}" : WeekGuidance.For(week));
         if (facts.LastWeek is { RunsPlanned: > 0 } last)
         {
             if (last.KmRun is { } ran)
@@ -191,11 +226,6 @@ public static class Reminders
         }
 
         lines.Add($"This week: {ThisWeek(week, facts.Units)}.");
-        if (today.Count > 0)
-        {
-            lines.Add($"Today: {string.Join(" + ", today.Select(s => s.Title))}, {Distance(today.Sum(s => s.DistanceKm), facts.Units)}.");
-        }
-
         return string.Join(" ", lines);
     }
 

@@ -30,8 +30,10 @@ review the week just gone:
    change the plan's own validation refuses is not made (the review still goes out, saying nothing changed).
 5. Keeps the review (`PersonalCoachWeek`, one row per runner and week, claimed first so it runs once) and each change
    with the sessions it replaced (`SavedPlan.PrescriptionChanges`). Both are in the account export and go with the account.
-6. Queues a push (`NotificationKind.CoachReview`): "Your coach's week is ready", nothing about the plan, as private
-   plans require. Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
+6. Queues a push (`NotificationKind.CoachReview`): "Your coach's week is ready", beginning with the current local day's
+   workout kind and planned distance. Original workout text, paces, wider schedule and coaching evidence stay in the app.
+   The summary is resolved at delivery, so a quiet-hours delay uses that day's session and the runner's current units.
+   Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
 
 If Garmin is unreachable the week is retried every 15 minutes the same morning, up to four times; the plan is untouched.
 

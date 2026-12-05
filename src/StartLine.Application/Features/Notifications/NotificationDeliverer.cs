@@ -132,9 +132,24 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
         var saved = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == delivery.SubjectId
             && p.RunnerId == device.RunnerId && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (saved is null) return null;
-        // The personal coach's ping: that the review is ready, never what it says or what the plan holds.
+        // Identify the current day's run, without sending the private workout text or coaching evidence.
         if (delivery.Kind == NotificationKind.CoachReview)
-            return new("Your coach's week is ready", "See what last week showed and what, if anything, changes this week.", "/?view=home", tag);
+        {
+            var units = await db.Runners.Where(r => r.Id == device.RunnerId).Select(r => r.Units).SingleAsync(cancellationToken);
+            Reminder? today = null;
+            try
+            {
+                var plan = builder.BuildPlan(saved, adjustments: saved.Adjustments);
+                today = Reminders.ForPrivate(new(plan, units), DateOnly.FromDateTime(time.LocalNow(zone)), weekAhead: false, daily: true);
+            }
+            catch (Exception e) when (e is NotFoundException or Domain.Common.DomainException)
+            {
+                LogCoachSummaryUnavailable(logger, saved.Id, e);
+            }
+
+            var summary = today is null ? "" : $"{today.Title}. ";
+            return new("Your coach's week is ready", $"{summary}See what last week showed and what, if anything, changes this week.", "/?view=home", tag);
+        }
         if (delivery.Kind == NotificationKind.TrainingReview)
         {
             var week = DateOnly.ParseExact(delivery.EventKey, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -172,4 +187,7 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notification was not accepted by its push service; its claimed event will not be repeated")]
     private static partial void LogUnavailable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workout summary for coach review {PlanId} unavailable; the review notification remains available")]
+    private static partial void LogCoachSummaryUnavailable(ILogger logger, Guid planId, Exception exception);
 }

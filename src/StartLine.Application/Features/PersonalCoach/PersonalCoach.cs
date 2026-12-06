@@ -124,7 +124,7 @@ internal sealed partial class PersonalCoachRunner(
             await db.SaveChangesAsync(cancellationToken);
             LogReviewed(logger, week, review.Verdict, review.Change.Kind);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             await db.PersonalCoachWeeks
                 .Where(w => w.Id == claim.Id && w.Attempts == claim.Attempts && w.Status == PersonalCoachWeekStatus.Reviewing)
@@ -150,7 +150,7 @@ internal sealed partial class PersonalCoachRunner(
                 await deliverer.FlushAsync(cancellationToken, device.Id);
             }
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A failed push must never hide a finished review or trigger another coaching decision.
             LogNotificationFailed(logger, week, e);

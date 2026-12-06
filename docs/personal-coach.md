@@ -16,7 +16,7 @@ review the week just gone:
    `PersonalCoachTests`):
    - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;
    - easy runs kept under the easy heart-rate cap (76.5% of max, long runs 5 beats more), more than 20% above it flagged;
-   - quality sessions: minutes at the work pace or faster, under 60% flagged only if the run has at least the planned work duration in usable pace samples; otherwise pace is not assessed, and distance still counts toward completion;
+   - quality sessions: minutes at the work pace or faster, under 60% flagged only when every matched run has a complete pace trace and at least the planned work duration is observable. Missing starts, tails or gaps leave pace unassessed; distance still counts toward completion. Completeness is checked against the run summary, with a 10-second maximum sample gap and 20-metre endpoint tolerance, without claiming exact repetition alignment;
    - training load this week against the four weeks before (Garmin's per-run training load);
    - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
    - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted flat half.
@@ -36,6 +36,8 @@ review the week just gone:
    Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
 
 If Garmin is unreachable the week is retried every 15 minutes the same morning, up to four times; the plan is untouched.
+Provider request timeouts are retryable when shutdown has not been requested. Actual caller or host shutdown cancellation
+still propagates. Notification timeouts after the review is saved keep the completed review and plan change intact.
 If just one original activity file is unavailable, the run still counts from its Garmin summary, without pace or heart-rate
 assessment for the missing samples. The rest of the week is still reviewed.
 

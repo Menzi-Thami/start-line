@@ -61,10 +61,10 @@ public class PersonalCoachTests
             .Single(s => s.GetProperty("date").GetString() == date && s.GetProperty("type").GetString() != "Strength").GetProperty("distanceKm").GetDouble();
     }
 
-    private static async Task<bool> RunDue(PersonalCoachFactory factory)
+    private static async Task<bool> RunDue(PersonalCoachFactory factory, CancellationToken cancellationToken = default)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), CancellationToken.None);
+        return await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), cancellationToken);
     }
 
     [Fact]
@@ -126,6 +126,62 @@ public class PersonalCoachTests
         factory.Data.Down = false;
         (await RunDue(factory)).ShouldBeTrue();
         (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+    }
+
+    [Fact]
+    public async Task A_provider_timeout_marks_the_attempt_failed_and_can_retry_without_waiting_for_the_lease()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        factory.Data.BeforeRead = () => Task.FromException(new TaskCanceledException(
+            "Synthetic provider request timed out.", new TimeoutException("Synthetic HTTP timeout.")));
+
+        (await RunDue(factory)).ShouldBeFalse();
+        var failed = await Claim(factory, ownerId);
+        failed.Status.ShouldBe(PersonalCoachWeekStatus.Failed);
+        failed.Attempts.ShouldBe(1);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);
+
+        factory.Data.BeforeRead = null;
+        (await RunDue(factory)).ShouldBeTrue();
+        var recovered = await Claim(factory, ownerId);
+        recovered.Status.ShouldBe(PersonalCoachWeekStatus.Done);
+        recovered.Attempts.ShouldBe(2);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Requested_cancellation_propagates_without_failing_the_claim_or_changing_the_plan()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Data.BeforeRead = () => { started.TrySetResult(); return release.Task; };
+        using var shutdown = new CancellationTokenSource();
+        var review = RunDue(factory, shutdown.Token);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await shutdown.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => review);
+
+            var interrupted = await Claim(factory, ownerId);
+            interrupted.Status.ShouldBe(PersonalCoachWeekStatus.Reviewing);
+            interrupted.Attempts.ShouldBe(1);
+            (await Km(owner, planId, "2026-10-20")).ShouldBe(6);
+        }
+        finally
+        {
+            await shutdown.CancelAsync();
+            release.TrySetResult();
+        }
     }
 
     private static async Task<PersonalCoachWeek> Claim(PersonalCoachFactory factory, Guid runnerId)
@@ -227,8 +283,10 @@ public class PersonalCoachTests
         }
     }
 
-    [Fact]
-    public async Task A_push_queue_error_keeps_the_saved_review_visible_and_never_reruns_coaching()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_push_queue_error_keeps_the_saved_review_visible_and_never_reruns_coaching(bool timeout)
     {
         await using var factory = new PersonalCoachFactory { TestPush = true };
         var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
@@ -238,6 +296,7 @@ public class PersonalCoachTests
         var reads = 0;
         factory.Data.BeforeRead = () => { Interlocked.Increment(ref reads); return Task.CompletedTask; };
         factory.QueueFailure.Armed = true;
+        factory.QueueFailure.Timeout = timeout;
 
         (await RunDue(factory)).ShouldBeTrue();
         factory.QueueFailure.Armed.ShouldBeFalse();
@@ -259,6 +318,39 @@ public class PersonalCoachTests
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
         var deviceIds = db.PushSubscriptions.Where(d => d.RunnerId == ownerId).Select(d => d.Id);
         (await db.NotificationDeliveries.CountAsync(d => deviceIds.Contains(d.DeviceId) && d.Kind == NotificationKind.CoachReview)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_push_sender_timeout_keeps_the_review_done_and_does_not_repeat_the_claimed_delivery()
+    {
+        await using var factory = new PersonalCoachFactory { TestPush = true };
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        (await owner.TurnOn(RemindersFactory.NewEndpoint())).EnsureSuccessStatusCode();
+        var reads = 0;
+        factory.Data.BeforeRead = () => { Interlocked.Increment(ref reads); return Task.CompletedTask; };
+        factory.Push.Timeout = true;
+
+        (await RunDue(factory)).ShouldBeTrue();
+        factory.Push.Attempts.ShouldBe(1);
+        (await Claim(factory, ownerId)).Status.ShouldBe(PersonalCoachWeekStatus.Done);
+
+        factory.Time.Advance(TimeSpan.FromMinutes(15));
+        factory.Push.Timeout = false;
+        (await RunDue(factory)).ShouldBeFalse();
+        (await RunDue(factory)).ShouldBeFalse();
+        reads.ShouldBe(1);
+        factory.Push.Attempts.ShouldBe(1);
+        (await Claim(factory, ownerId)).Attempts.ShouldBe(1);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        var deviceIds = db.PushSubscriptions.Where(d => d.RunnerId == ownerId).Select(d => d.Id);
+        var delivery = await db.NotificationDeliveries.SingleAsync(d => deviceIds.Contains(d.DeviceId) && d.Kind == NotificationKind.CoachReview);
+        delivery.ClaimedAt.ShouldNotBeNull();
     }
 }
 
@@ -313,6 +405,8 @@ public sealed class PersonalCoachFactory : StartLineApiFactory
 
     internal PushQueueFailure QueueFailure { get; } = new();
 
+    internal CoachPushSender Push { get; } = new();
+
     protected override IDictionary<string, string?> Settings => !TestPush ? base.Settings : new Dictionary<string, string?>
     {
         ["Push:PublicKey"] = Base64Url.EncodeToString([0x04, .. Enumerable.Repeat((byte)7, 64)]),
@@ -324,6 +418,8 @@ public sealed class PersonalCoachFactory : StartLineApiFactory
     {
         public bool Armed { get; set; }
 
+        public bool Timeout { get; set; }
+
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
             InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
@@ -331,9 +427,24 @@ public sealed class PersonalCoachFactory : StartLineApiFactory
                 .Any(e => e.State == EntityState.Added && e.Entity.Kind == NotificationKind.CoachReview))
             {
                 Armed = false;
+                if (Timeout) throw new TaskCanceledException("Synthetic push queue timeout.", new TimeoutException("Synthetic SQL timeout."));
                 throw new InvalidOperationException("Synthetic coach notification queue failure.");
             }
             return ValueTask.FromResult(result);
+        }
+    }
+
+    internal sealed class CoachPushSender : IPushSender
+    {
+        public bool Timeout { get; set; }
+
+        public int Attempts { get; private set; }
+
+        public Task<bool> SendAsync(PushAddress device, PushMessage message, CancellationToken cancellationToken)
+        {
+            Attempts++;
+            if (Timeout) throw new TaskCanceledException("Synthetic push request timed out.", new TimeoutException("Synthetic HTTP timeout."));
+            return Task.FromResult(true);
         }
     }
 
@@ -350,7 +461,7 @@ public sealed class PersonalCoachFactory : StartLineApiFactory
         if (TestPush)
         {
             services.RemoveAll<IPushSender>();
-            services.AddSingleton<IPushSender, FakePushSender>();
+            services.AddSingleton<IPushSender>(Push);
             services.AddDbContext<StartLineDbContext>(options => options.AddInterceptors(QueueFailure));
             var reminderWorker = services.Single(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
                 && d.ImplementationType?.Name == "ReminderWorker");

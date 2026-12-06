@@ -172,12 +172,12 @@ public class PrivatePrescriptionTests
     [Theory]
     [InlineData(null, null, null)]
     [InlineData(null, null, "   ")]
-    [InlineData(360, null, "Hard, even effort")]
-    [InlineData(null, 420, "Hard, even effort")]
-    [InlineData(420, 360, "Hard, even effort")]
-    [InlineData(80, 420, "Hard, even effort")]
-    [InlineData(double.NaN, 420, "Hard, even effort")]
-    [InlineData(360, double.PositiveInfinity, "Hard, even effort")]
+    [InlineData(360d, null, "Hard, even effort")]
+    [InlineData(null, 420d, "Hard, even effort")]
+    [InlineData(420d, 360d, "Hard, even effort")]
+    [InlineData(80d, 420d, "Hard, even effort")]
+    [InlineData(double.NaN, 420d, "Hard, even effort")]
+    [InlineData(360d, double.PositiveInfinity, "Hard, even effort")]
     public void Effort_text_cannot_hide_an_incomplete_or_invalid_pace_band(double? fast, double? slow, string? effort)
     {
         var baseline = Baseline();

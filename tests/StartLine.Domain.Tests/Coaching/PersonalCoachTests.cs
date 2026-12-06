@@ -173,6 +173,51 @@ public class PersonalCoachTests
         review.EaseSignals.ShouldContain(s => s.Contains("quality session", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("stationary")]
+    [InlineData("partial")]
+    [InlineData("valid-slow")]
+    public void Only_sufficient_pace_data_can_turn_a_completed_threshold_run_into_a_reason_to_ease(string trace)
+    {
+        var date = Week.AddDays(1);
+        var week = AsPlanned().ToArray();
+        week[0] = Run(date, 100, (9, 380, 160));
+        week[0] = trace switch
+        {
+            "missing" => week[0] with { Samples = [] },
+            "stationary" => week[0] with
+            {
+                Samples = [.. week[0].Samples.Select(sample => sample with { DistanceMetres = 0 })],
+            },
+            "partial" => week[0] with { Samples = [.. week[0].Samples.Take(61)] },
+            _ => week[0],
+        };
+
+        // Short sleep is one genuine reason to ease. A false pace signal would tip the coach into a revision.
+        var review = Review(Plan(), week, recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+        var threshold = review.Sessions.Single(s => s.Date == date);
+
+        review.Signals.RunsDone.ShouldBe(3);
+        threshold.DoneKm.ShouldBe(9);
+        threshold.WorkMinutesPlanned.ShouldBe(24);
+        if (trace == "valid-slow")
+        {
+            threshold.WorkMinutesAtPace.ShouldBe(0);
+            review.EaseSignals.Count.ShouldBe(2);
+            review.Verdict.ShouldBe(PersonalVerdict.Ease);
+            review.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
+        }
+        else
+        {
+            threshold.WorkMinutesAtPace.ShouldBeNull();
+            review.EaseSignals.Count.ShouldBe(1);
+            review.Flags.ShouldNotContain(flag => flag.Contains("at work pace", StringComparison.Ordinal));
+            review.Verdict.ShouldBe(PersonalVerdict.Hold);
+            review.Change.Kind.ShouldBe(CoachChangeKind.None);
+        }
+    }
+
     [Fact]
     public void A_time_trial_moves_the_quality_paces_part_way_at_most_eight_seconds_a_week()
     {

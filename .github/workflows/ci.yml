@@ -152,7 +152,7 @@ jobs:
           npx playwright test --config playwright.private.config.ts
       - name: Keep synthetic private prescription browser evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: private-prescription-browser
           path: |

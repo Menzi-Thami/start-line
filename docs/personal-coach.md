@@ -16,7 +16,7 @@ review the week just gone:
    `PersonalCoachTests`):
    - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;
    - easy runs kept under the easy heart-rate cap (76.5% of max, long runs 5 beats more), more than 20% above it flagged;
-   - quality sessions: minutes actually run at the work pace or faster, under 60% flagged;
+   - quality sessions: minutes at the work pace or faster, under 60% flagged only if the run has at least the planned work duration in usable pace samples; otherwise pace is not assessed, and distance still counts toward completion;
    - training load this week against the four weeks before (Garmin's per-run training load);
    - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
    - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted flat half.
@@ -36,6 +36,12 @@ review the week just gone:
    Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
 
 If Garmin is unreachable the week is retried every 15 minutes the same morning, up to four times; the plan is untouched.
+If just one original activity file is unavailable, the run still counts from its Garmin summary, without pace or heart-rate
+assessment for the missing samples. The rest of the week is still reviewed.
+
+An abandoned review can be reclaimed after 30 minutes during the Monday window. Only the current attempt may save
+a decision. The review and any plan change are saved together before the notification is queued. On a later Monday
+pass, a completed review can retry queuing a missing push without rereading Garmin or revising the plan again.
 
 This coach is the one exception to "the coach's calls use check-ins and uploads only": it is the owner's own coach, on
 the owner's own Garmin data, switched on by the owner. The rules-only weekly coach for every other runner is unchanged.

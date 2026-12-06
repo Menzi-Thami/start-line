@@ -35,6 +35,8 @@ The script checks backend formatting, a strict Release build, all backend tests,
 
 For a focused investigation, run the relevant tests first, then the complete checks before merge. A focused pass is not evidence that the full suite passed. Record the tested commit, results, any skipped checks, and device/authentication limitations in the pull request. Do not merge with unexplained failures.
 
+Playwright-managed Vite servers use graceful `SIGTERM` shutdown so Vite can release its process lock before the next browser suite starts. Force-killing a server can leave a lock owned by a defunct process in Linux containers; Vite 8.4 then rejects the next server for the same project. Keep the lock check enabled and test the ordinary and persisted browser suites in sequence.
+
 ## Verify the whole data journey
 
 For changes to saved running history, asserting that Save sends the right request is insufficient. Verify that the entry remains visible immediately after saving, on its actual calendar date, after navigating away and back, and after a fresh load. Cover rest days, strength days, prescribed-running days, additional runs versus replacements, multiple entries on one date, manual distance/time, time-only logs, uploads, linked Strava activities, and imported cache expiry. Check that the original prescription remains identifiable and that saved totals count each associated run once.

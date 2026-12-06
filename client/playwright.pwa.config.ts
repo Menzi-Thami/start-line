@@ -10,6 +10,7 @@ export default defineConfig({
   use: { ...base.use, baseURL: 'http://localhost:5179' },
   webServer: {
     command: 'npm run build -- --mode e2e && npx vite preview --port 5179 --strictPort',
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     url: 'http://localhost:5179',
     env: { VITE_API_BASE_URL: 'http://localhost:5122' },
     reuseExistingServer: !process.env.CI,

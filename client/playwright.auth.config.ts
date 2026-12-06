@@ -10,6 +10,7 @@ export default defineConfig({
   projects: [...base.projects!.filter(project => project.name === 'desktop'), ...connections.projects!],
   webServer: {
     command: 'npx vite --host 127.0.0.1 --port 5177 --strictPort',
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     url: 'http://127.0.0.1:5177/e2e/fixtures/auth-gate.html',
     reuseExistingServer: !process.env.CI,
   },

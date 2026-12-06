@@ -104,6 +104,8 @@ public static class PersonalCoach
     public const int MaxPaceShiftAfterTimeTrial = 8;
     public const int TaperDays = 14;
     public const int MinimumWorkStepSeconds = 45;
+    public const int MaximumPaceSampleGapSeconds = 10;
+    public const int MaximumPaceEndpointMetres = 20;
 
     private static readonly SessionType[] EasyTypes =
         [SessionType.Easy, SessionType.Recovery, SessionType.EasyWithStrides, SessionType.LongRun, SessionType.Shakeout, SessionType.MediumLongRun];
@@ -149,16 +151,28 @@ public static class PersonalCoach
             {
                 var wanted = work.Sum(w => w.Seconds);
                 var slowest = work.Max(w => w.Slowest);
-                var held = runs.Sum(r => SecondsAtOrFaster(r.Samples, slowest));
                 workPlanned = wanted / 60;
-                workAtPace = held / 60;
-                if (held < WorkShareFailed * wanted)
+                double held = 0, observed = 0;
+                foreach (var run in runs)
                 {
-                    qualityFailed++;
-                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: {held / 60:0} of {wanted / 60:0} min at work pace ({Clock(slowest)}/km or faster)."));
+                    var pace = ObserveWorkPace(run.Samples, slowest);
+                    held += pace.Held;
+                    observed += pace.Observed;
                 }
-                else if (held >= WorkShareHeld * wanted)
-                    wins.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: work pace held for {held / 60:0} of {wanted / 60:0} min."));
+
+                // A complete stream is needed: warm-up and cool-down samples cannot stand in for missing work.
+                // This checks coverage, not rep alignment. Summary distance still counts for completion.
+                if (runs.All(HasCompletePaceTrace) && observed >= wanted)
+                {
+                    workAtPace = held / 60;
+                    if (held < WorkShareFailed * wanted)
+                    {
+                        qualityFailed++;
+                        flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: {held / 60:0} of {wanted / 60:0} min at work pace ({Clock(slowest)}/km or faster)."));
+                    }
+                    else if (held >= WorkShareHeld * wanted)
+                        wins.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: work pace held for {held / 60:0} of {wanted / 60:0} min."));
+                }
             }
 
             if (runs.Count > 0 && IsTimeTrial(session) && TrialMetres(session) is { } metres && BestEffort(runs, metres) is { } seconds)
@@ -295,10 +309,36 @@ public static class PersonalCoach
     }
 
     /// <summary>Seconds spent at the work pace or faster, on 30-second stretches, with 8 s/km of slack for GPS.</summary>
-    public static double SecondsAtOrFaster(IReadOnlyList<ActivitySample> samples, double slowestSecondsPerKm)
+    public static double SecondsAtOrFaster(IReadOnlyList<ActivitySample> samples, double slowestSecondsPerKm) =>
+        ObserveWorkPace(samples, slowestSecondsPerKm).Held;
+
+    private static bool HasCompletePaceTrace(PersonalRun run)
+    {
+        var samples = run.Samples;
+        if (!double.IsFinite(run.Kilometres) || run.Kilometres <= 0 || samples.Count < 2) return false;
+        var first = samples[0];
+        var last = samples[^1];
+        // FIT elapsed time can be rebased to the first record, so check cumulative distance at both ends too.
+        if (first.Elapsed.TotalSeconds is < 0 or > MaximumPaceSampleGapSeconds
+            || !double.IsFinite(first.DistanceMetres) || first.DistanceMetres is < 0 or > MaximumPaceEndpointMetres
+            || !double.IsFinite(last.DistanceMetres)
+            || Math.Abs(last.DistanceMetres - run.Kilometres * 1000) > MaximumPaceEndpointMetres) return false;
+
+        for (var i = 1; i < samples.Count; i++)
+        {
+            var step = (samples[i].Elapsed - samples[i - 1].Elapsed).TotalSeconds;
+            if (step is <= 0 or > MaximumPaceSampleGapSeconds
+                || !double.IsFinite(samples[i].DistanceMetres)
+                || samples[i].DistanceMetres < samples[i - 1].DistanceMetres) return false;
+        }
+
+        return true;
+    }
+
+    private static (double Held, double Observed) ObserveWorkPace(IReadOnlyList<ActivitySample> samples, double slowestSecondsPerKm)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        double held = 0;
+        double held = 0, observed = 0;
         var j = 0;
         for (var i = 0; i < samples.Count - 1; i++)
         {
@@ -307,10 +347,13 @@ public static class PersonalCoach
             var seconds = (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds;
             var metres = samples[j].DistanceMetres - samples[i].DistanceMetres;
             var step = (samples[i + 1].Elapsed - samples[i].Elapsed).TotalSeconds;
-            if (seconds > 0 && metres > 0 && step is > 0 and <= 10 && 1000 * seconds / metres <= slowestSecondsPerKm + 8) held += step;
+            if (seconds <= 0 || !double.IsFinite(metres) || metres <= 0 || step is <= 0 or > MaximumPaceSampleGapSeconds) continue;
+
+            observed += step;
+            if (1000 * seconds / metres <= slowestSecondsPerKm + 8) held += step;
         }
 
-        return held;
+        return (held, observed);
     }
 
     /// <summary>The quickest time over <paramref name="metres"/> inside any of the runs.</summary>

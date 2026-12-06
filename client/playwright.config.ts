@@ -41,6 +41,8 @@ export default defineConfig({
       // Account run-history journeys use actual React screens and hooks with synthetic API responses.
       // This test-only entry is served by Vite, never shipped in client/dist.
       command: 'npx vite --host 127.0.0.1 --port 5176 --strictPort',
+      // Let Vite release its process lock before another suite starts.
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
       url: 'http://127.0.0.1:5176/e2e/fixtures/run-history.html',
       env: { VITE_API_BASE_URL: 'http://127.0.0.1:5176' },
       reuseExistingServer: !process.env.CI,
@@ -60,6 +62,7 @@ export default defineConfig({
     },
     {
       command: 'npm run build -- --mode e2e && npx vite preview --port 5173 --strictPort',
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
       url: web,
       env: { VITE_API_BASE_URL: api },
       reuseExistingServer: !process.env.CI,

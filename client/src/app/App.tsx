@@ -470,6 +470,8 @@ export function App() {
     stravaHandled.current = true
     const welcome = hasStravaWelcome(stravaRunnerId)
     window.history.replaceState(null, '', welcome ? '/?view=onboarding' : '/?view=account')
+    // Consume this external OAuth callback once, keeping the displayed page in sync with its replacement URL.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (welcome) setView('onboarding')
     const { code, state, scope, error } = stravaCallback
     const connecting =
@@ -499,6 +501,8 @@ export function App() {
     if (view !== 'sign-in' || runner.state.kind !== 'ready' || latestPlan === undefined && !currentPlan.failed) return
     if (latestPlan) {
       landing.current = false
+      // Account and plan lookups complete independently; this guarded redirect consumes their settled result once.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLanded(true)
       setView('build')
       window.history.replaceState(null, '', window.location.pathname)
@@ -597,6 +601,8 @@ export function App() {
     if (!id || !ownPlan?.isPrivate || ownPlan.id !== id || view !== 'build' || plan.kind === 'loading'
       || plan.kind === 'error' || plan.kind === 'ready' && plan.plan.isPrivate && plan.privateOwner === privateOwner && plan.privatePlanId === id) return
     const inputs = fromRequest(ownPlan.inputs)
+    // The authenticated private-plan route starts its external request here, including the loading state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (inputs) fetchPrivatePlan(id, inputs)
   }, [ownPlan, loadedPlan, view, plan, privateOwner, auth.account, fetchPrivatePlan])
 

@@ -173,6 +173,130 @@ public class PersonalCoachTests
         review.EaseSignals.ShouldContain(s => s.Contains("quality session", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("stationary")]
+    [InlineData("partial")]
+    [InlineData("valid-slow")]
+    public void Only_sufficient_pace_data_can_turn_a_completed_threshold_run_into_a_reason_to_ease(string trace)
+    {
+        var date = Week.AddDays(1);
+        var week = AsPlanned().ToArray();
+        week[0] = Run(date, 100, (9, 380, 160));
+        week[0] = trace switch
+        {
+            "missing" => week[0] with { Samples = [] },
+            "stationary" => week[0] with
+            {
+                Samples = [.. week[0].Samples.Select(sample => sample with { DistanceMetres = 0 })],
+            },
+            "partial" => week[0] with { Samples = [.. week[0].Samples.Take(61)] },
+            _ => week[0],
+        };
+
+        // Short sleep is one genuine reason to ease. A false pace signal would tip the coach into a revision.
+        var review = Review(Plan(), week, recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+        var threshold = review.Sessions.Single(s => s.Date == date);
+
+        review.Signals.RunsDone.ShouldBe(3);
+        threshold.DoneKm.ShouldBe(9);
+        threshold.WorkMinutesPlanned.ShouldBe(24);
+        if (trace == "valid-slow")
+        {
+            threshold.WorkMinutesAtPace.ShouldBe(0);
+            review.EaseSignals.Count.ShouldBe(2);
+            review.Verdict.ShouldBe(PersonalVerdict.Ease);
+            review.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
+        }
+        else
+        {
+            threshold.WorkMinutesAtPace.ShouldBeNull();
+            review.EaseSignals.Count.ShouldBe(1);
+            review.Flags.ShouldNotContain(flag => flag.Contains("at work pace", StringComparison.Ordinal));
+            review.Verdict.ShouldBe(PersonalVerdict.Hold);
+            review.Change.Kind.ShouldBe(CoachChangeKind.None);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing-work")]
+    [InlineData("missing-start")]
+    [InlineData("rebased-start")]
+    [InlineData("late-start")]
+    [InlineData("missing-tail")]
+    [InlineData("internal-gap")]
+    public void Plenty_of_samples_cannot_establish_work_pace_when_part_of_the_run_is_missing(string trace)
+    {
+        var date = Week.AddDays(1);
+        var week = AsPlanned().ToArray();
+        var completed = week[0];
+        var afterWarmUp = completed.Samples.Where(s => s.DistanceMetres >= 2000).ToArray();
+        week[0] = completed with
+        {
+            Samples = trace switch
+            {
+                // The remaining warm-up and cool-down alone exceed the 24 minutes of planned work.
+                "missing-work" => [.. completed.Samples.Where(s => s.DistanceMetres <= 2000 || s.DistanceMetres >= 7400)],
+                "missing-start" => afterWarmUp,
+                "rebased-start" => [.. afterWarmUp.Select(s => s with { Elapsed = s.Elapsed - afterWarmUp[0].Elapsed })],
+                "late-start" => [.. completed.Samples.Select(s => s with { Elapsed = s.Elapsed + TimeSpan.FromSeconds(30) })],
+                "missing-tail" => [.. completed.Samples.Where(s => s.DistanceMetres <= 7400)],
+                _ => [.. completed.Samples.Where(s => s.DistanceMetres <= 3500 || s.DistanceMetres >= 3600)],
+            },
+        };
+
+        var review = Review(Plan(), week, recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+        var threshold = review.Sessions.Single(s => s.Date == date);
+
+        review.Signals.RunsDone.ShouldBe(3);
+        threshold.DoneKm.ShouldBe(9.4);
+        threshold.WorkMinutesPlanned.ShouldBe(24);
+        threshold.WorkMinutesAtPace.ShouldBeNull();
+        review.Flags.ShouldNotContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+        review.Wins.ShouldNotContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+        review.EaseSignals.Count.ShouldBe(1);
+        review.Verdict.ShouldBe(PersonalVerdict.Hold);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+    }
+
+    [Fact]
+    public void A_fully_sampled_slow_run_cannot_stand_in_for_an_untraced_run_on_the_same_day()
+    {
+        var date = Week.AddDays(1);
+        var week = AsPlanned().ToArray();
+        week[0] = Run(date, 50, (5, 420, 145));
+        var untraced = Run(date, 50, (4.4, 300, 176)) with { Samples = [] };
+
+        var review = Review(Plan(), week.Append(untraced), recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+        var threshold = review.Sessions.Single(s => s.Date == date);
+
+        review.Signals.RunsDone.ShouldBe(3);
+        threshold.DoneKm.ShouldBe(9.4);
+        threshold.WorkMinutesAtPace.ShouldBeNull();
+        review.Flags.ShouldNotContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+        review.EaseSignals.Count.ShouldBe(1);
+        review.Verdict.ShouldBe(PersonalVerdict.Hold);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+    }
+
+    [Fact]
+    public void Small_sampling_offsets_at_both_endpoints_still_allow_complete_slow_pace_evidence()
+    {
+        var date = Week.AddDays(1);
+        var week = AsPlanned().ToArray();
+        var slow = Run(date, 100, (9, 380, 160));
+        // Ten-second recording intervals, starting and ending one five-second sample inside the summary.
+        week[0] = slow with { Samples = [.. slow.Samples.Where((_, index) => index % 2 == 1)] };
+
+        var review = Review(Plan(), week, recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+
+        review.Sessions.Single(s => s.Date == date).WorkMinutesAtPace.ShouldBe(0);
+        review.EaseSignals.Count.ShouldBe(2);
+        review.Flags.ShouldContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+        review.Verdict.ShouldBe(PersonalVerdict.Ease);
+        review.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
+    }
+
     [Fact]
     public void A_time_trial_moves_the_quality_paces_part_way_at_most_eight_seconds_a_week()
     {

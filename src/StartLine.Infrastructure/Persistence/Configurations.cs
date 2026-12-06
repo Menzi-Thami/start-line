@@ -451,7 +451,8 @@ internal sealed class PersonalCoachWeekConfiguration : IEntityTypeConfiguration<
         builder.HasKey(w => w.Id);
         builder.Property(w => w.Id).ValueGeneratedNever();
         builder.Property(w => w.Status).HasConversion<string>().HasMaxLength(16);
-        builder.Ignore(w => w.CanRetry);
+        // The attempt number fences writes from workers whose claims expired.
+        builder.Property(w => w.Attempts).IsConcurrencyToken();
         PrivatePlanJson.Property(builder.Property(w => w.Review));
 
         // The claim: one review per runner per week, whichever instance gets there first. The runner going takes theirs.

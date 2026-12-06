@@ -20,6 +20,7 @@ public enum PersonalCoachWeekStatus
 public sealed class PersonalCoachWeek
 {
     public const int MaxAttempts = 4;
+    public static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(30);
 
     private PersonalCoachWeek()
     {
@@ -43,7 +44,8 @@ public sealed class PersonalCoachWeek
 
     public DateTimeOffset? CompletedAt { get; private set; }
 
-    public bool CanRetry => Status == PersonalCoachWeekStatus.Failed && Attempts < MaxAttempts;
+    public bool CanRetryAt(DateTimeOffset now) => Attempts < MaxAttempts
+        && (Status == PersonalCoachWeekStatus.Failed || (Status == PersonalCoachWeekStatus.Reviewing && ClaimedAt <= now - ClaimLease));
 
     public static PersonalCoachWeek Claim(Guid runnerId, DateOnly weekStart, DateTimeOffset now)
     {

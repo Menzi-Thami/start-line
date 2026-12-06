@@ -284,9 +284,10 @@ public static class PersonalCoach
             }
 
             if (step.Kind != StepKind.Run || step.Zone is not (PaceZone.Tempo or PaceZone.Interval or PaceZone.Race)
-                || step.DurationSeconds is < MinimumWorkStepSeconds) continue;
-            var seconds = step.DurationSeconds ?? step.DistanceKm!.Value * (step.FastestSecondsPerKm!.Value + step.SlowestSecondsPerKm!.Value) / 2;
-            yield return (seconds * times, step.SlowestSecondsPerKm!.Value);
+                || step.DurationSeconds is < MinimumWorkStepSeconds
+                || step.FastestSecondsPerKm is not { } fast || step.SlowestSecondsPerKm is not { } slow) continue;
+            var seconds = step.DurationSeconds ?? step.DistanceKm!.Value * (fast + slow) / 2;
+            yield return (seconds * times, slow);
         }
     }
 

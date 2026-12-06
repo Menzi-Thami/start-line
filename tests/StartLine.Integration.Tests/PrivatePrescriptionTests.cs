@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dynastream.Fit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,7 @@ using Shouldly;
 using StartLine.Domain.Plans;
 using StartLine.Domain.Running;
 using StartLine.Infrastructure.Persistence;
+using DayOfWeek = System.DayOfWeek;
 
 namespace StartLine.Integration.Tests;
 
@@ -265,6 +267,71 @@ public class PrivatePrescriptionTests
         run.GetProperty("steps")[0].GetProperty("distanceKm").GetDouble().ShouldBe(6.125);
         run.GetProperty("steps")[0].GetProperty("fastestSecondsPerKm").GetDouble().ShouldBe(360.25);
         plan.GetProperty("paces")[0].GetProperty("fastestSecondsPerKm").GetDouble().ShouldBe(360.25);
+    }
+
+    [Fact]
+    public async Task Effort_only_benchmark_survives_preview_activation_reopen_and_owner_calendar_and_watch_exports()
+    {
+        await using var factory = new StartLineApiFactory(); var client = await Runner(factory); var payload = Payload();
+        const string date = "2026-10-13";
+        const string effort = "Benchmark: hard even effort; record elapsed time";
+        var session = payload["prescription"]!["sessions"]!.AsArray().Single(s => s!["date"]!.GetValue<string>() == date && s["type"]!.GetValue<string>() == "Easy")!;
+        var sessionId = session["id"]!.GetValue<Guid>();
+        session["type"] = "Intervals"; session["title"] = "Synthetic effort benchmark"; session["zone"] = "Interval"; session["targetRpe"] = 8;
+        session["steps"] = JsonSerializer.SerializeToNode(new object[]
+        {
+            Step(2, "WarmUp"),
+            new { kind = "Run", distanceKm = 5, zone = "Interval", effort, times = 1, steps = Array.Empty<object>() },
+            Step(1, "CoolDown"),
+        });
+
+        var preview = await Preview(client, payload); var id = await Active(client, preview);
+        var reopened = (await Json(await client.GetAsync(Url($"{Plans}/{id}")))).GetProperty("plan");
+        reopened.GetRawText().ShouldBe(preview.GetProperty("plan").GetRawText());
+        var run = reopened.GetProperty("weeks").EnumerateArray().SelectMany(w => w.GetProperty("sessions").EnumerateArray())
+            .Single(s => s.GetProperty("prescriptionId").GetGuid() == sessionId);
+        run.GetProperty("distanceKm").GetDouble().ShouldBe(8);
+        run.GetProperty("steps")[1].GetProperty("distanceKm").GetDouble().ShouldBe(5);
+        run.GetProperty("steps")[1].GetProperty("fastestSecondsPerKm").ValueKind.ShouldBe(JsonValueKind.Null);
+        run.GetProperty("steps")[1].GetProperty("slowestSecondsPerKm").ValueKind.ShouldBe(JsonValueKind.Null);
+        run.GetProperty("steps")[1].GetProperty("effort").GetString().ShouldBe(effort);
+        run.GetProperty("detail").GetString()!.ShouldContain($"Run 5 km ({effort})");
+        (await Json(await client.GetAsync(Url($"{Plans}/{id}")))).GetProperty("plan").GetRawText().ShouldBe(reopened.GetRawText());
+        (await Json(await client.PostAsync(Url($"{Plans}/{id}/coach"), null))).GetProperty("plan").GetRawText().ShouldBe(reopened.GetRawText());
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var stored = await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == id);
+            var planned = stored.Prescription!.Sessions.Single(s => s.Id == sessionId).ToPlanned();
+            planned.Shape.Shape.ShouldBe(WorkShape.ByEffort);
+            planned.Steps!.Single(s => s.Kind == StepKind.Run).Pace.ShouldBeNull();
+        }
+
+        var calendarResponse = await client.GetAsync(Url($"{Imports}/plans/{id}/calendar.ics"));
+        calendarResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var calendar = (await calendarResponse.Content.ReadAsStringAsync()).Replace("\r\n ", "", StringComparison.Ordinal);
+        var calendarEvent = calendar.Split("BEGIN:VEVENT", StringSplitOptions.None).Single(e => e.Contains($"UID:{sessionId:D}@taperday.run", StringComparison.Ordinal));
+        calendarEvent.Split("\r\n", StringSplitOptions.None).Single(line => line.StartsWith("SUMMARY:", StringComparison.Ordinal)).ShouldBe("SUMMARY:Synthetic effort benchmark · 8 km");
+        calendarEvent.ShouldContain("Run 5 km (Benchmark: hard even effort\\; record elapsed time)");
+
+        var fitResponse = await client.GetAsync(Url($"{Plans}/{id}/sessions/{date}/Intervals/workout.fit"));
+        fitResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        fitResponse.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        using var stream = new MemoryStream(await fitResponse.Content.ReadAsByteArrayAsync());
+        var decoder = new Decode();
+        decoder.IsFIT(stream).ShouldBeTrue(); stream.Position = 0;
+        decoder.CheckIntegrity(stream).ShouldBeTrue(); stream.Position = 0;
+        var broadcaster = new MesgBroadcaster(); var stages = new List<WorkoutStepMesg>();
+        broadcaster.WorkoutStepMesgEvent += (_, e) => stages.Add((WorkoutStepMesg)e.mesg);
+        decoder.MesgEvent += broadcaster.OnMesg; decoder.MesgDefinitionEvent += broadcaster.OnMesgDefinition;
+        decoder.Read(stream).ShouldBeTrue();
+        stages.Count.ShouldBe(3);
+        stages.Select(s => s.GetDurationDistance()!.Value).ShouldBe([2000f, 5000f, 1000f]);
+        stages[1].GetTargetType().ShouldBe(WktStepTarget.Open);
+        stages[1].GetCustomTargetSpeedLow().ShouldBeNull(); stages[1].GetCustomTargetSpeedHigh().ShouldBeNull();
+        stages[1].GetNotesAsString().ShouldBe(effort);
+        stages[0].GetTargetType().ShouldBe(WktStepTarget.Speed); stages[2].GetTargetType().ShouldBe(WktStepTarget.Speed);
     }
 
     [Fact]

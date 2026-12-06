@@ -106,12 +106,14 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
             }
             else
             {
+                var hasPace = step.FastestSecondsPerKm is { } fast && step.SlowestSecondsPerKm is { } slow && ValidPace(fast, slow);
+                var byEffort = step.DistanceKm is not null && step.FastestSecondsPerKm is null && step.SlowestSecondsPerKm is null
+                    && !string.IsNullOrWhiteSpace(step.Effort);
                 if (step.Times != 1 || step.Steps is not { Count: 0 } || (step.DistanceKm is null) == (step.DurationSeconds is null)
                     || step.DistanceKm is { } km && (!double.IsFinite(km) || km <= 0 || km > 100)
                     || step.DurationSeconds is { } seconds && (!double.IsFinite(seconds) || seconds <= 0 || seconds > 10800)
-                    || step.Zone is null || !Enum.IsDefined(step.Zone.Value) || step.FastestSecondsPerKm is not { } fast
-                    || step.SlowestSecondsPerKm is not { } slow || !ValidPace(fast, slow))
-                    Invalid("Each step needs a distance OR duration, an explicit ordered pace band and zone, with no child steps.");
+                    || step.Zone is null || !Enum.IsDefined(step.Zone.Value) || !hasPace && !byEffort)
+                    Invalid("Each step needs a distance OR duration and a zone, with no child steps. Supply an ordered pace band, or a measured distance with explicit effort and both pace fields omitted.");
                 total += step.Kilometres;
             }
         }
@@ -131,7 +133,10 @@ public sealed record PrivateStep(StepKind Kind, double? DistanceKm, double? Dura
     /// <summary>Reads like the plan's step list: "Warm up 2 km at 6:15–6:55/km (easy)", "Run 1 min 30 s at …".</summary>
     public string Describe() => Kind == StepKind.Repeat
         ? string.Create(CultureInfo.InvariantCulture, $"Repeat {Times} times: {string.Join(", then ", Steps.Select(s => s.Describe()))}")
-        : string.Create(CultureInfo.InvariantCulture, $"{Label(Kind)} {(DistanceKm is { } km ? km.ToString("0.### km", CultureInfo.InvariantCulture) : Duration(DurationSeconds!.Value))} at {Clock(FastestSecondsPerKm!.Value)}–{Clock(SlowestSecondsPerKm!.Value)}/km{(Effort is null ? "" : $" ({Effort})")}");
+        : string.Create(CultureInfo.InvariantCulture, $"{Label(Kind)} {(DistanceKm is { } km ? km.ToString("0.### km", CultureInfo.InvariantCulture) : Duration(DurationSeconds!.Value))}{PaceDescription()}{(Effort is null ? "" : $" ({Effort})")}");
+
+    private string PaceDescription() => FastestSecondsPerKm is { } fast && SlowestSecondsPerKm is { } slow
+        ? string.Create(CultureInfo.InvariantCulture, $" at {Clock(fast)}–{Clock(slow)}/km") : "";
 
     private static string Label(StepKind kind) => kind switch
     {
@@ -168,6 +173,7 @@ public sealed record PrivateSession(Guid Id, DateOnly Date, SessionType Type, st
     public PlannedSession ToPlanned() => new(Date, Type, Title,
         string.Create(CultureInfo.InvariantCulture, $"{(Gym is { } gym ? $"{gym} body · {DurationMinutes} min{(ReducedLoad ? " · Reduced load" : "")}. " : "")}Target effort {TargetRpe}/10.{(Steps.Count == 0 ? "" : $" {string.Join("; ", Steps.Select(s => s.Describe()))}.")}{(Notes is null ? "" : $" {Notes}")}"),
         "Follow your private prescription; warm-up, recoveries and cool-down are included.", DistanceKm, Zone,
-        Type == SessionType.Strength ? null : Steps.Count == 1 && Steps[0].Kind == StepKind.Run ? SessionStructure.Steady : SessionStructure.ByEffort,
+        Type == SessionType.Strength ? null : Steps.Count == 1 && Steps[0].Kind == StepKind.Run
+            && Steps[0].FastestSecondsPerKm is not null && Steps[0].SlowestSecondsPerKm is not null ? SessionStructure.Steady : SessionStructure.ByEffort,
         Steps: new SessionSteps(Steps.Select(s => s.ToStep())));
 }

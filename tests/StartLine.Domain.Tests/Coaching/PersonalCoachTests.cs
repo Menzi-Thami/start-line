@@ -174,6 +174,44 @@ public class PersonalCoachTests
     }
 
     [Theory]
+    [InlineData(PaceZone.Tempo)]
+    [InlineData(PaceZone.Interval)]
+    [InlineData(PaceZone.Race)]
+    public void Effort_only_distance_work_counts_as_completed_without_a_work_pace_win_or_miss(PaceZone zone)
+    {
+        var date = Week.AddDays(1);
+        var plan = Plan();
+        var original = plan.Sessions.Single(s => s.Date == date && s.Type != SessionType.Strength);
+        var benchmark = original with
+        {
+            Type = SessionType.Intervals,
+            Title = "Synthetic benchmark",
+            Zone = zone,
+            Steps =
+            [
+                new(StepKind.WarmUp, 2, null, PaceZone.Easy, 395, 435, null, 1, []),
+                new(StepKind.Run, 5, null, zone, null, null, "Benchmark: hard, even effort; record elapsed time", 1, []),
+                new(StepKind.CoolDown, 1, null, PaceZone.Easy, 395, 435, null, 1, []),
+            ],
+        };
+        plan = plan with { Sessions = [.. plan.Sessions.Select(s => s.Id == original.Id ? benchmark : s)] };
+        var week = AsPlanned().ToArray();
+        week[0] = Run(date, 100, (8, 420, 160));
+
+        var review = Review(plan, week);
+        var outcome = review.Sessions.Single(s => s.Date == date);
+
+        outcome.DoneKm.ShouldBe(8);
+        outcome.WorkMinutesPlanned.ShouldBeNull();
+        outcome.WorkMinutesAtPace.ShouldBeNull();
+        review.Signals.RunsDone.ShouldBe(3);
+        review.Flags.ShouldNotContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+        review.Wins.ShouldNotContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+        review.EaseSignals.ShouldBeEmpty();
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("stationary")]
     [InlineData("partial")]

@@ -8,7 +8,8 @@ export default defineConfig({
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ['--no-sandbox'] } : {},
     screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: [
-    { command: 'dotnet run --project ../tests/StartLine.PrivatePlan.BrowserHost -c Release', url: 'http://127.0.0.1:5142/health/live', timeout: 240_000 },
+    // Kestrel becomes live before the synthetic accounts are seeded. Wait for the host's completed setup.
+    { command: 'dotnet run --project ../tests/StartLine.PrivatePlan.BrowserHost -c Release', wait: { stdout: /Synthetic persisted browser host ready on loopback port 5142\./ }, timeout: 240_000 },
     { command: 'npx vite --host 127.0.0.1 --port 5178 --strictPort', gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 }, url: 'http://127.0.0.1:5178/e2e/fixtures/private-prescription.html', env: { VITE_API_BASE_URL: 'http://127.0.0.1:5142' } },
   ],
 })

@@ -104,6 +104,106 @@ public class PrivatePrescriptionTests
         detail.ShouldNotContain("seconds");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Measured_effort_only_work_keeps_its_distance_instructions_and_open_watch_target(bool singleStep)
+    {
+        var baseline = Baseline();
+        var prescription = Valid(baseline);
+        var original = prescription.Sessions.First(s => s.Type != SessionType.Strength);
+        var effort = new PrivateStep(StepKind.Run, 5, null, PaceZone.Interval, null, null,
+            "Benchmark: hard, even effort; record elapsed time", 1, []);
+        var session = original with
+        {
+            Type = SessionType.Intervals,
+            TargetRpe = 8,
+            Zone = PaceZone.Interval,
+            Steps = singleStep ? [effort] : [Step(2, StepKind.WarmUp), effort, Step(1, StepKind.CoolDown)],
+        };
+        prescription = prescription with { Sessions = [.. prescription.Sessions.Select(s => s.Id == session.Id ? session : s)] };
+
+        prescription.Validate(baseline, Today);
+        var planned = prescription.Apply(baseline).Weeks.SelectMany(w => w.Sessions).Single(s => s.Date == session.Date && s.Type == SessionType.Intervals);
+
+        planned.DistanceKm.ShouldBe(singleStep ? 5 : 8);
+        planned.Detail.ShouldContain("Run 5 km (Benchmark: hard, even effort; record elapsed time)");
+        planned.Shape.Shape.ShouldBe(WorkShape.ByEffort);
+        planned.Steps!.Single(s => s.Kind == StepKind.Run).Pace.ShouldBeNull();
+        var watch = StructuredWorkout.From(planned).Workout.ShouldNotBeNull();
+        var work = watch.Nodes[singleStep ? 0 : 1].Stage.ShouldNotBeNull();
+        work.DurationKind.ShouldBe(WorkoutDurationKind.Distance);
+        work.DurationValue.ShouldBe(5000);
+        work.Target.ShouldBeNull();
+        work.Note.ShouldBe(effort.Effort);
+        if (!singleStep) watch.Nodes[0].Stage!.Target.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void Distance_strides_and_walk_recoveries_can_repeat_without_a_pace_target()
+    {
+        var baseline = Baseline();
+        var prescription = Valid(baseline);
+        var original = prescription.Sessions.First(s => s.Type != SessionType.Strength);
+        var session = original with
+        {
+            Type = SessionType.EasyWithStrides,
+            Steps =
+            [
+                Step(4),
+                new(StepKind.Repeat, null, null, null, null, null, null, 6,
+                [
+                    new(StepKind.Run, 0.1, null, PaceZone.Interval, null, null, "Stride: quick and relaxed", 1, []),
+                    new(StepKind.Recover, 0.1, null, PaceZone.Recovery, null, null, "Walk until fully recovered", 1, []),
+                ]),
+            ],
+        };
+        prescription = prescription with { Sessions = [.. prescription.Sessions.Select(s => s.Id == session.Id ? session : s)] };
+
+        prescription.Validate(baseline, Today);
+        session.DistanceKm.ShouldBe(5.2);
+        session.ToPlanned().Detail.ShouldContain("Recover 0.1 km (Walk until fully recovered)");
+        var watch = StructuredWorkout.From(session.ToPlanned()).Workout.ShouldNotBeNull();
+        var block = watch.Nodes[1].Block.ShouldNotBeNull();
+        block.Count.ShouldBe(2);
+        block.ShouldAllBe(stage => stage.Target == null && stage.DurationKind == WorkoutDurationKind.Distance);
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData(null, null, "   ")]
+    [InlineData(360, null, "Hard, even effort")]
+    [InlineData(null, 420, "Hard, even effort")]
+    [InlineData(420, 360, "Hard, even effort")]
+    [InlineData(80, 420, "Hard, even effort")]
+    [InlineData(double.NaN, 420, "Hard, even effort")]
+    [InlineData(360, double.PositiveInfinity, "Hard, even effort")]
+    public void Effort_text_cannot_hide_an_incomplete_or_invalid_pace_band(double? fast, double? slow, string? effort)
+    {
+        var baseline = Baseline();
+        var prescription = Valid(baseline);
+        var original = prescription.Sessions.First(s => s.Type != SessionType.Strength);
+        var invalid = original with { Steps = [Step(5) with { FastestSecondsPerKm = fast, SlowestSecondsPerKm = slow, Effort = effort }] };
+        prescription = prescription with { Sessions = [.. prescription.Sessions.Select(s => s.Id == invalid.Id ? invalid : s)] };
+
+        Should.Throw<DomainException>(() => prescription.Validate(baseline, Today));
+    }
+
+    [Fact]
+    public void Timed_work_still_needs_pace_to_estimate_its_distance()
+    {
+        var baseline = Baseline();
+        var prescription = Valid(baseline);
+        var original = prescription.Sessions.First(s => s.Type != SessionType.Strength);
+        var invalid = original with
+        {
+            Steps = [new(StepKind.Run, null, 1200, PaceZone.Interval, null, null, "Hard, even effort", 1, [])],
+        };
+        prescription = prescription with { Sessions = [.. prescription.Sessions.Select(s => s.Id == invalid.Id ? invalid : s)] };
+
+        Should.Throw<DomainException>(() => prescription.Validate(baseline, Today));
+    }
+
     [Fact]
     public void Public_generator_still_caps_strength_at_three()
     {

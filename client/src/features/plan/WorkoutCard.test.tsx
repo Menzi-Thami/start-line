@@ -106,6 +106,33 @@ describe('a workout at a glance', () => {
     expect(screen.getByText('Stages in order, not to scale')).toBeInTheDocument()
   })
 
+  it('shows a continuous benchmark by effort without inventing an interval pace target', () => {
+    const benchmark = session({ type: 'Intervals', title: 'Synthetic fitness benchmark', zone: 'Interval', distanceKm: 8, targetRpe: 8,
+      detail: 'Record elapsed time for the continuous benchmark block, including any stops.',
+      steps: [
+        step({ kind: 'WarmUp', distanceKm: 2, ...easy }),
+        step({ distanceKm: 5, zone: 'Interval', effort: 'Benchmark: Hard, evenly paced effort; record elapsed time.' }),
+        step({ kind: 'CoolDown', distanceKm: 1, ...easy }),
+      ],
+    })
+    // An ordinary API JSON round trip must retain the missing target; the weekly zone is not its target.
+    render(<WorkoutCard session={JSON.parse(JSON.stringify(benchmark)) as Session} units="km"
+      pace={{ zone: 'Interval', fastestSecondsPerKm: 280, slowestSecondsPerKm: 290 }} />)
+
+    expect(screen.getByText('8 km')).toBeInTheDocument()
+    expect(screen.queryByText('Estimated distance')).not.toBeInTheDocument()
+    expect(screen.queryByText('Interval pace /km')).not.toBeInTheDocument()
+    expect(screen.queryByText('4:40–4:50')).not.toBeInTheDocument()
+    const work = screen.getByText('Benchmark').closest('li')!
+    expect(work).toHaveTextContent('5 km')
+    expect(work).toHaveTextContent('Hard, evenly paced effort; record elapsed time.')
+    expect(work).not.toHaveTextContent('/km')
+    expect(screen.getByText('Warm-up').closest('li')).toHaveTextContent('2 km6:15–6:55/km')
+    expect(screen.getByText('Cool-down').closest('li')).toHaveTextContent('1 km6:15–6:55/km')
+    expect(screen.getByText('Target effort 8/10')).toBeInTheDocument()
+    expect(screen.getByText('Stages in order, not to scale')).toBeInTheDocument()
+  })
+
   it('names strides and their walk back, and shows run/walk on long runs', () => {
     const strides = session({ type: 'EasyWithStrides', title: 'Easy run + strides', steps: [
       step({ distanceKm: 6, ...easy }),

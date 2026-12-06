@@ -16,7 +16,7 @@ review the week just gone:
    `PersonalCoachTests`):
    - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;
    - easy runs kept under the easy heart-rate cap (76.5% of max, long runs 5 beats more), more than 20% above it flagged;
-   - quality sessions: minutes at the work pace or faster, under 60% flagged only when every matched run has a complete pace trace and at least the planned work duration is observable. Missing starts, tails or gaps leave pace unassessed; distance still counts toward completion. Completeness is checked against the run summary, with a 10-second maximum sample gap and 20-metre endpoint tolerance, without claiming exact repetition alignment;
+   - quality sessions: minutes at the work pace or faster for steps with an explicit pace band, under 60% flagged only when every matched run has a complete pace trace and at least the planned work duration is observable. Effort-only distance steps have no work-pace win or miss. Missing starts, tails or gaps leave pace unassessed; distance still counts toward completion. Completeness is checked against the run summary, with a 10-second maximum sample gap and 20-metre endpoint tolerance, without claiming exact repetition alignment;
    - training load this week against the four weeks before (Garmin's per-run training load);
    - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
    - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted flat half.

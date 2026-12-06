@@ -1,5 +1,5 @@
 import { addDays, formatDistance, formatPaceRange, type Units } from './format'
-import type { PaceZoneRange, TrainingPlan } from './types'
+import type { PaceZoneRange, SessionStep, TrainingPlan } from './types'
 
 // RFC 5545 text escaping: backslash first, then the separators.
 const escapeText = (text: string) =>
@@ -23,6 +23,11 @@ const compactDate = (iso: string) => iso.replaceAll('-', '')
 
 const stamp = (now: Date) => now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 
+// A zone is not a pace prescription for work explicitly instructed by effort.
+const hasUnpacedWork = (steps: readonly SessionStep[]): boolean => steps.some(step =>
+  step.kind === 'Repeat' ? hasUnpacedWork(step.steps) : step.kind === 'Run'
+    && (step.fastestSecondsPerKm == null || step.slowestSecondsPerKm == null))
+
 /** One all-day event per session, so the plan sits in the runner's own calendar. */
 export function buildIcs(plan: TrainingPlan, units: Units, now: Date = new Date()): string {
   const paces = new Map<string, PaceZoneRange>(plan.paces.map((p) => [p.zone, p]))
@@ -30,7 +35,7 @@ export function buildIcs(plan: TrainingPlan, units: Units, now: Date = new Date(
 
   plan.weeks.forEach((week) =>
     week.sessions.forEach((session, index) => {
-      const pace = session.zone ? paces.get(session.zone) : undefined
+      const pace = session.zone && !hasUnpacedWork(session.steps ?? []) ? paces.get(session.zone) : undefined
       const numbers = [
         session.distanceKm > 0 ? formatDistance(session.distanceKm, units) : null,
         pace ? formatPaceRange(pace.fastestSecondsPerKm, pace.slowestSecondsPerKm, units) : null,

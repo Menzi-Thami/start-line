@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { planFixture } from '../test/server'
 import { buildIcs } from './ics'
+import type { SessionStep } from './types'
 
 const now = new Date('2026-10-08T09:00:00Z')
 
@@ -32,5 +33,37 @@ describe('calendar export', () => {
 
   it('writes distances and paces in the chosen units', () => {
     expect(buildIcs(planFixture, 'mi', now)).toMatch(/\/mi/)
+  })
+
+  it.each([false, true])('does not add a zone pace to an effort-only work block (nested: %s)', nested => {
+    const work: SessionStep = {
+      kind: 'Run', distanceKm: 5, durationSeconds: null, zone: 'Interval', fastestSecondsPerKm: null,
+      slowestSecondsPerKm: null, effort: 'Benchmark: hard even effort; record elapsed time.', times: 1, steps: [],
+    }
+    const easy: SessionStep = { ...work, kind: 'WarmUp', distanceKm: 2, zone: 'Easy', fastestSecondsPerKm: 375, slowestSecondsPerKm: 415, effort: null }
+    const stages = nested ? [{ ...work, kind: 'Repeat' as const, distanceKm: null, zone: null, times: 2, steps: [work] }] : [easy, work, { ...easy, kind: 'CoolDown' as const, distanceKm: 1 }]
+    const plan = {
+      ...planFixture, paces: [{ zone: 'Interval' as const, fastestSecondsPerKm: 330, slowestSecondsPerKm: 345 }],
+      weeks: [{ ...planFixture.weeks[0]!, sessions: [{ ...planFixture.weeks[0]!.sessions[0]!, title: 'Synthetic benchmark', zone: 'Interval' as const, distanceKm: nested ? 10 : 8,
+        detail: 'Record elapsed time for the continuous benchmark block.', steps: stages }] }],
+    }
+
+    const exported = buildIcs(plan, 'km', now).replace(/\r\n /g, '')
+    expect(exported.split('\r\n').find(line => line.startsWith('SUMMARY:'))).toBe(`SUMMARY:Synthetic benchmark · ${nested ? 10 : 8} km`)
+    expect(exported).not.toContain('5:30–5:45')
+    expect(exported).toContain('DESCRIPTION:Record elapsed time for the continuous benchmark block.')
+  })
+
+  it.each([false, true])('keeps zone guidance for paced and legacy sessions (legacy: %s)', legacy => {
+    const work: SessionStep = {
+      kind: 'Run', distanceKm: 5, durationSeconds: null, zone: 'Interval', fastestSecondsPerKm: 330,
+      slowestSecondsPerKm: 345, effort: 'Controlled', times: 1, steps: [],
+    }
+    const plan = {
+      ...planFixture, paces: [{ zone: 'Interval' as const, fastestSecondsPerKm: 330, slowestSecondsPerKm: 345 }],
+      weeks: [{ ...planFixture.weeks[0]!, sessions: [{ ...planFixture.weeks[0]!.sessions[0]!, title: 'Synthetic paced work', zone: 'Interval' as const, distanceKm: 5, steps: legacy ? [] : [work] }] }],
+    }
+    const exported = buildIcs(plan, 'km', now).replace(/\r\n /g, '')
+    expect(exported.split('\r\n').find(line => line.startsWith('SUMMARY:'))).toBe('SUMMARY:Synthetic paced work · 5 km at 5:30–5:45/km')
   })
 })

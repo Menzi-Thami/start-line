@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using StartLine.Application.Features.Plans;
+using StartLine.Domain.Plans;
 
 namespace StartLine.API.Calendar;
 
@@ -29,7 +30,8 @@ internal static class PlanCalendar
             for (var index = 0; index < week.Sessions.Count; index++)
             {
                 var session = week.Sessions[index];
-                var pace = session.Zone is { } zone && paces.TryGetValue(zone, out var range) ? range : null;
+                var pace = !HasUnpacedWork(session.Steps)
+                    && session.Zone is { } zone && paces.TryGetValue(zone, out var range) ? range : null;
                 var numbers = new[]
                 {
                     session.DistanceKm > 0 ? FormatDistance(session.DistanceKm, miles, unit) : null,
@@ -55,6 +57,10 @@ internal static class PlanCalendar
 
         return Finish(lines);
     }
+
+    private static bool HasUnpacedWork(IReadOnlyList<SessionStepDto> steps) => steps.Any(step =>
+        step.Kind == StepKind.Repeat ? HasUnpacedWork(step.Steps)
+            : step.Kind == StepKind.Run && (step.FastestSecondsPerKm is null || step.SlowestSecondsPerKm is null));
 
     /// <summary>
     /// A valid calendar with no runs, for a personal feed whose runner has no current plan: the subscription stays, and

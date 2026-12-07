@@ -1,0 +1,35 @@
+.private-pilot-unavailable { margin-block: 1rem; color: var(--muted); font-size: var(--text-sm); }
+.private-pilot-unavailable p { margin-bottom: .25rem; }
+.private-pilot-controls { margin-block: 1rem 1.5rem; }
+.private-pilot-controls > summary { min-height: var(--tap); align-content: center; }
+.private-pilot-controls fieldset { min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.private-pilot-controls legend { font-weight: 600; padding-inline: .25rem; }
+.private-pilot-permissions label { display: flex; align-items: center; gap: .75rem; min-height: var(--tap); }
+.private-pilot-permissions input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--accent); }
+.private-pilot-section { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .5rem; }
+.private-pilot-section > summary { min-height: var(--tap); align-content: center; cursor: pointer; }
+.private-pilot-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.private-pilot-form label { display: flex; flex-direction: column; gap: .4rem; font-size: var(--text-sm); }
+.private-pilot-form input, .private-pilot-form select, .private-pilot-form textarea { width: 100%; min-height: var(--tap); box-sizing: border-box; color: var(--ink); background: var(--paper); border: 1px solid var(--line-strong); border-radius: .5rem; padding: .65rem; font: inherit; }
+.private-pilot-form input::placeholder { color: var(--muted); opacity: 1; }
+.private-pilot-form textarea { min-height: 6rem; resize: vertical; }
+.private-pilot-form .field-help, .private-pilot-wide { grid-column: 1 / -1; }
+.private-pilot-results { padding-left: 1.25rem; }
+.private-pilot-results li { margin-bottom: .75rem; }
+.private-pilot-results .link-button { margin-left: .75rem; min-height: var(--tap); }
+.private-pilot-preview { background: var(--surface); padding: 1rem; border-radius: var(--radius-sm); margin-top: 1rem; }
+.private-pilot-preview .button { margin: .5rem .5rem 0 0; }
+.private-pilot-difference dl { margin: .5rem 0 1rem; }
+.private-pilot-difference dt { font-weight: 600; }
+.private-pilot-difference dd { margin-left: 0; margin-bottom: .5rem; }
+.private-pilot-difference dd p { margin-top: .25rem; }
+.private-pilot-undo { margin-top: 1rem; }
+.private-pilot-error { color: var(--danger-ink); }
+@media (max-width: 480px) { .private-pilot-form { grid-template-columns: minmax(0, 1fr); } }
+
+.private-pilot-history { padding-left: 1.25rem; font-size: var(--text-sm); }
+.private-pilot-history li { padding-block: .5rem; }
+.private-pilot-history p { margin: .25rem 0; }
+
+.private-pilot-proposal { display: grid; gap: .75rem; margin-block: 1rem; }
+.private-pilot-proposal-actions { display: flex; flex-wrap: wrap; gap: .75rem; }

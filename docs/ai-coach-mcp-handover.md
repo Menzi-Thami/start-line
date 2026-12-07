@@ -1,3 +1,7 @@
+> **New private pilot:** use [private-coach-pilot.md](private-coach-pilot.md) for the separately authorized single-owner
+> MCP interface and training outlook. This historical handover does not authorize restoring AI chat, provider calls,
+> its old endpoints or its old rollout.
+
 > **Superseded 21 November 2026.** The AI chat coach and MCP were retired in PR #295; see [post-run rating](post-run-rating.md) and [the contract](claude-pr295-execution-contract.md). Kept for history only.
 
 # Taperday AI Coach + MCP — complete agent handover (PR #294)

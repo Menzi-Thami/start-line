@@ -353,6 +353,20 @@ public class PersonalCoachTests
     }
 
     [Fact]
+    public void A_time_trial_never_changes_paces_inside_the_race_taper()
+    {
+        var race = Today.AddDays(10);
+        var plan = Plan(race, thursday: d => d == Week.AddDays(3)
+            ? new PrivateSession(Guid.NewGuid(), d, SessionType.Tempo, "Checkpoint: 5 km time trial", 9, PaceZone.Race,
+                [Easy(2), new(StepKind.Run, 5, null, PaceZone.Race, 270, 320, "time trial", 1, []), Easy(1)])
+            : null);
+        var week = AsPlanned(load: 110).Append(Run(Week.AddDays(3), 120, (2, 420, 140), (5, 252, 185), (1, 420, 150)));
+        var review = Review(plan, week, race: race);
+        review.TimeTrial.ShouldNotBeNull();
+        review.Change.ShouldBe(CoachChange.None);
+    }
+
+    [Fact]
     public void Nothing_changes_inside_the_last_two_weeks_before_the_race()
     {
         var race = Today.AddDays(10);

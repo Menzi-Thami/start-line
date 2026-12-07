@@ -1,3 +1,4 @@
+using StartLine.Domain.Coaching;
 using StartLine.Domain.Common;
 
 namespace StartLine.Domain.Plans;
@@ -111,6 +112,78 @@ public sealed class SavedPlan
 
     /// <summary>The coach's changes to a private prescription, oldest first, each with the sessions it replaced.</summary>
     public IReadOnlyList<PrescriptionChange> PrescriptionChanges { get; private set; } = [];
+
+    public PrivateCoachPilotConsent PilotConsent { get; private set; } = new();
+
+    public IReadOnlyList<PrivateBenchmarkResult> PilotBenchmarks { get; private set; } = [];
+
+    public IReadOnlyList<PrivateCoachPilotRevision> PilotRevisions { get; private set; } = [];
+
+    /// <summary>The original prescription, reconstructed before the first pilot change, for a cumulative easing limit.</summary>
+    public PrivatePrescription? PilotWrittenPrescription { get; private set; }
+
+    public void SetPilotConsent(bool assistantAccess, bool autoEase)
+    {
+        PilotConsent = new(assistantAccess, autoEase);
+    }
+
+    public void AddPilotBenchmark(PrivateBenchmarkResult result, DateOnly today)
+    {
+        if (PilotBenchmarks.Count >= 100 || result.Id == Guid.Empty || result.Date > today || result.Date < today.AddDays(-730)
+            || !double.IsFinite(result.DistanceKm) || result.DistanceKm is < 1 or > 60 || result.ElapsedSeconds is < 60 or > 86400
+            || result.ElapsedSeconds / result.DistanceKm is < 90 or > 1800 || result.Effort is < 7 or > 10 || !Enum.IsDefined(result.Kind))
+            throw new DomainException("Record a hard result from the last two years: 1–60 km, explicit elapsed time, effort 7–10, at most 100 results.");
+        PilotBenchmarks = [.. PilotBenchmarks, result];
+    }
+
+    public void DeletePilotBenchmark(Guid id) => PilotBenchmarks = [.. PilotBenchmarks.Where(b => b.Id != id)];
+
+    public PrivatePrescription WrittenForPilot()
+    {
+        if (PilotWrittenPrescription is { } written) return written;
+        var original = Prescription ?? throw new DomainException("The pilot requires a private prescription.");
+        foreach (var change in PrescriptionChanges.Reverse())
+        {
+            var before = change.Before.ToDictionary(s => s.Id);
+            original = original with { Sessions = [.. original.Sessions.Select(s => before.GetValueOrDefault(s.Id) ?? s)], Paces = change.PacesBefore };
+        }
+        return original;
+    }
+
+    /// <summary>An untracked preview with the same stable session identities and existing run/gym adjustments.</summary>
+    public SavedPlan PreviewPilotPrescription(PrivatePrescription revised) => new()
+    {
+        Id = Id,
+        RunnerId = RunnerId,
+        Name = Name,
+        Inputs = Inputs,
+        Status = Status,
+        Prescription = revised,
+        Adjustments = Adjustments,
+        GymMoves = GymMoves,
+    };
+
+    public void ReviseByPilot(PrivatePrescription revised, PrivateCoachPilotRevision revision, DateOnly today, IReadOnlySet<DateOnly> protectedDates)
+    {
+        if (Prescription is null || Status != SavedPlanStatus.Active || PilotRevisions.Count >= 200)
+            throw new DomainException("The current private plan can keep at most 200 pilot changes.");
+        if (PilotRevisions.Any(r => r.Id == revision.Id || r.ReceiptHash == revision.ReceiptHash))
+            throw new DomainException("This pilot change has already been recorded.");
+        if (revision.Kind == PilotChangeKind.Undo)
+        {
+            PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
+            foreach (var old in Prescription.Sessions.Where(s => s.Type is SessionType.Race or SessionType.Strength || protectedDates.Contains(s.Date)))
+                if (!PrescriptionRevision.Same(old, revised.Sessions.Single(s => s.Id == old.Id)))
+                    throw new DomainException("Undo keeps the race, gym, logged runs and existing adjustments unchanged.");
+            if (!PrivateCoachPilotRevisionRules.SamePaces(Prescription.Paces.Where(p => p.Zone is not (Domain.Running.PaceZone.Tempo or Domain.Running.PaceZone.Interval)).ToList(),
+                    revised.Paces.Where(p => p.Zone is not (Domain.Running.PaceZone.Tempo or Domain.Running.PaceZone.Interval)).ToList()))
+                throw new DomainException("Undo cannot change the race or easy pace bands.");
+        }
+        else PrivateCoachPilotRevisionRules.EnsureSafe(Prescription, revised, today, protectedDates);
+        PilotWrittenPrescription ??= WrittenForPilot();
+        Prescription = revised;
+        PilotRevisions = [.. PilotRevisions, revision];
+    }
 
     /// <summary>
     /// The weekly coach changes the current private prescription in place: same plan, same chapter, every tick kept. Only

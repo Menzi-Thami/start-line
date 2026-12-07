@@ -60,6 +60,8 @@ Both last reported a required audit failure on [GHSA-fc5q-39xc-vjpf](https://git
 
 ### Home
 
+**6 December 2026 private pilot:** the owner requested a compact current-training outlook on Home and Plan for the single configured private-plan runner. Keep the race goal separate from the evidence-based estimate; show insufficient evidence honestly. Consent, timed-result entry, plan previews and history belong in Plan’s disclosure, not additional Home controls. This scoped exception does not expand the general Home dashboard. See [the pilot contract](../private-coach-pilot.md); browser evidence and live acceptance must be recorded with its PR.
+
 **24 November 2026 refinement:** the owner superseded the compact-week direction below. During active training, Home shows all seven dated days as large, full-width vertical workout rows with original Taperday artwork, planned/recorded values and accessible links. Today stays first but takes less space. Plan uses the same visual language and keeps the full editing, drag/drop and explicit Move confirmation flow. This is a presentation change, not a new completion, matching or plan lifecycle. Post-race, recovery and settled Home states keep their existing calm next action; they do not acquire an old training week.
 
 Mobile reading order:

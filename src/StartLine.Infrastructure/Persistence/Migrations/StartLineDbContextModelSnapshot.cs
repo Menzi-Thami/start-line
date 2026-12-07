@@ -1062,6 +1062,27 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("PilotBenchmarks")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValueSql("N'[]'");
+
+                    b.Property<string>("PilotConsent")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValueSql("N'{\"AssistantAccess\":false,\"AutoEase\":false}'");
+
+                    b.Property<string>("PilotRevisions")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValueSql("N'[]'");
+
+                    b.Property<string>("PilotWrittenPrescription")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Prescription")
                         .HasColumnType("nvarchar(max)");
 

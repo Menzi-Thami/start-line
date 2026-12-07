@@ -405,6 +405,8 @@ public sealed class PersonalCoachFactory : StartLineApiFactory
 
     internal PushQueueFailure QueueFailure { get; } = new();
 
+    internal PilotSaveFailure PilotFailure { get; } = new();
+
     internal CoachPushSender Push { get; } = new();
 
     protected override IDictionary<string, string?> Settings => !TestPush ? base.Settings : new Dictionary<string, string?>
@@ -462,7 +464,7 @@ public sealed class PersonalCoachFactory : StartLineApiFactory
         {
             services.RemoveAll<IPushSender>();
             services.AddSingleton<IPushSender>(Push);
-            services.AddDbContext<StartLineDbContext>(options => options.AddInterceptors(QueueFailure));
+            services.AddDbContext<StartLineDbContext>(options => options.AddInterceptors(QueueFailure, PilotFailure));
             var reminderWorker = services.Single(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
                 && d.ImplementationType?.Name == "ReminderWorker");
             services.Remove(reminderWorker);

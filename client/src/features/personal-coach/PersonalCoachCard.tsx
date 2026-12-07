@@ -1,3 +1,4 @@
+import { formatDistance, type Units } from '../../lib/format'
 import type { PersonalCoach, PersonalCoachReview } from '../../lib/types'
 
 const VERDICT: Record<PersonalCoachReview['verdict'], string> = {
@@ -12,7 +13,7 @@ function duration(seconds: number): string {
 }
 
 /** The personal coach's week on Home: its call, what the week showed, and what (if anything) it changed. */
-export function PersonalCoachCard({ coach }: { coach: PersonalCoach }) {
+export function PersonalCoachCard({ coach, units = 'km' }: { coach: PersonalCoach; units?: Units }) {
   const review = coach.latest
   if (!review) return null
   const watch = [...review.easeSignals, ...review.flags].slice(0, 4)
@@ -21,7 +22,8 @@ export function PersonalCoachCard({ coach }: { coach: PersonalCoach }) {
     <section className="panel home-card personal-coach" aria-labelledby="personal-coach-heading">
       <h2 id="personal-coach-heading" className="home-card-heading">Your coach’s week</h2>
       <p><strong>{VERDICT[review.verdict]}.</strong> {review.change.kind === 'None' ? 'Your weekly review is ready.' : review.change.summary}</p>
-      <p className="field-help">Last week: {signals.doneKm} of {signals.plannedKm} km · {signals.runsDone} of {signals.runsPlanned} runs</p>
+      {/* All running counts towards the distance; only planned sessions count as done, so the two are said apart. */}
+      <p className="field-help">Last week you ran {formatDistance(signals.doneKm, units)}. Planned runs done: {signals.runsDone} of {signals.runsPlanned} ({formatDistance(signals.plannedKm, units)} planned).</p>
       {review.timeTrial && (
         <p>Time trial: {review.timeTrial.metres / 1000} km in {duration(review.timeTrial.seconds)}, which predicts about {duration(review.timeTrial.predictedHalfSeconds)} for a flat half.</p>
       )}

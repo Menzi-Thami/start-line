@@ -21,7 +21,7 @@ describe('PersonalCoachCard', () => {
     expect(screen.getByText('Easing off this week.')).toBeTruthy()
     expect(screen.getAllByText(/15% shorter/).length).toBeGreaterThan(0)
     expect(screen.getByText('Sleep averaged 5.0 hours.')).toBeTruthy()
-    expect(screen.getByText(/31.5 of 30 km · 4 of 5 runs/)).toBeTruthy()
+    expect(screen.getByText('Last week you ran 31.5 km. Planned runs done: 4 of 5 (30 km planned).')).toBeTruthy()
     expect(screen.getByText('Changes your coach has made (1)')).toBeTruthy()
   })
 
@@ -31,6 +31,11 @@ describe('PersonalCoachCard', () => {
     expect(screen.getByText('Keep building consistently.')).toBeTruthy()
     expect(screen.getByText(/Your weekly review is ready/)).toBeTruthy()
     expect(screen.getByText(/5 km in 23:00, which predicts about 1:45:48/)).toBeTruthy()
+  })
+
+  it('gives the week in miles for a miles runner', () => {
+    render(<PersonalCoachCard coach={coach()} units="mi" />)
+    expect(screen.getByText('Last week you ran 19.6 mi. Planned runs done: 4 of 5 (18.6 mi planned).')).toBeTruthy()
   })
 
   it('renders nothing before the first review', () => {

@@ -131,9 +131,13 @@ public static class PersonalCoach
             var (runs, movedTo) = Take(session, runsByDate, plannedDates);
             var plannedKm = session.DistanceKm;
             var doneKm = runs.Sum(r => r.Kilometres);
+            // A run a day either side stands in for the session: say which day was actually run, not just the planned one.
+            var when = movedTo is { } ran
+                ? string.Create(CultureInfo.InvariantCulture, $"run {ran:ddd d MMM}, planned {session.Date:ddd d MMM}")
+                : string.Create(CultureInfo.InvariantCulture, $"{session.Date:ddd d MMM}");
             if (doneKm >= DoneShare * plannedKm) done++;
             if (plannedKm > 0 && doneKm > OverDistance * plannedKm)
-                flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({session.Date:ddd d MMM}): {doneKm:0.0} km against {plannedKm:0.0} planned."));
+                flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({when}): {doneKm:0.0} km against {plannedKm:0.0} planned."));
 
             double? share = null;
             var samples = runs.SelectMany(r => r.Samples).ToList();
@@ -142,7 +146,7 @@ public static class PersonalCoach
                 var cap = IsLong(session.Type) ? input.Limits.LongRunHeartRateCap : input.Limits.EasyHeartRateCap;
                 share = ShareAbove(runs, cap);
                 if (share > EasyShareAboveCapAllowed)
-                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({session.Date:ddd d MMM}): {share:0%} of it above {cap} bpm. Easy should stay under."));
+                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({when}): {share:0%} of it above {cap} bpm. Easy should stay under."));
             }
 
             double? workPlanned = null, workAtPace = null;

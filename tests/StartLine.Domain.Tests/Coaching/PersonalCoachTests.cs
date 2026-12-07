@@ -118,6 +118,16 @@ public class PersonalCoachTests
     }
 
     [Fact]
+    public void A_long_run_done_a_day_early_is_flagged_with_the_day_it_was_actually_run()
+    {
+        var week = new[] { QualityDone(Week.AddDays(1)), Run(Week.AddDays(2), 50, (6, 420, 140)), Run(Week.AddDays(5), 100, (12, 420, 170)) };
+
+        var review = Review(Plan(), week);
+
+        review.Flags.ShouldContain("Long run (run Sat 7 Nov, planned Sun 8 Nov): 100% of it above 155 bpm. Easy should stay under.");
+    }
+
+    [Fact]
     public void An_easy_run_above_the_cap_is_flagged_and_the_week_holds()
     {
         var review = Review(Plan(), AsPlanned(load: 110, easyHr: 160));

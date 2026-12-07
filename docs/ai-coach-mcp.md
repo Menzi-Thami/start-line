@@ -1,3 +1,7 @@
+> **Current private pilot:** the owner has since requested a separate single-owner external MCP pilot. Its active
+> specification and rollout instructions are in [private-coach-pilot.md](private-coach-pilot.md). The chat/provider design
+> below remains retired; it is not the implementation or onboarding guide for the new pilot.
+
 # Taperday coach (#294): retired AI chat and MCP, kept exact run changes
 
 > **Retired 21 November 2026 (PR #295).** The owner doesn't want a chat coach, an AI provider or an MCP server. Removed: the

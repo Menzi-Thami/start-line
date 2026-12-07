@@ -1,0 +1,39 @@
+using System.ComponentModel;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using StartLine.Application.Features.PrivateCoachPilot;
+using StartLine.Domain.Plans;
+
+namespace StartLine.API.Mcp;
+
+/// <summary>Two read-only operations; only the owner app can approve or write a plan change.</summary>
+[McpServerToolType]
+internal sealed class PrivateCoachTools(IPrivateCoachPilot pilot)
+{
+    [McpServerTool(Name = "get_coaching_context", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Read the consenting owner's private plan, own check-ins, perceived effort and benchmarks. No Strava data, Garmin-derived metrics or provider credentials are included.")]
+    public Task<PrivateCoachPilotDto> GetCoachingContextAsync(CancellationToken cancellationToken) =>
+        pilot.ReadContextAsync(assistant: true, cancellationToken);
+
+    [McpServerTool(Name = "preview_plan_change", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Preview a bounded EaseWeek, EaseSession or CalibratePaces change. Never writes the plan. Every proposal needs the owner to review and approve in Taperday; a preview is not approval.")]
+    public Task<PrivateCoachPilotPreviewDto> PreviewPlanChangeAsync(
+        [Description("EaseWeek, EaseSession or CalibratePaces. Arbitrary plan replacements and Undo are not accepted.")] string kind,
+        [Description("A brief reason grounded in the owner's returned coaching context, at most 280 characters.")] string reason,
+        CancellationToken cancellationToken,
+        [Description("Session id from coaching context, required for EaseSession.")] Guid? sessionId = null,
+        [Description("Monday date of the target week, required for EaseWeek (YYYY-MM-DD).")] DateOnly? weekStart = null,
+        [Description("Calibration shift in seconds per kilometre, at most 8 from the written plan: positive makes the tempo/interval pace quicker, negative makes it slower. Supported by a recent hard benchmark; always needs owner review.")] int? paceShiftSeconds = null,
+        [Description("Owner-recorded benchmark id supporting a calibration preview.")] Guid? benchmarkId = null)
+    {
+        if (kind is not (nameof(PilotChangeKind.EaseWeek) or nameof(PilotChangeKind.EaseSession) or nameof(PilotChangeKind.CalibratePaces))
+            || !Enum.TryParse<PilotChangeKind>(kind, out var parsedKind)
+            || string.IsNullOrWhiteSpace(reason) || reason.Length > 280)
+        {
+            throw new McpException("Use EaseWeek, EaseSession or CalibratePaces and a reason of 1 to 280 characters.");
+        }
+
+        return pilot.PreviewAsync(new(parsedKind, reason, sessionId, weekStart, paceShiftSeconds, benchmarkId),
+            assistant: true, cancellationToken);
+    }
+}

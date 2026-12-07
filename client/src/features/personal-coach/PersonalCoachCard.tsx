@@ -3,7 +3,7 @@ import type { PersonalCoach, PersonalCoachReview } from '../../lib/types'
 const VERDICT: Record<PersonalCoachReview['verdict'], string> = {
   Ease: 'Easing off this week',
   Hold: 'Holding steady',
-  Progress: 'On track: keep building',
+  Progress: 'Keep building consistently',
 }
 
 function duration(seconds: number): string {
@@ -20,7 +20,7 @@ export function PersonalCoachCard({ coach }: { coach: PersonalCoach }) {
   return (
     <section className="panel home-card personal-coach" aria-labelledby="personal-coach-heading">
       <h2 id="personal-coach-heading" className="home-card-heading">Your coach’s week</h2>
-      <p><strong>{VERDICT[review.verdict]}.</strong> {review.change.kind === 'None' ? 'No change to your plan this week.' : review.change.summary}</p>
+      <p><strong>{VERDICT[review.verdict]}.</strong> {review.change.kind === 'None' ? 'Your weekly review is ready.' : review.change.summary}</p>
       <p className="field-help">Last week: {signals.doneKm} of {signals.plannedKm} km · {signals.runsDone} of {signals.runsPlanned} runs</p>
       {review.timeTrial && (
         <p>Time trial: {review.timeTrial.metres / 1000} km in {duration(review.timeTrial.seconds)}, which predicts about {duration(review.timeTrial.predictedHalfSeconds)} for a flat half.</p>

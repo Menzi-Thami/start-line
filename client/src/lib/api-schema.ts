@@ -4418,6 +4418,297 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/private-coach-pilot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivateCoachPilotConsentRequest"];
+                    "text/json": components["schemas"]["PrivateCoachPilotConsentRequest"];
+                    "application/*+json": components["schemas"]["PrivateCoachPilotConsentRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotDto"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/benchmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivateCoachPilotBenchmarkRequest"];
+                    "text/json": components["schemas"]["PrivateCoachPilotBenchmarkRequest"];
+                    "application/*+json": components["schemas"]["PrivateCoachPilotBenchmarkRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/benchmarks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotDto"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivateCoachPilotPreviewRequest"];
+                    "text/json": components["schemas"]["PrivateCoachPilotPreviewRequest"];
+                    "application/*+json": components["schemas"]["PrivateCoachPilotPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotPreviewDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotPreviewDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotPreviewDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivateCoachPilotApplyRequest"];
+                    "text/json": components["schemas"]["PrivateCoachPilotApplyRequest"];
+                    "application/*+json": components["schemas"]["PrivateCoachPilotApplyRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotApplyDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotApplyDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotApplyDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivateCoachPilotUndoRequest"];
+                    "text/json": components["schemas"]["PrivateCoachPilotUndoRequest"];
+                    "application/*+json": components["schemas"]["PrivateCoachPilotUndoRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotApplyDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotApplyDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotApplyDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/private-prescriptions/access": {
         parameters: {
             query?: never;
@@ -5678,6 +5969,8 @@ export interface components {
             change: components["schemas"]["CoachChange"];
             timeTrial: null | components["schemas"]["TimeTrialResult"];
         };
+        /** @enum {unknown} */
+        PilotChangeKind: "EaseWeek" | "EaseSession" | "CalibratePaces" | "Undo";
         PlanChapterDto: {
             /** Format: uuid */
             planId: string;
@@ -5780,6 +6073,144 @@ export interface components {
         };
         /** @enum {unknown} */
         PrescriptionMeasure: "Distance" | "Duration";
+        /** @enum {unknown} */
+        PrivateBenchmarkKind: "Benchmark" | "Race";
+        PrivateBenchmarkResult: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            distanceKm: number;
+            /** Format: int32 */
+            elapsedSeconds: number;
+            /** Format: int32 */
+            effort: number;
+            kind: components["schemas"]["PrivateBenchmarkKind"];
+        };
+        PrivateCoachPilotApplyDto: {
+            applied: boolean;
+            reviewRequired: boolean;
+            /** Format: uuid */
+            revisionId: null | string;
+            message: string;
+            context: components["schemas"]["PrivateCoachPilotDto"];
+        };
+        PrivateCoachPilotApplyRequest: {
+            token: string;
+        };
+        PrivateCoachPilotBenchmarkRequest: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            distanceKm: number;
+            /** Format: int32 */
+            elapsedSeconds: number;
+            /** Format: int32 */
+            effort: number;
+            kind: components["schemas"]["PrivateBenchmarkKind"];
+        };
+        PrivateCoachPilotCheckInDto: {
+            /** Format: date */
+            date: string;
+            sessionType: components["schemas"]["SessionType"];
+            status: components["schemas"]["CheckInStatus"];
+            /** Format: int32 */
+            effort: null | number;
+            pain: components["schemas"]["PainLevel"];
+            /** Format: double */
+            distanceKm: null | number;
+            /** Format: double */
+            durationSeconds: null | number;
+        };
+        PrivateCoachPilotConsent: {
+            /** @default false */
+            assistantAccess: boolean;
+            /** @default false */
+            autoEase: boolean;
+        };
+        PrivateCoachPilotConsentRequest: {
+            assistantAccess: boolean;
+            autoEase: boolean;
+        };
+        PrivateCoachPilotDto: {
+            /** Format: uuid */
+            planId: string;
+            consent: components["schemas"]["PrivateCoachPilotConsent"];
+            benchmarks: components["schemas"]["PrivateBenchmarkResult"][];
+            outlook: components["schemas"]["PrivateTrainingOutlook"];
+            plan: components["schemas"]["TrainingPlanDto"];
+            revisions: components["schemas"]["PrivateCoachPilotRevisionDto"][];
+            checkIns: components["schemas"]["PrivateCoachPilotCheckInDto"][];
+            uploads: components["schemas"]["PrivateCoachPilotUploadDto"][];
+            latestReview: null | components["schemas"]["PersonalWeekReview"];
+        };
+        PrivateCoachPilotPreviewDto: {
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
+            reviewRequired: boolean;
+            summary: string;
+            before: components["schemas"]["TrainingPlanDto"];
+            proposed: components["schemas"]["TrainingPlanDto"];
+        };
+        PrivateCoachPilotPreviewRequest: {
+            kind: components["schemas"]["PilotChangeKind"];
+            reason: string;
+            /** Format: uuid */
+            sessionId?: null | string;
+            /** Format: date */
+            weekStart?: null | string;
+            /** Format: int32 */
+            paceShiftSeconds?: null | number;
+            /** Format: uuid */
+            benchmarkId?: null | string;
+        };
+        PrivateCoachPilotRevision: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            kind: components["schemas"]["PilotChangeKind"];
+            reason: string;
+            assistant: boolean;
+            receiptHash: string;
+            /** Format: uuid */
+            undoes: null | string;
+            before: components["schemas"]["PrivateSession"][];
+            after: components["schemas"]["PrivateSession"][];
+            pacesBefore: components["schemas"]["PrivatePace"][];
+            pacesAfter: components["schemas"]["PrivatePace"][];
+            automatic?: boolean;
+            evidenceIds?: string[];
+        };
+        PrivateCoachPilotRevisionDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            kind: components["schemas"]["PilotChangeKind"];
+            reason: string;
+            assistant: boolean;
+            /** Format: uuid */
+            undoes: null | string;
+            dates: string[];
+            automatic?: boolean;
+        };
+        PrivateCoachPilotUndoRequest: {
+            /** Format: uuid */
+            revisionId: string;
+        };
+        PrivateCoachPilotUploadDto: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            distanceKm: number;
+            /** Format: double */
+            elapsedSeconds: number;
+            /** Format: int32 */
+            averageHeartRate: null | number;
+        };
         PrivateGymCompletion: {
             /** Format: uuid */
             sessionId: string;
@@ -5870,6 +6301,25 @@ export interface components {
             steps: components["schemas"]["PrivateStep"][];
             /** Format: double */
             kilometres?: number;
+        };
+        PrivateTrainingOutlook: {
+            status: string;
+            goalVerdict: components["schemas"]["GoalVerdict"];
+            /** Format: int32 */
+            goalSeconds: number;
+            /** Format: int32 */
+            lowerSeconds: null | number;
+            /** Format: int32 */
+            upperSeconds: null | number;
+            /** Format: int32 */
+            centralSeconds: null | number;
+            confidence: string;
+            /** Format: int32 */
+            evidenceCount: number;
+            /** Format: date */
+            latestResultDate: null | string;
+            summary: string;
+            reasons: string[];
         };
         ProblemDetails: {
             type?: null | string;
@@ -6278,6 +6728,10 @@ export interface components {
             gymCompletions?: null | components["schemas"]["PrivateGymCompletion"][];
             gymMoves?: null | components["schemas"]["PrivateGymMove"][];
             prescriptionChanges?: null | components["schemas"]["PrescriptionChange"][];
+            pilotConsent?: null | components["schemas"]["PrivateCoachPilotConsent"];
+            pilotBenchmarks?: null | components["schemas"]["PrivateBenchmarkResult"][];
+            pilotRevisions?: null | components["schemas"]["PrivateCoachPilotRevision"][];
+            pilotWrittenPrescription?: null | components["schemas"]["PrivatePrescription"];
         };
         SavedPlanInputs: {
             raceSlug: null | string;

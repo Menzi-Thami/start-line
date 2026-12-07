@@ -28,8 +28,8 @@ describe('PersonalCoachCard', () => {
   it('says plainly when nothing changes, and reports a time trial', () => {
     render(<PersonalCoachCard coach={coach({ verdict: 'Progress', easeSignals: [], flags: [], change: { kind: 'None', summary: '' },
       timeTrial: { metres: 5000, seconds: 1380, vdot: 42.3, predictedHalfSeconds: 6348 } })} />)
-    expect(screen.getByText('On track: keep building.')).toBeTruthy()
-    expect(screen.getByText(/No change to your plan this week/)).toBeTruthy()
+    expect(screen.getByText('Keep building consistently.')).toBeTruthy()
+    expect(screen.getByText(/Your weekly review is ready/)).toBeTruthy()
     expect(screen.getByText(/5 km in 23:00, which predicts about 1:45:48/)).toBeTruthy()
   })
 

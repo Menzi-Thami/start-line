@@ -9,8 +9,11 @@ Never use a real runner's account. Older release history: [completion handover](
 
 ## Post-run rating and adaptive training (PR #295)
 
-No runner-facing AI chat, AI provider or MCP: retired in PR #295. Runners rate a run in two taps
+The runner-facing AI chat and AI provider were retired in PR #295 and stay retired. Runners rate a run in two taps
 ([docs/post-run-rating.md](docs/post-run-rating.md)); only their own answers are stored, and the rules-only coach uses them.
+The owner has since requested a separate, single-owner private coaching pilot: bounded plan changes, an evidence-based
+race outlook and opt-in external MCP tools. It is off by default and does not restore chat or provider calls. See
+[docs/private-coach-pilot.md](docs/private-coach-pilot.md), which supersedes the retired MCP brief for this pilot only.
 Specification and acceptance matrix: [docs/claude-pr295-execution-contract.md](docs/claude-pr295-execution-contract.md).
 Releasing to production (`main`) needs the owner's explicit approval.
 
@@ -185,4 +188,6 @@ Adaptive training is explicit preview/apply: see `docs/flexible-training-week.md
 Personal coach (`Domain/Coaching/PersonalCoach.cs`, `Features/PersonalCoach`, `Infrastructure/PersonalCoach`): one
 runner's own weekly coach for their private prescription, from their own Garmin data, off unless App Service settings
 switch it on for one runner ID. Rules only (no AI); at most one small change a week, made in place on future sessions
-only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). See [docs/personal-coach.md](docs/personal-coach.md).
+only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). For the configured private pilot owner, this Garmin review
+is advisory and the new opt-in pilot is the only automatic prescription writer. See
+[docs/personal-coach.md](docs/personal-coach.md) and [docs/private-coach-pilot.md](docs/private-coach-pilot.md).

@@ -77,6 +77,9 @@ public static class DependencyInjection
 
         AddStravaSync(services, configuration);
         AddReminders(services);
+        services.AddOptions<PrivateCoachPilot.PrivateCoachPilotOptions>().BindConfiguration(PrivateCoachPilot.PrivateCoachPilotOptions.SectionName);
+        services.AddSingleton<Application.Features.PrivateCoachPilot.IPrivateCoachPilotSettings, PrivateCoachPilot.PrivateCoachPilotSettings>();
+        services.AddSingleton<Application.Features.PrivateCoachPilot.IPrivateCoachPilotProofs, PrivateCoachPilot.DataProtectionPrivateCoachPilotProofs>();
 
         return services;
     }

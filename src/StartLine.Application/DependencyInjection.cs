@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<RunCelebrator>();
         services.AddScoped<NotificationDeliverer>();
         services.AddScoped<Features.PersonalCoach.IPersonalCoach, Features.PersonalCoach.PersonalCoachRunner>();
+        services.AddScoped<Features.PrivateCoachPilot.IPrivateCoachPilot, Features.PrivateCoachPilot.PrivateCoachPilotService>();
+        services.AddScoped<Features.PrivateCoachPilot.IPrivateCoachPilotAutoReview, Features.PrivateCoachPilot.PrivateCoachPilotAutoReview>();
         services.AddScoped<NotificationReview>();
         services.AddScoped<AdditionalNotifications>();
         services.AddScoped<UpdateBroadcast>();

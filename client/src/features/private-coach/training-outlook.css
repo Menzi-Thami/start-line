@@ -1,0 +1,31 @@
+.training-outlook {
+  margin-block: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.training-outlook-main { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3) var(--space-5); }
+.training-outlook h2 { margin: 0 0 var(--space-2); font: 400 var(--text-xl)/1.15 var(--font-display); letter-spacing: -.015em; }
+.training-outlook p { margin: 0; }
+.training-outlook-estimate { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.training-outlook-estimate > span, .training-outlook-goal, .training-outlook-evidence { font-size: var(--text-sm); }
+.training-outlook-estimate > strong { font: 400 clamp(1.5rem, 4vw, 2rem)/1.15 var(--font-display); font-variant-numeric: tabular-nums; }
+.training-outlook .training-outlook-range { margin-top: var(--space-1); color: var(--ink-2); font-size: var(--text-sm); }
+.training-outlook-goal { flex-shrink: 0; color: var(--ink-2); }
+.training-outlook-goal strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.training-outlook-goal > p + p { margin-top: var(--space-1); }
+.training-outlook-empty { font-size: var(--text-md); line-height: 1.45; }
+.training-outlook .training-outlook-evidence { margin-top: var(--space-2); color: var(--ink-2); line-height: 1.5; }
+.training-outlook-why { margin-top: var(--space-1); font-size: var(--text-sm); }
+.training-outlook-why > summary { min-height: var(--tap); display: list-item; align-content: center; cursor: pointer; width: fit-content; padding-inline-end: var(--space-3); }
+.training-outlook-why > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-sm); }
+.training-outlook-why > p { color: var(--ink-2); line-height: 1.5; }
+.training-outlook-why > ul { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); color: var(--ink-2); line-height: 1.5; }
+@media (max-width: 420px) {
+  .training-outlook { padding: var(--space-4); }
+  .training-outlook-main { align-items: start; flex-direction: column; }
+  .training-outlook-goal { flex-shrink: 1; }
+}

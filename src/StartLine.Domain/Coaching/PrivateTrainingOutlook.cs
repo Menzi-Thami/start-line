@@ -1,0 +1,201 @@
+using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
+
+namespace StartLine.Domain.Coaching;
+
+/// <summary>
+/// A private race-time estimate from explicitly recorded hard results. The range is a conservative heuristic,
+/// not a statistical confidence interval, and the goal is only compared with it after the estimate is made.
+/// </summary>
+public sealed record PrivateTrainingOutlook(
+    string Status,
+    GoalVerdict GoalVerdict,
+    int GoalSeconds,
+    int? LowerSeconds,
+    int? UpperSeconds,
+    int? CentralSeconds,
+    string Confidence,
+    int EvidenceCount,
+    DateOnly? LatestResultDate,
+    string Summary,
+    IReadOnlyList<string> Reasons)
+{
+    public const int EvidenceWindowDays = 42;
+    public const int MinimumHardEffort = 8;
+    public const int MaximumEffort = 10;
+    public const double MinimumResultKm = 3;
+    public const double MinimumRaceKm = 5;
+    public const double MaximumRaceKm = 42.195;
+    public const double MaximumDistanceRatio = 4.25;
+    public const double MinimumSecondsPerKm = 120;
+    public const double MaximumSecondsPerKm = 1200;
+    public const int MaximumForecastSeconds = 24 * 60 * 60;
+    public const int RecentDays = 14;
+    public const double ModerateDistanceRatio = 2.25;
+    public const double ConflictingPredictionShare = 0.08;
+    public const double SingleResultMargin = 0.12;
+    public const double MultipleResultMargin = 0.08;
+    public const double MaximumAgeMargin = 0.06;
+    public const double MaximumDistanceMargin = 0.08;
+    public const double MaximumConflictMargin = 0.25;
+    public const double MaximumRelativeMargin = 0.5;
+    public const double ObservationMargin = 0.03;
+
+    private const string EvidenceRule = "Only your explicitly recorded elapsed times for hard races or benchmarks count; goals, easy runs and provider moving-time summaries are not evidence.";
+    private const string RangeRule = "This is a heuristic range, not a statistical confidence interval or a promise of race-day performance. Conditions, course and endurance can change the outcome.";
+
+    public static PrivateTrainingOutlook Assess(double raceKm, int goalSeconds, DateOnly today,
+        IReadOnlyList<PrivateBenchmarkResult> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+
+        if (!double.IsFinite(raceKm) || raceKm < MinimumRaceKm || raceKm > MaximumRaceKm)
+        {
+            return Insufficient(goalSeconds,
+                [EvidenceRule, "Race-time estimates currently support distances from 5 km to the marathon."]);
+        }
+
+        var race = Distance.FromKilometres(raceKm);
+        var predictions = new List<Prediction>();
+        var rejectedReasons = new HashSet<string>(StringComparer.Ordinal);
+        var seenIds = new HashSet<Guid>();
+        var seenMeasurements = new HashSet<(DateOnly Date, double DistanceKm, int ElapsedSeconds)>();
+
+        foreach (var result in results)
+        {
+            var rejection = RejectionReason(result, raceKm, today);
+            if (rejection is not null)
+            {
+                rejectedReasons.Add(rejection);
+                continue;
+            }
+
+            if ((result.Id != Guid.Empty && !seenIds.Add(result.Id))
+                || !seenMeasurements.Add((result.Date, result.DistanceKm, result.ElapsedSeconds)))
+            {
+                rejectedReasons.Add("Repeated copies of the same result count once.");
+                continue;
+            }
+
+            var seconds = RaceTimePredictor.Predict(Distance.FromKilometres(result.DistanceKm),
+                TimeSpan.FromSeconds(result.ElapsedSeconds), race).TotalSeconds;
+            if (!double.IsFinite(seconds) || seconds < 1 || seconds > MaximumForecastSeconds)
+            {
+                rejectedReasons.Add("A result outside safe race-time bounds was ignored.");
+                continue;
+            }
+
+            predictions.Add(new Prediction(result.Date, seconds,
+                Math.Max(raceKm / result.DistanceKm, result.DistanceKm / raceKm)));
+        }
+
+        if (predictions.Count == 0)
+        {
+            return Insufficient(goalSeconds, [EvidenceRule, .. rejectedReasons,
+                "Use a result from the last 42 days, at effort 8–10, over a distance long enough for this race."]);
+        }
+
+        var ordered = predictions.Select(p => p.Seconds).Order().ToArray();
+        var middle = ordered.Length / 2;
+        var central = ordered.Length % 2 == 0 ? (ordered[middle - 1] + ordered[middle]) / 2 : ordered[middle];
+        var latest = predictions.Max(p => p.Date);
+        var averageAge = predictions.Average(p => today.DayNumber - p.Date.DayNumber);
+        var largestDistanceRatio = predictions.Max(p => p.DistanceRatio);
+        var spread = (ordered[^1] - ordered[0]) / central;
+        var conflicting = spread > ConflictingPredictionShare;
+        var margin = Math.Min(MaximumRelativeMargin,
+            (predictions.Count == 1 ? SingleResultMargin : MultipleResultMargin)
+            + MaximumAgeMargin * averageAge / EvidenceWindowDays
+            + MaximumDistanceMargin * (largestDistanceRatio - 1) / (MaximumDistanceRatio - 1)
+            + Math.Min(MaximumConflictMargin, spread / 2));
+
+        // Include every accepted prediction as well as the median's uncertainty, so a slower result is not hidden.
+        var lower = Math.Floor(Math.Min(central * (1 - margin), ordered[0] * (1 - ObservationMargin)));
+        var upper = Math.Ceiling(Math.Max(central * (1 + margin), ordered[^1] * (1 + ObservationMargin)));
+        if (!double.IsFinite(lower) || !double.IsFinite(upper) || lower < 1 || upper > int.MaxValue)
+        {
+            return Insufficient(goalSeconds, [EvidenceRule, "The available results do not form a safely bounded race-time estimate."]);
+        }
+
+        var centralSeconds = (int)Math.Round(central, MidpointRounding.AwayFromZero);
+        var lowerSeconds = (int)lower;
+        var upperSeconds = (int)upper;
+        var moderate = predictions.Select(p => p.Date).Distinct().Count() >= 2
+            && averageAge <= RecentDays && largestDistanceRatio <= ModerateDistanceRatio && !conflicting;
+        var verdict = CompareGoal(goalSeconds, lowerSeconds, centralSeconds, upperSeconds);
+        var reasons = new List<string>
+        {
+            EvidenceRule,
+            $"The estimate uses {predictions.Count} recent timed result{(predictions.Count == 1 ? "" : "s")}; its center is the median of their distance-adjusted times.",
+            RangeRule,
+            "A result's age widens uncertainty; it does not automatically make your estimated fitness slower."
+        };
+        if (predictions.Count == 1)
+        {
+            reasons.Add("One result gives limited evidence, so confidence is low and the range is wider.");
+        }
+        if (averageAge > RecentDays)
+        {
+            reasons.Add("Older results give less certainty about current fitness.");
+        }
+        if (largestDistanceRatio > ModerateDistanceRatio)
+        {
+            reasons.Add("Projecting across a large distance difference adds uncertainty about endurance.");
+        }
+        if (conflicting)
+        {
+            reasons.Add("The results point to different race times; the range includes that disagreement and confidence stays low.");
+        }
+        if (goalSeconds <= 0)
+        {
+            reasons.Add("Add a positive goal time to compare it with the estimate.");
+        }
+        reasons.AddRange(rejectedReasons);
+
+        return new PrivateTrainingOutlook("Estimate", verdict, goalSeconds, lowerSeconds, upperSeconds, centralSeconds,
+            moderate ? "Moderate" : "Low", predictions.Count, latest,
+            "Your recent hard results suggest this range for current race fitness. Your goal is a comparison, not an input to the estimate.",
+            reasons.AsReadOnly());
+    }
+
+    private static string? RejectionReason(PrivateBenchmarkResult? result, double raceKm, DateOnly today)
+    {
+        if (result is null || !Enum.IsDefined(result.Kind)
+            || !double.IsFinite(result.DistanceKm) || result.DistanceKm < MinimumResultKm
+            || result.DistanceKm > MaximumRaceKm || result.ElapsedSeconds <= 0
+            || result.Effort < MinimumHardEffort || result.Effort > MaximumEffort)
+        {
+            return "Invalid, easy or unmeasured results were ignored; a hard elapsed-time measurement is required.";
+        }
+
+        var age = today.DayNumber - result.Date.DayNumber;
+        if (age < 0 || age > EvidenceWindowDays)
+        {
+            return "Future results and results older than 42 days were ignored.";
+        }
+
+        var pace = result.ElapsedSeconds / result.DistanceKm;
+        if (!double.IsFinite(pace) || pace < MinimumSecondsPerKm || pace > MaximumSecondsPerKm)
+        {
+            return "Results with implausible elapsed time for their distance were ignored.";
+        }
+
+        var ratio = Math.Max(raceKm / result.DistanceKm, result.DistanceKm / raceKm);
+        return ratio > MaximumDistanceRatio
+            ? "Results too far from the race distance were ignored; a half marathon needs roughly 5 km or longer and a marathon roughly 10 km or longer."
+            : null;
+    }
+
+    private static GoalVerdict CompareGoal(int goal, int lower, int central, int upper) => goal <= 0
+        ? GoalVerdict.NotAssessed
+        : goal < lower ? GoalVerdict.AtRisk
+        : goal < central ? GoalVerdict.Stretch
+        : goal <= upper ? GoalVerdict.OnTrack
+        : GoalVerdict.AheadOfGoal;
+
+    private static PrivateTrainingOutlook Insufficient(int goalSeconds, IReadOnlyList<string> reasons) =>
+        new("InsufficientEvidence", GoalVerdict.NotAssessed, goalSeconds, null, null, null, "Unknown", 0, null,
+            "Add a recent timed race or hard benchmark to estimate your race time.", reasons);
+
+    private sealed record Prediction(DateOnly Date, double Seconds, double DistanceRatio);
+}

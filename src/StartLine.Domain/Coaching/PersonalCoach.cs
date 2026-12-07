@@ -226,6 +226,7 @@ public static class PersonalCoach
     private static CoachChange Decide(PersonalWeekInput input, PersonalVerdict verdict, List<string> ease, TimeTrialResult? timeTrial)
     {
         var taperFrom = input.RaceDate.AddDays(-TaperDays);
+        if (input.Today >= taperFrom) return CoachChange.None;
         if (timeTrial is not null && input.Plan.Paces.SingleOrDefault(p => p.Zone == PaceZone.Tempo) is { } tempo)
         {
             var target = Daniels.SecondsPerKm(timeTrial.Vdot, 0.87);

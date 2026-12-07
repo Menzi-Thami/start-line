@@ -42,6 +42,7 @@ import { WeekGlance } from './WeekGlance'
 import { canMoveFrom, canMoveTo } from './move-window'
 import { count } from '../../lib/plural'
 import { RunnerLoading } from '../shared/RunnerLoading'
+import { PrivateCoachPilotPanel } from '../private-coach/PrivateCoachPilotPanel'
 
 const DaySummary = lazy(() => import('./DaySummary'))
 
@@ -495,6 +496,8 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         </li>}
       </ul>
 
+      {!concluded && plan.isPrivate && journeyPlanId && <PrivateCoachPilotPanel planId={journeyPlanId} today={today} units={units} controls onPlanChanged={onPrivatePlanChanged} />}
+
       {/* The finish line, race day and its result belong to race week; the rest of training keeps the header short. */}
       {!trainingEnded && inRaceWeek(plan, today) && (finishLine.visible || journeyPlanId) && <JourneyPanel key={planKey} plan={plan} today={today} units={units} planId={journeyPlanId} journey={journeyPlanId ? journey : undefined} local={finishLine} runs={runs} onLoadActivity={onLoadActivity} runDays={planRunDays(plan)} onNewRace={onNewRace ?? onEditPlan} onOpenRecovery={onOpenRecovery} onOpenRacePrep={openRacePrep} onSignIn={onSignIn} />}
       {trainingEnded && <section className="panel training-conclusion" aria-label="Concluded training plan">
@@ -607,7 +610,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
           </>}</details>}
           {/* Progress does one job: how you're tracking. A headline, the outlook and one chart; the rest waits behind "More detail". */}
           <PlanProgress progress={progress} weeks={plan.weeks.length} currentWeek={currentWeek} />
-          {plan.outlook && <OutlookCard outlook={plan.outlook} onUseGoal={trainingEnded || plan.replan && plan.suggestedGoal ? undefined : onUseGoal} />}
+          {!plan.isPrivate && plan.outlook && <OutlookCard outlook={plan.outlook} onUseGoal={trainingEnded || plan.replan && plan.suggestedGoal ? undefined : onUseGoal} />}
           {progressVisited && <ProgressInsights weeks={plan.weeks} units={units} currentWeek={currentWeek} ran={ran} runs={runs} today={today} statusFor={statusOn} bests={bests} onOpenRun={onOpenRun} onOpenDate={(date, trigger, period) => { const url = new URL(window.location.href); url.searchParams.set('progressWeeks', String(period)); window.history.replaceState(window.history.state, '', url); setSelectedDay({ planKey, date, tab, trigger }); openDay(date) }}
             more={
               <details className="disclosure training-guide" aria-label="Training paces">

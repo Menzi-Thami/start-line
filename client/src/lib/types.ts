@@ -131,3 +131,75 @@ export interface PersonalCoach {
   changes: { weekStart: string; at: string; kind: string; summary: string }[]
 }
 
+/** Private owner pilot contract. These results are explicitly recorded elapsed measurements. */
+export interface PrivateBenchmarkResult {
+  id: string
+  date: string
+  distanceKm: number
+  elapsedSeconds: number
+  effort: number
+  kind: 'Benchmark' | 'Race'
+}
+
+export interface PrivateTrainingOutlook {
+  status: 'Estimate' | 'InsufficientEvidence'
+  goalVerdict: GoalVerdict
+  goalSeconds: number
+  lowerSeconds?: number | null
+  upperSeconds?: number | null
+  centralSeconds?: number | null
+  confidence: 'Low' | 'Moderate' | 'Unknown'
+  evidenceCount: number
+  latestResultDate?: string | null
+  summary: string
+  reasons: string[]
+}
+
+export type PrivatePilotChangeKind = 'EaseWeek' | 'EaseSession' | 'CalibratePaces'
+export interface PrivatePilotConsent { assistantAccess: boolean; autoEase: boolean }
+export interface PrivatePilotRevision {
+  id: string
+  at: string
+  kind: PrivatePilotChangeKind | 'Undo'
+  reason: string
+  assistant: boolean
+  automatic?: boolean
+  undoes: string | null
+  dates: string[]
+}
+
+export interface PrivateCoachPilot {
+  planId: string
+  consent: PrivatePilotConsent
+  benchmarks: PrivateBenchmarkResult[]
+  outlook: PrivateTrainingOutlook
+  plan: TrainingPlan
+  revisions: PrivatePilotRevision[]
+}
+
+export interface PrivatePilotChange {
+  kind: PrivatePilotChangeKind
+  reason: string
+  sessionId?: string | null
+  weekStart?: string | null
+  paceShiftSeconds?: number | null
+  benchmarkId?: string | null
+}
+
+export interface PrivatePilotPreview {
+  token: string
+  expiresAt: string
+  reviewRequired: boolean
+  summary: string
+  before: TrainingPlan
+  proposed: TrainingPlan
+}
+
+export interface PrivatePilotApplied {
+  applied: boolean
+  reviewRequired: boolean
+  revisionId: string | null
+  message: string
+  context: PrivateCoachPilot
+}
+

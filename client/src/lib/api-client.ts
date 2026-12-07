@@ -1,6 +1,12 @@
 import { toTimeSpan } from './format'
 import type {
   PersonalCoach,
+  PrivateBenchmarkResult,
+  PrivateCoachPilot,
+  PrivatePilotApplied,
+  PrivatePilotChange,
+  PrivatePilotConsent,
+  PrivatePilotPreview,
   AcceptPrivacyRequest,
   Activity,
   ActivitySummary,
@@ -245,6 +251,15 @@ export const api = {
 
   // Signed-in calls take the access token explicitly, so this module never holds sign-in state.
   me: {
+    privateCoachPilot: {
+      get: (token: string, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot', { signal, cache: 'no-store' }, token),
+      consent: (token: string, body: PrivatePilotConsent, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/consent', { method: 'PUT', body: JSON.stringify(body), signal }, token),
+      addBenchmark: (token: string, body: Omit<PrivateBenchmarkResult, 'id'>, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/benchmarks', { method: 'POST', body: JSON.stringify(body), signal }, token),
+      removeBenchmark: (token: string, id: string, signal?: AbortSignal) => request<PrivateCoachPilot>(`/api/v1/me/private-coach-pilot/benchmarks/${encodeURIComponent(id)}`, { method: 'DELETE', signal }, token),
+      preview: (token: string, body: PrivatePilotChange, signal?: AbortSignal) => request<PrivatePilotPreview>('/api/v1/me/private-coach-pilot/preview', { method: 'POST', body: JSON.stringify(body), signal }, token),
+      apply: (token: string, previewToken: string, signal?: AbortSignal) => request<PrivatePilotApplied>('/api/v1/me/private-coach-pilot/apply', { method: 'POST', body: JSON.stringify({ token: previewToken }), signal }, token),
+      undo: (token: string, revisionId: string, signal?: AbortSignal) => request<PrivatePilotApplied>('/api/v1/me/private-coach-pilot/undo', { method: 'POST', body: JSON.stringify({ revisionId }), signal }, token),
+    },
     privateAccess: (token: string) => request<{ enabled: boolean }>('/api/v1/me/private-prescriptions/access', {}, token),
     previewPrivateImport: (token: string, payload: unknown) => request<{ importId: string; token: string; expiresAt: string; replacesCurrent: boolean; plan: TrainingPlan }>('/api/v1/me/private-prescriptions/preview', { method: 'POST', body: JSON.stringify(payload) }, token),
     activatePrivateImport: (token: string, id: string, previewToken: string) => request<{ planId: string; isCurrent: boolean }>(`/api/v1/me/private-prescriptions/${id}/activate`, { method: 'POST', body: JSON.stringify({ token: previewToken, consentToReplace: true }) }, token),

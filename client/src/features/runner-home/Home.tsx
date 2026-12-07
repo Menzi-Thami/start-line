@@ -18,6 +18,7 @@ import { LatestRun } from './LatestRun'
 import { TodayFocus } from './TodayFocus'
 import { PersonalCoachCard } from '../personal-coach/PersonalCoachCard'
 import { usePersonalCoach } from '../personal-coach/use-personal-coach'
+import { PrivateCoachPilotPanel } from '../private-coach/PrivateCoachPilotPanel'
 import { useHomePlan, useAvailableRecordings, type HomePlan } from './home-data'
 import { HomeWeek } from './HomeWeek'
 import './home-navigation.css'
@@ -90,6 +91,7 @@ export function Home(props: HomeProps) {
         {!pending && !beginnerActive && (afterTraining || current === null) && <JourneyHomeCard journey={journey} today={today} currentPlanId={null} onOpenPlan={onOpenPlan} onOpenJourney={props.onOpenJourney} onOpenRecovery={props.onOpenRecovery} onNewRace={onBuildPlan} />}
         {!pending && !afterTraining && !current && <BeginnerHomeCard today={today} primary onAvailable={setBeginnerActive} onOpenProgramme={props.onOpenBeginner ?? onBuildPlan} />}
         {!pending && !afterTraining && current && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
+        {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel planId={current.id} today={today} units={units} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} />}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && plan && coach && <NotificationTick plan={plan} today={today} coach={coach} />}

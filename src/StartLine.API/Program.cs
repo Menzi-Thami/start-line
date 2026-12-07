@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using StartLine.API;
 using StartLine.API.Infrastructure;
+using StartLine.API.Mcp;
 using StartLine.Application;
 using StartLine.Application.Features.Races;
 using StartLine.Infrastructure;
@@ -21,7 +22,8 @@ builder.Host.UseDefaultServiceProvider(o =>
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
-    .AddPresentation(builder.Configuration, builder.Environment);
+    .AddPresentation(builder.Configuration, builder.Environment)
+    .AddPrivateCoachMcp(builder.Configuration);
 
 // Strava tokens are only as safe as the key ring that encrypts them. Outside development that ring must be wrapped by
 // Key Vault, or a copy of the database would be enough to read them.
@@ -57,6 +59,7 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UsePrivateCoachMcpBoundary();
 app.UseCors(PresentationDependencyInjection.SpaCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
@@ -71,6 +74,7 @@ if (app.Environment.IsDevelopment())
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
 app.MapControllers();
+app.MapPrivateCoachMcp();
 
 await app.RunAsync();
 

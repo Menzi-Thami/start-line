@@ -2,7 +2,9 @@
 
 A weekly coach for **one** runner's private prescription plan, built from that runner's own watch data. It is the
 owner's own coach: switched on in App Service settings for one runner ID, and invisible to everyone else (the API answers
-404, Home shows nothing, the worker does nothing). It uses rules only: no AI service, no MCP, no cost.
+404, Home shows nothing, the worker does nothing). This weekly Garmin review uses rules only and makes no AI-provider calls.
+The separately enabled [private coaching pilot](private-coach-pilot.md) can expose bounded external MCP tools; it does
+not change how Garmin data is fetched or introduce an AI service.
 
 ## What it does
 
@@ -47,6 +49,19 @@ pass, a completed review can retry queuing a missing push without rereading Garm
 
 This coach is the one exception to "the coach's calls use check-ins and uploads only": it is the owner's own coach, on
 the owner's own Garmin data, switched on by the owner. The rules-only weekly coach for every other runner is unchanged.
+
+## When the private coaching pilot is enabled
+
+For the runner configured in `PrivateCoachPilot`, this same Monday flow keeps its review and notification but does
+not apply legacy prescription changes or a time-trial prediction. After the completed review is saved, it invokes the
+pilot's consent-gated easing rules. There is no second worker or timer. Without the owner's pilot opt-in, the weekly
+review makes no plan changes.
+
+The pilot may ease at most once per local week, using fresh owner check-ins or the completed Garmin review that says
+**ease**, within its written-plan and taper limits. It requires `PersonalCoach` to be enabled and a successful Garmin
+weekly review for the same owner; check-ins alone do not trigger a separate review. Garmin failures retain the existing
+Monday retry behavior. Its separate training-outlook banner uses explicitly recorded hard elapsed-time results, not the
+Garmin weekly review. Everyone outside the configured pilot keeps the behavior above.
 
 ## Switching it on (production only)
 

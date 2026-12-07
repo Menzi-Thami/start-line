@@ -51,6 +51,8 @@ public interface IPersonalCoach
 internal sealed partial class PersonalCoachRunner(
     IApplicationDbContext db,
     IPersonalCoachSettings settings,
+    Features.PrivateCoachPilot.IPrivateCoachPilotSettings pilotSettings,
+    Features.PrivateCoachPilot.IPrivateCoachPilotAutoReview pilotReview,
     IPersonalTrainingData data,
     PlanBuilder builder,
     NotificationDeliverer deliverer,
@@ -84,7 +86,10 @@ internal sealed partial class PersonalCoachRunner(
                 .Where(w => w.RunnerId == runnerId && w.WeekStart == week && w.Status == PersonalCoachWeekStatus.Done)
                 .Select(w => new { w.SavedPlanId, w.CompletedAt }).SingleOrDefaultAsync(cancellationToken);
             if (completed?.SavedPlanId is { } planId && planId == saved.Id && completed.CompletedAt is { } completedAt)
+            {
                 await TryNotifyAsync(runnerId, planId, week, completedAt, cancellationToken);
+                await TryPilotReviewAsync(runnerId, week, now, cancellationToken);
+            }
             return false;
         }
 
@@ -101,6 +106,9 @@ internal sealed partial class PersonalCoachRunner(
             var review = Domain.Coaching.PersonalCoach.Review(new PersonalWeekInput(week, today, saved.Prescription.Sessions.Single(s => s.Type == SessionType.Race).Date, saved.Prescription,
                 read.Runs, read.Recovery, limits, protectedDates, previous));
 
+            // The opt-in pilot has one writer and its own consent/audit bounds. This older worker supplies a review only.
+            if (pilotSettings.Enabled && pilotSettings.RunnerId == runnerId)
+                review = review with { Change = CoachChange.None, TimeTrial = null };
             if (review.Change.Kind != CoachChangeKind.None)
             {
                 try
@@ -134,7 +142,23 @@ internal sealed partial class PersonalCoachRunner(
         }
 
         await TryNotifyAsync(runnerId, saved.Id, week, now, cancellationToken);
+        await TryPilotReviewAsync(runnerId, week, now, cancellationToken);
         return true;
+    }
+
+    private async Task TryPilotReviewAsync(Guid runnerId, DateOnly week, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!pilotSettings.Enabled || pilotSettings.RunnerId != runnerId) return;
+        try
+        {
+            // The completed review and its notification are already handled. A failed pilot save cannot be retried
+            // accidentally by a later notification save in this scoped context. The next Monday pass can retry safely.
+            if (await pilotReview.RunDueAsync(now, cancellationToken)) LogPilotEased(logger, week);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogPilotFailed(logger, week, exception);
+        }
     }
 
     private async Task TryNotifyAsync(Guid runnerId, Guid planId, DateOnly week, DateTimeOffset completedAt, CancellationToken cancellationToken)
@@ -200,6 +224,12 @@ internal sealed partial class PersonalCoachRunner(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Personal coach review for the week of {Week} failed (attempt {Attempt}).")]
     private static partial void LogFailed(ILogger logger, DateOnly week, int attempt, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Private pilot applied a bounded easing after the personal coach review for the week of {Week}.")]
+    private static partial void LogPilotEased(ILogger logger, DateOnly week);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Private pilot easing after the personal coach review for the week of {Week} failed; the saved review and notification are retained.")]
+    private static partial void LogPilotFailed(ILogger logger, DateOnly week, Exception exception);
 }
 
 /// <summary>The coach's latest weekly review for Home, and every change it has made to the plan.</summary>

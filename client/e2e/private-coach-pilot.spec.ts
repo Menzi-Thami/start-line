@@ -139,5 +139,5 @@ test('permission stays visibly pending, rolls back on failure and saves on retry
   await access.check()
   await expect(access).toBeChecked()
   await expect(access).toBeEnabled()
-  await expect(page.getByText('Private coach permissions saved.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Saved. Assistant access is on.', { exact: true })).toBeVisible()
 })

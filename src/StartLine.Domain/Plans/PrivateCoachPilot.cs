@@ -122,7 +122,7 @@ public static partial class PrivateCoachPilotRevisionRules
                     SessionType.LongRun or SessionType.MediumLongRun => "Long run",
                     SessionType.EasyWithStrides => "Easy run with strides",
                     SessionType.Recovery => "Recovery run",
-                    SessionType.Shakeout => "Shakeout run",
+                    SessionType.Shakeout => "Short easy run",
                     _ => "Easy run",
                 };
                 return s with { Title = $"{title} (eased by your coach)",

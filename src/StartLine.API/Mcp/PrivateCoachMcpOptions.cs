@@ -27,7 +27,7 @@ internal sealed class PrivateCoachMcpOptions
             || !string.IsNullOrEmpty(scopeUri.Query) || !string.IsNullOrEmpty(scopeUri.Fragment)
             || !AuthorizationScope.EndsWith($"/{Scope}", StringComparison.Ordinal)
             || AuthorizationScope.Any(char.IsWhiteSpace) || AuthorizationScope.Any(c => c < '!' || c > '~' || c is '"' or '\\'))
-            throw new InvalidOperationException("MCP authorization requires one API-qualified delegated scope.");
+            throw new InvalidOperationException("MCP authorisation requires one API-qualified delegated scope.");
         if (!configuration.GetValue<bool>("PrivateCoachPilot:Enabled")
             || !Guid.TryParse(configuration["PrivateCoachPilot:RunnerId"], out var runnerId) || runnerId == Guid.Empty)
         {

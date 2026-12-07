@@ -31,18 +31,16 @@ Do not restart from the retired #294 feature. Read [AGENTS.md](../../AGENTS.md),
 
 ## Remaining tasks, in order
 
-1. **Complete the exact-proposal approval handoff.** The MCP preview returns before/after plans and a protected token,
-   but the owner UI currently has no way to open that exact assistant proposal. The temporary fallback is manual
-   recreation in Plan controls. Add a secure owner review entry point and app affordance/link that rechecks the same
-   token and shows its reason/evidence/diff before Apply. A link or token is never approval. Keep auth/provider tokens
-   out of URLs/logs, bind the proposal to the authenticated owner/active plan, and retain expiry/staleness checks.
-   Test read-only MCP preview → owner review → explicit Apply → reload/calendar/FIT → history/undo, with changed
-   evidence, account switches, expired/stale proofs and retry. Do not restore an MCP mutation tool.
-2. **Verify the final weekly orchestration through its real entry point.** Focused tests exercise the easing service;
-   add/confirm `IPersonalCoach.RunDueAsync` coverage for pilot consent, same-owner configuration, successful weekly
-   review, completed-review retry, failed pilot persistence, missing Garmin data and push failure. A pilot failure
-   must not erase the saved review, send duplicate notifications or let pending changes leak into a later save.
-   Preserve the existing weekly worker's claims/retries and all non-pilot behavior. Do not add a second scheduler.
+1. **Done: exact-proposal approval handoff.** `preview_plan_change` returns a `reviewUrl` with the proof in the URL
+   fragment. The app stores it for the tab and shows a review card on Home and Plan. The owner-only `POST .../review`
+   repeats Apply's checks without writing. Only the owner's Apply writes, and history labels it as the assistant's.
+   Covered by `An_assistant_proposal_opens_for_the_owner_to_review_and_changes_nothing_until_they_apply_it`, the MCP
+   `reviewUrl` assertion and `pilot-proposal.test.tsx`. Still to check live: a real MCP client and the owner opening
+   the link on a physical iPhone.
+2. **Done: weekly orchestration through `IPersonalCoach.RunDueAsync`.** `PersonalCoachPilotTests` covers single-writer
+   handover with retries, missing consent, a pilot pointed at another runner, a failed pilot save, which keeps the
+   review and its single push and is retried on the next pass, and missing watch data. The worker opens a new DI scope
+   on each tick, so a failed pilot save cannot leak tracked changes into a later save.
 3. **Run the complete final validation.** Run `scripts/check.sh` against a disposable local test SQL database, plus all
    PR CI checks. The earlier full local run was interrupted during formatting; it did **not** establish a full-suite
    pass. Some focused results preceded the final read-only MCP/weekly-worker correction; use the PR's latest results

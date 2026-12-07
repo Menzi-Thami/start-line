@@ -89,9 +89,15 @@ The optional official MCP SDK transport is stateless Streamable HTTP at `/mcp/co
 These are the only two tools. MCP has no apply, undo, consent or benchmark mutation tool; every assistant proposal
 requires owner approval in Taperday, regardless of weekly easing consent.
 
-Assistant previews are not yet handed directly to the owner UI. The current fallback is to recreate the supplied
-change, result, shift and reason in Plan's controls, then preview and apply it there. The exact-proposal approval
-handoff is remaining work in [the Claude handover](handovers/private-coach-pilot-implementation.md).
+Each `preview_plan_change` result includes a `reviewUrl` for the owner: `{AppOrigin}/?view=home#pilot-proposal=…`.
+The proposal travels in the URL fragment, which browsers never send to a server, so it stays out of request logs.
+The app removes it from the address bar at once and keeps it in this tab's session storage for at most 15 minutes.
+Home and Plan then show a "Suggested plan change" card. The card calls the owner-only
+`POST /api/v1/me/private-coach-pilot/review`, which repeats Apply's checks without writing: signed-in owner, same
+active private plan, same local day, unexpired proof and unchanged evidence. The card shows the reason, summary and
+before/after sessions. Only the owner's **Apply this change** writes, through the existing apply endpoint. History
+labels the change "Assistant". A link is never approval: another account gets 404, and a stale, expired, tampered or
+already-applied proposal gets 409 and is forgotten.
 
 No tool accepts arbitrary replacement plans, an approval flag, a runner ID or provider credentials. Cached Strava
 activities and derived Strava summaries are not included in the coaching context. Only the owner's direct uploads and
@@ -122,6 +128,7 @@ Use a dedicated synthetic runner for staging and the intended owner's private ID
 | `PrivateCoachPilot__Mcp__Scope` | `Coach.Mcp`; JWT `scp` value, distinct from `AzureAd__Scope`. |
 | `PrivateCoachPilot__Mcp__AuthorizationScope` | API-qualified OAuth scope; defaults to `api://{AzureAd:ClientId}/Coach.Mcp`. Set explicitly if the API uses another application ID URI. |
 | `PrivateCoachPilot__Mcp__AllowedOrigins__0` | Optional exact HTTPS browser origin; add indexed entries for each approved origin. Server clients need not send an Origin header. |
+| `PrivateCoachPilot__Mcp__AppOrigin` | Owner app origin used in review links; defaults to `https://taperday.run`. Set the staging web origin on staging. |
 
 The runner also needs `PrivatePrescriptionsEnabled`, an active private plan and current privacy consent for writes.
 Existing `AzureAd` authentication and durable Data Protection configuration remain required. MCP startup refuses an

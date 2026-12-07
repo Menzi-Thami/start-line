@@ -30,3 +30,6 @@
 .private-pilot-history { padding-left: 1.25rem; font-size: var(--text-sm); }
 .private-pilot-history li { padding-block: .5rem; }
 .private-pilot-history p { margin: .25rem 0; }
+
+.private-pilot-proposal { display: grid; gap: .75rem; margin-block: 1rem; }
+.private-pilot-proposal-actions { display: flex; flex-wrap: wrap; gap: .75rem; }

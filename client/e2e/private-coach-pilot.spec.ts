@@ -29,7 +29,7 @@ async function setup(page: Page) {
       pending = route.request().postDataJSON()
       const proposed = { ...data.plan, weeks: data.plan.weeks.map(week => ({ ...week, sessions: week.sessions.map(session => session.date === '2026-10-20' ? { ...session, distanceKm: 5.5, detail: 'An easier session.' } : session) })) }
       reviewedPlan = proposed
-      return route.fulfill({ json: { token: 'synthetic-reviewed-receipt', expiresAt: '2026-10-18T12:15:00Z', reviewRequired: false, summary: 'Ease the next quality session.', before: data.plan, proposed } })
+      return route.fulfill({ json: { token: 'synthetic-reviewed-receipt', expiresAt: '2026-10-18T12:15:00Z', reviewRequired: false, summary: 'Ease the next quality session.', before: data.plan, proposed, reason: pending?.reason ?? '', fromAssistant: false } })
     }
     if (path.endsWith('/apply')) {
       receipts.push(route.request().postDataJSON().token)

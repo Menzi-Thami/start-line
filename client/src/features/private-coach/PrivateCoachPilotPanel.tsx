@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../lib/api-client'
 import { formatDate, formatDistance, formatDuration, formatPaceRange, parseTimeSpan, type Units } from '../../lib/format'
 import type { PrivateCoachPilot, PrivatePilotConsent, PrivatePilotChange, PrivatePilotPreview, TrainingPlan } from '../../lib/types'
+import { clearPilotProposal, pendingPilotProposal } from './pilot-proposal'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
 import { usePrivateCoachPilot } from './use-private-coach-pilot'
 import './private-coach-pilot.css'
@@ -13,12 +14,16 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   planId: string | null; today: string; units: Units; controls?: boolean; onPlanChanged?: (plan: TrainingPlan) => void
 }) {
   const pilot = usePrivateCoachPilot(planId)
+  const [proposal, setProposal] = useState(pendingPilotProposal)
+  const [proposalNotice, setProposalNotice] = useState<string | null>(null)
   if (pilot.state.kind === 'hidden' || pilot.state.kind === 'loading') return null
   if (pilot.state.kind === 'error') return <div className="private-pilot-unavailable" role="status"><p>Your training outlook is unavailable.</p><button type="button" className="link-button" onClick={pilot.retry}>Retry training outlook</button></div>
   if (pilot.state.kind !== 'ready') return null
   const data = pilot.state.data
   return <>
     <TrainingOutlookBanner outlook={data.outlook} />
+    {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
+    {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
   </>
 }
@@ -132,7 +137,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
           <button type="submit" className="button button-quiet" disabled={change.kind === 'CalibratePaces' && !benchmarks.length || !beforeTaper || change.kind === 'EaseWeek' && !weeks.length || change.kind === 'EaseSession' && !sessions.length}>Preview change</button>
         </fieldset>
       </form>
-      {preview && <section className="private-pilot-preview" aria-label="Plan change preview"><h3>Review before applying</h3><p>{preview.summary}</p><p><strong>Reason:</strong> {change.reason}</p>{preview.reviewRequired && <p>Your approval is required for this pace calibration.</p>}<PlanDifference before={preview.before} proposed={preview.proposed} units={units} /><button type="button" className="button" disabled={busy} onClick={apply}>Apply reviewed change</button><button type="button" className="button button-quiet" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button></section>}
+      {preview && <section className="private-pilot-preview" aria-label="Plan change preview"><h3>Review before applying</h3><p>{preview.summary}</p><p><strong>Reason:</strong> {preview.reason}</p>{preview.reviewRequired && <p>Your approval is required for this pace calibration.</p>}<PlanDifference before={preview.before} proposed={preview.proposed} units={units} /><button type="button" className="button" disabled={busy} onClick={apply}>Apply reviewed change</button><button type="button" className="button button-quiet" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button></section>}
     </details>
     {data.revisions.length > 0 && <details className="private-pilot-section"><summary>Coach change history ({data.revisions.length})</summary>
       <ol className="private-pilot-history">{data.revisions.slice(0, 50).map(item => <li key={item.id}>
@@ -145,6 +150,64 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     {error && <p role="alert" className="private-pilot-error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
   </details>
+}
+
+/** Opened from an assistant's review link. Showing it changes nothing; only the owner's Apply does. */
+function AssistantProposal({ proposal, pilot, units, onPlanChanged, onDone }: {
+  proposal: string; pilot: Pilot; units: Units; onPlanChanged?: (plan: TrainingPlan) => void; onDone: (message: string | null) => void
+}) {
+  const { run, replace, isCurrent } = pilot
+  const [preview, setPreview] = useState<PrivatePilotPreview | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const explain = (reason: unknown) => reason instanceof ApiError && reason.code === 'pilot_proposal_applied' ? 'This change is already in your plan.'
+    : reason instanceof ApiError && reason.status === 409 ? 'This suggestion has expired, or your plan has changed since it was made. Ask your assistant for a new one.'
+    : reason instanceof Error ? reason.message : 'This suggestion could not be opened. Please try again.'
+
+  useEffect(() => {
+    let live = true
+    run((token, signal) => api.me.privateCoachPilot.review(token, proposal, signal))
+      .then(next => { if (live) setPreview(next) })
+      .catch(reason => {
+        if (!live || reason instanceof DOMException && reason.name === 'AbortError') return
+        if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) clearPilotProposal()
+        setError(explain(reason))
+      })
+      .finally(() => { if (live) setBusy(false) })
+    return () => { live = false }
+  }, [proposal, run])
+
+  const apply = async () => {
+    if (!preview || busy) return
+    setBusy(true); setError(null)
+    try {
+      const saved = await run((token, signal) => api.me.privateCoachPilot.apply(token, preview.token, signal))
+      clearPilotProposal()
+      if (replace(saved.context)) onPlanChanged?.(saved.context.plan)
+      onDone(saved.message)
+    } catch (reason) {
+      if (!isCurrent() || reason instanceof DOMException && reason.name === 'AbortError') return
+      if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) { clearPilotProposal(); setPreview(null) }
+      setError(explain(reason))
+    } finally { if (isCurrent()) setBusy(false) }
+  }
+  const dismiss = () => { clearPilotProposal(); onDone(null) }
+
+  return <section className="panel private-pilot-proposal" aria-label="Suggested plan change">
+    <h2 className="home-card-heading">Suggested plan change</h2>
+    {busy && !preview && <p role="status">Checking the suggestion against your current plan…</p>}
+    {preview && <>
+      <p>{preview.fromAssistant ? 'Your assistant suggested this change. Nothing changes until you choose Apply.' : 'Nothing changes until you choose Apply.'}</p>
+      <p>{preview.summary}</p>
+      <p><strong>Reason:</strong> {preview.reason}</p>
+      <PlanDifference before={preview.before} proposed={preview.proposed} units={units} />
+      <div className="private-pilot-proposal-actions">
+        <button type="button" className="button" disabled={busy} onClick={() => void apply()}>Apply this change</button>
+        <button type="button" className="button button-quiet" disabled={busy} onClick={dismiss}>Not now</button>
+      </div>
+    </>}
+    {error && <><p role="alert" className="private-pilot-error">{error}</p>{!preview && <button type="button" className="button button-quiet" onClick={dismiss}>Close</button>}</>}
+  </section>
 }
 
 function PlanDifference({ before, proposed, units }: { before: TrainingPlan; proposed: TrainingPlan; units: Units }) {

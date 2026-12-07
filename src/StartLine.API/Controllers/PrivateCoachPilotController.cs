@@ -35,6 +35,10 @@ public sealed class PrivateCoachPilotController(IPrivateCoachPilot pilot) : Cont
     public async Task<ActionResult<PrivateCoachPilotPreviewDto>> Preview(PrivateCoachPilotPreviewRequest input, CancellationToken cancellationToken) =>
         Ok(await pilot.PreviewAsync(input, false, cancellationToken));
 
+    [HttpPost("review")]
+    public async Task<ActionResult<PrivateCoachPilotPreviewDto>> Review(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken) =>
+        Ok(await pilot.ReviewAsync(input, cancellationToken));
+
     [HttpPost("apply")]
     public async Task<ActionResult<PrivateCoachPilotApplyDto>> Apply(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken) =>
         Ok(await pilot.ApplyAsync(input, false, cancellationToken));

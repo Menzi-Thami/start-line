@@ -22,9 +22,12 @@ import { AppAuth } from './app/AppAuth'
 import { wakeApi } from './lib/api-client'
 import { setUpInstall } from './lib/install-app'
 import { applyStoredTheme } from './lib/theme'
+import { capturePilotProposal } from './features/private-coach/pilot-proposal'
 
 // The runner's light or dark choice on the website, before the first paint.
 applyStoredTheme()
+// An assistant's review link carries its proposal in the fragment: keep it for this tab and take it out of the address bar.
+capturePilotProposal()
 // The free API sleeps when idle; start it waking now, while the page and any sign-in redirect are still loading.
 wakeApi()
 // Taperday can be added to a home screen: catch the browser's offer before React starts, and register the service worker.

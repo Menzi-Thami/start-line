@@ -68,7 +68,7 @@ it('keeps the exact reviewed token after a transient failed apply so a retry is 
   const proposed = { ...data.plan, weeks: data.plan.weeks.map(week => ({ ...week,
     sessions: week.sessions.map(session => session.date === '2026-10-20' ? { ...session, distanceKm: 5.5, detail: 'An easier session.' } : session),
   })) }
-  vi.spyOn(api.me.privateCoachPilot, 'preview').mockResolvedValue({ token: 'synthetic-preview-receipt', expiresAt: '2026-10-18T12:15:00Z', reviewRequired: false, summary: 'Ease one future session.', before: data.plan, proposed })
+  vi.spyOn(api.me.privateCoachPilot, 'preview').mockResolvedValue({ token: 'synthetic-preview-receipt', expiresAt: '2026-10-18T12:15:00Z', reviewRequired: false, summary: 'Ease one future session.', before: data.plan, proposed, reason: 'Heavy legs after the last session.', fromAssistant: false })
   const apply = vi.spyOn(api.me.privateCoachPilot, 'apply').mockRejectedValueOnce(new ApiError('Temporary save failure. Try again.', 503))
     .mockResolvedValueOnce({ applied: true, reviewRequired: false, revisionId: 'synthetic-revision', message: 'Reviewed change saved.', context: { ...data, plan: proposed } })
   await user.click(screen.getByText('Review a plan change'))

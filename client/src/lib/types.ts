@@ -193,6 +193,9 @@ export interface PrivatePilotPreview {
   summary: string
   before: TrainingPlan
   proposed: TrainingPlan
+  reason: string
+  /** Made by the owner's assistant; it still needs the owner's own Apply. */
+  fromAssistant: boolean
 }
 
 export interface PrivatePilotApplied {

@@ -15,6 +15,10 @@ internal sealed class PrivateCoachMcpOptions
     public string AuthorizationScope { get; set; } = "";
     public string[] AllowedOrigins { get; set; } = [];
 
+    /// <summary>The owner app's origin, for the review link an assistant hands back. The proposal goes in the fragment,
+    /// which browsers never send to a server, so it stays out of request logs.</summary>
+    public string AppOrigin { get; set; } = "https://taperday.run";
+
     public Uri Resource => new(ResourceUri, UriKind.Absolute);
     public Uri MetadataUri => new(Resource, MetadataPath);
 
@@ -53,6 +57,11 @@ internal sealed class PrivateCoachMcpOptions
             || string.Equals(Scope, configuration["AzureAd:Scope"] ?? PresentationDependencyInjection.DefaultScope, StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"{SectionName}:Scope must be one scope distinct from the runner application's scope.");
+        }
+
+        if (!IsHttpsUri(AppOrigin, out var app) || !string.Equals(AppOrigin, app.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"{SectionName}:AppOrigin must be the owner app's exact HTTPS origin without a path.");
         }
 
         if (AllowedOrigins.Any(origin => !IsHttpsUri(origin, out var uri) || !string.Equals(origin, uri.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal)))

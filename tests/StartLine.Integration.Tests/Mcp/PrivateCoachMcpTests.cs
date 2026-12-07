@@ -120,6 +120,9 @@ public sealed class PrivateCoachMcpTests
         using var previewResult = await ReadResultAsync(preview);
         previewResult.RootElement.GetProperty("result").GetProperty("structuredContent")
             .GetProperty("token").GetString().ShouldBe("opaque-preview-test-token");
+        var structured = previewResult.RootElement.GetProperty("result").GetProperty("structuredContent");
+        structured.GetProperty("reviewUrl").GetString().ShouldBe("https://taperday.run/?view=home#pilot-proposal=opaque-preview-test-token");
+        structured.TryGetProperty("reviewRequired", out _).ShouldBeFalse();
         host.Pilot.ContextReads.ShouldBe(1);
         host.Pilot.Previews.ShouldBe(1);
         host.Pilot.Applies.ShouldBe(0);
@@ -411,6 +414,8 @@ public sealed class PrivateCoachMcpTests
             throw new InvalidOperationException("An MCP tool cannot delete owner benchmark evidence.");
         public Task<PrivateCoachPilotApplyDto> UndoAsync(PrivateCoachPilotUndoRequest input, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An MCP tool cannot approve an owner undo.");
+        public Task<PrivateCoachPilotPreviewDto> ReviewAsync(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An MCP tool cannot open the owner's review.");
         internal static readonly Guid PlanId = Guid.Parse("22222222-2222-2222-2222-222222222222");
         private static readonly TrainingPlanDto Plan = new(new(null, "Synthetic test race", new(2027, 2, 1), 10),
             DistanceCategory.TenK, TimeSpan.FromHours(1), 360, new(2026, 12, 7), [], [], [])
@@ -446,7 +451,7 @@ public sealed class PrivateCoachMcpTests
         {
             Previews++;
             AllCallsWereAssistant &= assistant;
-            return Task.FromResult(new PrivateCoachPilotPreviewDto("opaque-preview-test-token", new(2026, 12, 7, 10, 15, 0, TimeSpan.Zero), true, "Review this proposal.", Plan, Plan));
+            return Task.FromResult(new PrivateCoachPilotPreviewDto("opaque-preview-test-token", new(2026, 12, 7, 10, 15, 0, TimeSpan.Zero), true, "Review this proposal.", Plan, Plan, input.Reason, true));
         }
 
         public Task<PrivateCoachPilotApplyDto> ApplyAsync(PrivateCoachPilotApplyRequest input, bool assistant,

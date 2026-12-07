@@ -509,6 +509,54 @@ public class PrivateCoachPilotTests
                 .PilotRevisions.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task An_assistant_proposal_opens_for_the_owner_to_review_and_changes_nothing_until_they_apply_it()
+    {
+        await using var factory = new PilotFactory();
+        var owner = await SignedUp(factory); var other = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+        await Json(await Consent(owner.Client, true));
+        Task<HttpResponseMessage> Review(HttpClient client, string token) => client.PostAsJsonAsync(Url(Pilot + "/review"), new { token });
+        Task<PrivateCoachPilotPreviewDto> Propose(string reason) =>
+            AsAssistant(factory, owner, p => p.PreviewAsync(new(PilotChangeKind.EaseWeek, reason, WeekStart: new DateOnly(2026, 10, 12)), true, default));
+
+        var proposal = await Propose("Synthetic assistant easing");
+        (await Review(other.Client, proposal.Token)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Review(factory.CreateClient(), proposal.Token)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await Review(owner.Client, proposal.Token[..^4] + "AAAA")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        var reviewed = await Json(await Review(owner.Client, proposal.Token));
+        reviewed.GetProperty("token").GetString().ShouldBe(proposal.Token);
+        reviewed.GetProperty("reason").GetString().ShouldBe("Synthetic assistant easing");
+        reviewed.GetProperty("fromAssistant").GetBoolean().ShouldBeTrue();
+        reviewed.GetProperty("proposed").GetProperty("weeks").EnumerateArray().Select(w => w.GetProperty("plannedKm").GetDouble())
+            .ShouldBe(proposal.Proposed.Weeks.Select(w => w.PlannedKm));
+        proposal.Proposed.Weeks.Select(w => w.PlannedKm).ShouldNotBe(proposal.Before.Weeks.Select(w => w.PlannedKm));
+        (await Context(owner.Client)).GetProperty("revisions").GetArrayLength().ShouldBe(0);   // opening it is not approval
+
+        var applied = await Json(await Apply(owner.Client, reviewed));
+        applied.GetProperty("applied").GetBoolean().ShouldBeTrue();
+        (await Json(await Apply(owner.Client, reviewed))).GetProperty("applied").GetBoolean().ShouldBeTrue();   // a lost response can retry
+        var history = (await Context(owner.Client)).GetProperty("revisions");
+        history.GetArrayLength().ShouldBe(1);
+        history[0].GetProperty("assistant").GetBoolean().ShouldBeTrue();
+        var reopened = await Review(owner.Client, proposal.Token);
+        reopened.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await reopened.Content.ReadAsStringAsync()).ShouldContain("pilot_proposal_applied");
+        var undone = await Json(await owner.Client.PostAsJsonAsync(Url(Pilot + "/undo"), new { revisionId = history[0].GetProperty("id").GetGuid() }));
+        undone.GetProperty("applied").GetBoolean().ShouldBeTrue();
+
+        // New evidence, a new local day or the 15 minutes running out each make a proposal stale.
+        var stale = await Propose("Synthetic stale proposal");
+        await AddFeedback(factory, owner, new DateOnly(2026, 10, 13));
+        (await Review(owner.Client, stale.Token)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var expired = await Propose("Synthetic expiring proposal");
+        factory.Time.Advance(TimeSpan.FromMinutes(16));
+        (await Review(owner.Client, expired.Token)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Apply(owner.Client, JsonDocument.Parse(JsonSerializer.Serialize(new { token = expired.Token })).RootElement)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Context(owner.Client)).GetProperty("revisions").GetArrayLength().ShouldBe(2);
+    }
+
     private static async Task AddWatchReview(PilotFactory factory, Runner owner, DateOnly week)
     {
         await using var scope = factory.Services.CreateAsyncScope();

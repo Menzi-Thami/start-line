@@ -257,6 +257,7 @@ export const api = {
       addBenchmark: (token: string, body: Omit<PrivateBenchmarkResult, 'id'>, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/benchmarks', { method: 'POST', body: JSON.stringify(body), signal }, token),
       removeBenchmark: (token: string, id: string, signal?: AbortSignal) => request<PrivateCoachPilot>(`/api/v1/me/private-coach-pilot/benchmarks/${encodeURIComponent(id)}`, { method: 'DELETE', signal }, token),
       preview: (token: string, body: PrivatePilotChange, signal?: AbortSignal) => request<PrivatePilotPreview>('/api/v1/me/private-coach-pilot/preview', { method: 'POST', body: JSON.stringify(body), signal }, token),
+      review: (token: string, previewToken: string, signal?: AbortSignal) => request<PrivatePilotPreview>('/api/v1/me/private-coach-pilot/review', { method: 'POST', body: JSON.stringify({ token: previewToken }), signal }, token),
       apply: (token: string, previewToken: string, signal?: AbortSignal) => request<PrivatePilotApplied>('/api/v1/me/private-coach-pilot/apply', { method: 'POST', body: JSON.stringify({ token: previewToken }), signal }, token),
       undo: (token: string, revisionId: string, signal?: AbortSignal) => request<PrivatePilotApplied>('/api/v1/me/private-coach-pilot/undo', { method: 'POST', body: JSON.stringify({ revisionId }), signal }, token),
     },

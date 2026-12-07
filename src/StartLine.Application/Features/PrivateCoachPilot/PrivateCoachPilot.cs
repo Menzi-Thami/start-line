@@ -47,7 +47,7 @@ public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent 
     IReadOnlyList<PrivateCoachPilotRevisionDto> Revisions, IReadOnlyList<PrivateCoachPilotCheckInDto> CheckIns,
     IReadOnlyList<PrivateCoachPilotUploadDto> Uploads, PersonalWeekReview? LatestReview);
 public sealed record PrivateCoachPilotPreviewDto(string Token, DateTimeOffset ExpiresAt, bool ReviewRequired,
-    string Summary, TrainingPlanDto Before, TrainingPlanDto Proposed);
+    string Summary, TrainingPlanDto Before, TrainingPlanDto Proposed, string Reason, bool FromAssistant);
 public sealed record PrivateCoachPilotApplyDto(bool Applied, bool ReviewRequired, Guid? RevisionId, string Message, PrivateCoachPilotDto Context);
 
 public interface IPrivateCoachPilot
@@ -59,6 +59,8 @@ public interface IPrivateCoachPilot
     Task<PrivateCoachPilotDto> DeleteBenchmarkAsync(Guid id, CancellationToken cancellationToken);
     Task<PrivateCoachPilotPreviewDto> PreviewAsync(PrivateCoachPilotPreviewRequest input, bool assistant, CancellationToken cancellationToken);
     Task<PrivateCoachPilotApplyDto> ApplyAsync(PrivateCoachPilotApplyRequest input, bool assistant, CancellationToken cancellationToken);
+    /// <summary>Owner only: re-checks an existing preview, such as one an assistant made, and shows it again. Never writes.</summary>
+    Task<PrivateCoachPilotPreviewDto> ReviewAsync(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken);
     Task<PrivateCoachPilotApplyDto> UndoAsync(PrivateCoachPilotUndoRequest input, CancellationToken cancellationToken);
 }
 
@@ -69,7 +71,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     public static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(15);
     private sealed record Access(Runner Runner, SavedPlan Saved, DateOnly Today, DateTimeOffset Now);
     private sealed record Proof(Guid RunnerId, Guid PlanId, DateOnly Today, DateTimeOffset ExpiresAt,
-        string Fingerprint, PrivateCoachPilotPreviewRequest Request, Guid ReceiptId);
+        string Fingerprint, PrivateCoachPilotPreviewRequest Request, Guid ReceiptId, bool FromAssistant = false);
 
     public async Task EnsureAssistantAccessAsync(CancellationToken cancellationToken) =>
         _ = await RequireAsync(true, false, cancellationToken);
@@ -109,10 +111,28 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var revised = Propose(access, input, protectedDates);
         var expires = access.Now.Add(PreviewLifetime);
         var proof = new Proof(access.Runner.Id, access.Saved.Id, access.Today, expires,
-            Fingerprint(access, protectedDates), input, Guid.NewGuid());
+            Fingerprint(access, protectedDates), input, Guid.NewGuid(), assistant);
         var before = builder.Build(access.Saved, paceDate: access.Today);
         return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires, assistant || input.Kind == PilotChangeKind.CalibratePaces,
-            Summary(input), before, Describe(access, revised));
+            Summary(input), before, Describe(access, revised), input.Reason.Trim(), assistant);
+    }
+
+    public async Task<PrivateCoachPilotPreviewDto> ReviewAsync(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken)
+    {
+        // The same checks as Apply, so what the owner reviews is exactly what Apply would write. Opening it is not approval.
+        var access = await RequireAsync(false, true, cancellationToken);
+        var token = input?.Token ?? "";
+        var proof = ReadProof(token);
+        if (proof.RunnerId != access.Runner.Id || proof.PlanId != access.Saved.Id) throw Changed();
+        var receiptHash = Hash(token);
+        if (access.Saved.PilotRevisions.Any(r => r.ReceiptHash == receiptHash))
+            throw new ConflictException("pilot_proposal_applied", "This proposal is already applied to your plan.");
+        if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
+        var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
+        if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
+        var revised = Propose(access, proof.Request, protectedDates);
+        return new(token, proof.ExpiresAt, true, Summary(proof.Request), builder.Build(access.Saved, paceDate: access.Today),
+            Describe(access, revised), proof.Request.Reason.Trim(), proof.FromAssistant);
     }
 
     public async Task<PrivateCoachPilotApplyDto> ApplyAsync(PrivateCoachPilotApplyRequest input, bool assistant, CancellationToken cancellationToken)
@@ -130,8 +150,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
         var revised = Propose(access, proof.Request, protectedDates);
         if (assistant)
-            return new(false, true, null, "In Plan → Private coaching pilot, recreate this proposal using the same change, result and pace shift, then preview and apply it yourself. Assistant proposals are not automatically listed in the app.", await ContextAsync(access, cancellationToken, assistant: true));
-        var revision = MakeRevision(access, revised, proof.ReceiptId, proof.Request.Kind, proof.Request.Reason.Trim(), assistant, receiptHash);
+            return new(false, true, null, "Only the owner can apply this. Give them the preview's review link: it opens this exact proposal in Taperday, where they can check it and choose Apply.", await ContextAsync(access, cancellationToken, assistant: true));
+        var revision = MakeRevision(access, revised, proof.ReceiptId, proof.Request.Kind, proof.Request.Reason.Trim(), proof.FromAssistant, receiptHash);
         access.Saved.ReviseByPilot(revised, revision, access.Today, protectedDates);
         await SaveAsync(cancellationToken);
         return new(true, false, revision.Id, "Your private plan was updated in place.", await ContextAsync(access, cancellationToken));

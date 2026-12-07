@@ -4623,6 +4623,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/private-coach-pilot/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivateCoachPilotApplyRequest"];
+                    "text/json": components["schemas"]["PrivateCoachPilotApplyRequest"];
+                    "application/*+json": components["schemas"]["PrivateCoachPilotApplyRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateCoachPilotPreviewDto"];
+                        "application/json": components["schemas"]["PrivateCoachPilotPreviewDto"];
+                        "text/json": components["schemas"]["PrivateCoachPilotPreviewDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/private-coach-pilot/apply": {
         parameters: {
             query?: never;
@@ -6153,6 +6196,8 @@ export interface components {
             summary: string;
             before: components["schemas"]["TrainingPlanDto"];
             proposed: components["schemas"]["TrainingPlanDto"];
+            reason: string;
+            fromAssistant: boolean;
         };
         PrivateCoachPilotPreviewRequest: {
             kind: components["schemas"]["PilotChangeKind"];

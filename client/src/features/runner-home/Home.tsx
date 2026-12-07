@@ -92,7 +92,7 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && !current && <BeginnerHomeCard today={today} primary onAvailable={setBeginnerActive} onOpenProgramme={props.onOpenBeginner ?? onBuildPlan} />}
         {!pending && !afterTraining && current && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel planId={current.id} today={today} units={units} onPlanChanged={() => retry()} />}
-        {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} />}
+        {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} />}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && plan && coach && <NotificationTick plan={plan} today={today} coach={coach} />}
         {!pending && <LatestRun runs={available} strava={strava} units={units} today={today} onOpenRun={onOpenRun} onOpenRuns={onOpenRuns} />}

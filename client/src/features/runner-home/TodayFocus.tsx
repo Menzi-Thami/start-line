@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatDate, formatDistance, formatDuration, formatPace, formatPaceRange, type Units } from '../../lib/format'
+import { inUnits, formatDate, formatDistance, formatDuration, formatPace, formatPaceRange, type Units } from '../../lib/format'
 import { planProgress } from '../../lib/plan-day'
 import type { ActivitySummary, TrainingPlan } from '../../lib/types'
 import { StravaCompletion } from '../coaching/StravaCompletion'
@@ -65,7 +65,7 @@ export function TodayFocus({ plan, failed, today, units, runs, coach, onOpenPlan
         const pace = plan.paces.find(pace => pace.zone === value.zone)
         const own = coach?.get(value)
         return <div key={`${value.date}|${value.type}`}><p className="home-today-title">{index > 0 && value.title}{own && <span className={own.status === 'Done' ? 'chip home-done-chip' : 'chip home-status-chip'}>{own.status === 'Done' ? 'Done' : own.status === 'Skipped' ? 'Skipped' : 'Logged'}</span>}</p>
-          <dl className="home-workout-facts">{value.distanceKm > 0 && <div><dt>Distance</dt><dd className="mono">{formatDistance(value.distanceKm, units)}</dd></div>}{pace && <div><dt>Target pace</dt><dd className="mono">{formatPaceRange(pace.fastestSecondsPerKm, pace.slowestSecondsPerKm, units)}</dd></div>}</dl><p className="field-help">{value.detail}</p></div>
+          <dl className="home-workout-facts">{value.distanceKm > 0 && <div><dt>Distance</dt><dd className="mono">{formatDistance(value.distanceKm, units)}</dd></div>}{pace && <div><dt>Target pace</dt><dd className="mono">{formatPaceRange(pace.fastestSecondsPerKm, pace.slowestSecondsPerKm, units)}</dd></div>}</dl><p className="field-help">{inUnits(value.detail, units)}</p></div>
       }) : <><p>{day?.strength.length ? 'Your running takes a break today. Your strength session is below.' : 'Legs up. Rest is when the training turns into fitness.'}</p>{day?.next && <p className="field-help">Next: {day.next.title}, {formatDate(day.next.date)}</p>}</>}
     {session && (recording || own && own.status !== 'Skipped') && <p className="field-help">Planned: {session.title}{session.distanceKm > 0 ? ` · ${formatDistance(session.distanceKm, units)}` : ''}</p>}
     {progress && progress.daysToGo > 0 && progress.daysToGo <= 7 && <p className="field-help">{count(progress.daysToGo, 'day')} to {plan!.race.name}</p>}

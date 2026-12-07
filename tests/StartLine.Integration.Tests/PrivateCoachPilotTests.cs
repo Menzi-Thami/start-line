@@ -455,6 +455,60 @@ public class PrivateCoachPilotTests
         context.PlanId.ShouldBe(owner.PlanId!.Value);
     }
 
+    [Fact]
+    public async Task Assistant_access_is_only_for_the_configured_owners_active_private_plan_with_live_consent()
+    {
+        await using var factory = new PilotFactory();
+        var owner = await SignedUp(factory); var other = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+        await Json(await Consent(owner.Client, true));
+        await AsAssistant(factory, owner, async p => { await p.EnsureAssistantAccessAsync(default); return true; });
+
+        // Another account, even with its own private plan, never reaches the pilot as an assistant.
+        await Should.ThrowAsync<NotFoundException>(() => AsAssistant(factory, other, async p => { await p.EnsureAssistantAccessAsync(default); return true; }));
+        await Should.ThrowAsync<NotFoundException>(() => AsAssistant(factory, other, p => p.ReadContextAsync(true, default)));
+        (await Consent(other.Client, true)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // The owner's assistant cannot point a proposal at a session in someone else's private plan.
+        Guid Tempo(SavedPlan plan) => plan.Prescription!.Sessions.Single(s => s.Date == new DateOnly(2026, 10, 15) && s.Type == SessionType.Tempo).Id;
+        Guid ownSession, foreignSession;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            ownSession = Tempo(await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == owner.PlanId));
+            foreignSession = Tempo(await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == other.PlanId));
+        }
+        (await AsAssistant(factory, owner, p => p.PreviewAsync(new(PilotChangeKind.EaseSession, "Synthetic own session", SessionId: ownSession), true, default)))
+            .Token.ShouldNotBeNullOrWhiteSpace();
+        await Should.ThrowAsync<Exception>(() => AsAssistant(factory, owner,
+            p => p.PreviewAsync(new(PilotChangeKind.EaseSession, "Synthetic foreign session", SessionId: foreignSession), true, default)));
+
+        // Revoked consent closes the assistant path at once; the owner's own app keeps working.
+        await Json(await Consent(owner.Client, false));
+        await Should.ThrowAsync<ForbiddenException>(() => AsAssistant(factory, owner, async p => { await p.EnsureAssistantAccessAsync(default); return true; }));
+        await Should.ThrowAsync<ForbiddenException>(() => AsAssistant(factory, owner,
+            p => p.PreviewAsync(new(PilotChangeKind.EaseWeek, "Synthetic after revocation"), true, default)));
+        (await Context(owner.Client)).GetProperty("planId").GetGuid().ShouldBe(owner.PlanId!.Value);
+        await Json(await Consent(owner.Client, true));
+
+        // An archived private plan is out of scope, and so is a generated plan that becomes current afterwards.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            (await db.SavedPlans.SingleAsync(p => p.Id == owner.PlanId)).Archive();
+            await db.SaveChangesAsync();
+        }
+        await Should.ThrowAsync<NotFoundException>(() => AsAssistant(factory, owner, async p => { await p.EnsureAssistantAccessAsync(default); return true; }));
+        await Json(await owner.Client.PostAsJsonAsync(Url(Plans), new { plan = PrivatePrescriptionTests.Payload()["baseline"] }));
+        await Should.ThrowAsync<NotFoundException>(() => AsAssistant(factory, owner, async p => { await p.EnsureAssistantAccessAsync(default); return true; }));
+        await Should.ThrowAsync<NotFoundException>(() => AsAssistant(factory, owner, p => p.ReadContextAsync(true, default)));
+        (await owner.Client.GetAsync(Url(Pilot))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await other.Client.GetAsync(Url(Pilot))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<StartLineDbContext>().SavedPlans.AsNoTracking().SingleAsync(p => p.Id == owner.PlanId))
+                .PilotRevisions.ShouldBeEmpty();
+    }
+
     private static async Task AddWatchReview(PilotFactory factory, Runner owner, DateOnly week)
     {
         await using var scope = factory.Services.CreateAsyncScope();

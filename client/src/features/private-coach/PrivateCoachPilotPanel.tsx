@@ -115,7 +115,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
       <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked, permissions.autoEase)} /> Allow assistant access to this private coaching context</label>
       <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow bounded weekly easing</label>
-      <p className="field-help">Assistant access is read and preview only. The weekly coach can ease future training within limits when you allow it. Pace calibration always needs your review and Apply here. You can withdraw either permission at any time.</p>
+      <p className="field-help">Assistant access is read and preview only. The weekly coach can ease future training within limits when you allow it, and only when your watch data agrees with how runs felt. Pace calibration always needs your review and Apply here. You can withdraw either permission at any time.</p>
     </fieldset>
     {saved('permissions')}
     <details className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>

@@ -346,6 +346,7 @@ public class PrivateCoachPilotTests
         factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
         await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
         await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
+        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold, HardOn(new(2026, 10, 8), new(2026, 10, 11)));
         (await AutoReview(factory)).ShouldBeFalse();
         await Json(await Consent(owner.Client, false, true));
         (await AutoReview(factory)).ShouldBeTrue();
@@ -359,6 +360,31 @@ public class PrivateCoachPilotTests
         }
         factory.Time.Advance(TimeSpan.FromDays(5));
         (await AutoReview(factory)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Hard_ratings_the_watch_does_not_back_up_cannot_trigger_automatic_easing()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        await Json(await Consent(owner.Client, true, true));
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+        await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
+        await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
+        (await AutoReview(factory)).ShouldBeFalse(); // No watch review at all: the ratings alone don't count.
+
+        // The watch saw both runs as easy (5% above the cap, work pace not part of them).
+        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold,
+            [Outcome(new(2026, 10, 8), shareAboveCap: 0.05), Outcome(new(2026, 10, 11), shareAboveCap: 0.05)]);
+        (await AutoReview(factory)).ShouldBeFalse();
+
+        // Only one of the two backed up: still not enough.
+        await ReplaceWatchReview(factory, owner, new DateOnly(2026, 10, 5), [Outcome(new(2026, 10, 8), shareAboveCap: 0.4), Outcome(new(2026, 10, 11), shareAboveCap: 0.05)]);
+        (await AutoReview(factory)).ShouldBeFalse();
+
+        // A quality session that fell short of its work pace backs a hard rating as much as heart rate does.
+        await ReplaceWatchReview(factory, owner, new DateOnly(2026, 10, 5), [Outcome(new(2026, 10, 8), workPlanned: 24, workAtPace: 10), Outcome(new(2026, 10, 11), shareAboveCap: 0.4)]);
+        (await AutoReview(factory)).ShouldBeTrue();
+        (await Context(owner.Client)).GetProperty("revisions")[0].GetProperty("reason").GetString()!.ShouldContain("watch data agrees");
     }
 
     [Fact]
@@ -406,6 +432,7 @@ public class PrivateCoachPilotTests
         factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
         await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
         await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
+        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold, HardOn(new(2026, 10, 8), new(2026, 10, 11)));
         await Json(await Consent(owner.Client, false));
         (await AutoReview(factory)).ShouldBeFalse();
         await Json(await Consent(owner.Client, true, true));
@@ -431,6 +458,7 @@ public class PrivateCoachPilotTests
         factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
         await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
         await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
+        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold, HardOn(new(2026, 10, 8), new(2026, 10, 11)));
         var before = await Plan(owner.Client, owner.PlanId!.Value);
         (await AutoReview(factory)).ShouldBeTrue();
         var after = await Plan(owner.Client, owner.PlanId.Value);
@@ -557,15 +585,33 @@ public class PrivateCoachPilotTests
         (await Context(owner.Client)).GetProperty("revisions").GetArrayLength().ShouldBe(2);
     }
 
-    private static async Task AddWatchReview(PilotFactory factory, Runner owner, DateOnly week)
+    private static async Task AddWatchReview(PilotFactory factory, Runner owner, DateOnly week,
+        PersonalVerdict verdict = PersonalVerdict.Ease, IReadOnlyList<SessionOutcome>? outcomes = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
         var review = PersonalCoachWeek.Claim(owner.RunnerId, week, factory.Time.GetUtcNow());
-        review.Complete(owner.PlanId!.Value, new(week, PersonalVerdict.Ease, ["Synthetic recovery signal"], [], [],
-            new(0, 0, 0, 0, 0, 0, null, null, 0, null, null, null), [], CoachChange.None, null), factory.Time.GetUtcNow());
+        review.Complete(owner.PlanId!.Value, new(week, verdict, verdict == PersonalVerdict.Ease ? ["Synthetic recovery signal"] : [], [], [],
+            new(0, 0, 0, 0, 0, 0, null, null, 0, null, null, null), outcomes ?? [], CoachChange.None, null), factory.Time.GetUtcNow());
         db.PersonalCoachWeeks.Add(review); await db.SaveChangesAsync();
     }
+
+    private static async Task ReplaceWatchReview(PilotFactory factory, Runner owner, DateOnly week, IReadOnlyList<SessionOutcome> outcomes)
+    {
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            db.PersonalCoachWeeks.RemoveRange(db.PersonalCoachWeeks.Where(w => w.RunnerId == owner.RunnerId));
+            await db.SaveChangesAsync();
+        }
+        await AddWatchReview(factory, owner, week, PersonalVerdict.Hold, outcomes);
+    }
+
+    /// <summary>A synthetic watch result for the session on a day: heart rate above the easy cap, or work pace held.</summary>
+    private static SessionOutcome Outcome(DateOnly date, double? shareAboveCap = null, double? workPlanned = null, double? workAtPace = null) =>
+        new(Guid.NewGuid(), date, "Synthetic session", 6, 6, null, shareAboveCap, workPlanned, workAtPace);
+
+    private static SessionOutcome[] HardOn(params DateOnly[] dates) => [.. dates.Select(d => Outcome(d, shareAboveCap: 0.4))];
 
     private static async Task AddFeedback(PilotFactory factory, Runner owner, DateOnly date, SessionType type = SessionType.Easy)
     {

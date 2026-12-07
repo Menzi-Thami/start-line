@@ -58,7 +58,10 @@ Automatic easing runs inside the existing Monday Garmin coaching flow, after its
 saved. The schedule stays Monday 06:00–11:59 in the runner's time zone, with the existing retry behavior. It may make
 at most one automatic revision per local week when either:
 
-- Two distinct days in the last seven days were rated at least two effort points harder than their prescribed RPE.
+- Two distinct days in the last seven days were rated at least two effort points harder than their prescribed RPE,
+  **and the watch agrees for each of those sessions**: the weekly review saw more than 20% of the run above the easy
+  heart-rate cap, or the work pace held for less than 60% of the planned work. A rating without matching watch data
+  does not count. Ratings are honest but subjective; the watch is the check.
 - A recent completed weekly Garmin review for the same plan says **ease**.
 
 Feedback must be fresh and unused by an earlier automatic revision. The pilot first tries to ease an eligible upcoming

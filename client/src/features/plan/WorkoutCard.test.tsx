@@ -89,6 +89,14 @@ describe('a workout at a glance', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 
+  it('writes a plain run’s cue in the runner’s units, matching the distance beside it', () => {
+    const run = session({ type: 'Tempo', title: 'Tempo', zone: 'Tempo', distanceKm: 6, steps: [], detail: 'Target effort 7/10. Run 6 km at 5:00–5:20/km.' })
+    render(<WorkoutCard session={run} units="mi" />)
+
+    expect(screen.getByText('Target effort 7/10. Run 3.7 mi at 8:03–8:35/mi.')).toBeInTheDocument()
+    expect(screen.queryByText(/km/)).not.toBeInTheDocument()
+  })
+
   it('gives hills no invented pace, keeps how they feel and says the chart is not to scale', () => {
     const hills = session({ type: 'Hills', title: 'Hill repeats', zone: 'Interval', steps: [
       step({ kind: 'WarmUp', distanceKm: 2, ...easy }),

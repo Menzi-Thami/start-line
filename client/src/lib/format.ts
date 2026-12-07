@@ -32,6 +32,20 @@ export function exactDistance(km: number, units: Units): string {
   return `${Math.round(km * 100) / 100} km`
 }
 
+/**
+ * Session notes are written in kilometres ("Run 6 km at 5:00–5:20/km"). A miles runner reads the same note with its
+ * distances and paces converted, so the note agrees with the numbers beside it.
+ */
+export function inUnits(text: string, units: Units): string {
+  if (units === 'km') return text
+  return text
+    .replace(/\b(\d+):(\d{2})(?:–(\d+):(\d{2}))?\/km\b/g, (_, m1: string, s1: string, m2?: string, s2?: string) => {
+      const fast = Number(m1) * 60 + Number(s1)
+      return m2 === undefined ? formatPace(fast, units) : formatPaceRange(fast, Number(m2) * 60 + Number(s2), units)
+    })
+    .replace(/\b(\d+(?:\.\d+)?) km\b/g, (_, km: string) => formatDistance(Number(km), units))
+}
+
 export function toKilometres(value: number, units: Units): number {
   return units === 'mi' ? value * KM_PER_MILE : value
 }

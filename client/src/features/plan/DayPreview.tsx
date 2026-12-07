@@ -1,5 +1,5 @@
 import './training-status.css'
-import { formatDate, type Units } from '../../lib/format'
+import { formatDate, inUnits, type Units } from '../../lib/format'
 import type { Session, TrainingPlan } from '../../lib/types'
 import type { dayStatus } from './training-status'
 import { WorkoutCard } from './WorkoutCard'
@@ -21,7 +21,7 @@ export function DayPreview({ date, sessions, status, units, onOpen, id, paces }:
     <h3>{sessions.length ? headline.map(session => session.title).join(' + ') : status.kind === 'recovery' ? status.label : status.kind === 'outside' ? 'Nothing planned' : status.label.startsWith('Outside plan') ? 'Outside plan' : 'Rest day'}</h3>
     <p className={`training-status is-${status.kind}`}><span aria-hidden="true">{status.icon}</span> {status.label}{sessions.length > 1 ? ` · ${sessions.length} sessions` : ''}</p>
     {/* A run day says it all in its workout card below; only days without a run need a line here. */}
-    {runs.length === 0 && <p>{sessions.length ? sessions[0]?.detail : status.kind === 'recovery' ? status.detail : status.kind === 'outside' ? 'No training is scheduled for this day.' : 'Take time to recover. Any recorded activity stays separate from your prescription.'}</p>}
+    {runs.length === 0 && <p>{sessions.length ? inUnits(sessions[0]?.detail ?? '', units) : status.kind === 'recovery' ? status.detail : status.kind === 'outside' ? 'No training is scheduled for this day.' : 'Take time to recover. Any recorded activity stays separate from your prescription.'}</p>}
     {runs.length > 0 && <div className="day-preview-structure">
       {runs.map((session, i) => <div key={`${session.type}|${i}`} className="day-preview-session">
         <WorkoutCard session={session} units={units} pace={paces?.find(p => p.zone === session.zone)} showTitle={runs.length > 1} />

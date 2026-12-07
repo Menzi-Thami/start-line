@@ -1,6 +1,6 @@
 import './workout-card.css'
 import type { ReactNode } from 'react'
-import type { Units } from '../../lib/format'
+import { inUnits, type Units } from '../../lib/format'
 import type { PaceZoneRange, Session } from '../../lib/types'
 import { RunWalkChip } from './RunWalkChip'
 import { workoutView, type WorkoutRow } from './workout-model'
@@ -44,8 +44,9 @@ export function WorkoutCard({ session, units, pace, kicker, status, showTitle = 
   const view = workoutView(session, units, pace)
   const structured = view.rows.length > 0
   // A structured session's description repeats its stages, so it moves into the notes; a plain run's is its one cue.
-  const cue = structured ? (session.targetRpe ? `Target effort ${session.targetRpe}/10` : null) : session.detail || null
-  const notes = [structured ? session.detail : null, session.purpose ? `Why: ${session.purpose}` : null].filter((note): note is string => !!note)
+  const detail = inUnits(session.detail, units)
+  const cue = structured ? (session.targetRpe ? `Target effort ${session.targetRpe}/10` : null) : detail || null
+  const notes = [structured ? detail : null, session.purpose ? `Why: ${inUnits(session.purpose, units)}` : null].filter((note): note is string => !!note)
   return <div className="workout-card" data-structured={structured || undefined}>
     {kicker && <p className="workout-kicker">{kicker}</p>}
     {showTitle && <p className="workout-title">{session.title}</p>}

@@ -37,6 +37,9 @@ it('saves weekly easing independently and preserves it when assistant access is 
   await user.click(access)
   await waitFor(() => expect(access).toBeEnabled())
   expect(access).toBeChecked()
+  // The confirmation sits right under the permissions and names what changed.
+  expect(screen.getByRole('status')).toHaveTextContent('Saved. Assistant access is on.')
+  expect(access.closest('fieldset')!.nextElementSibling).toBe(screen.getByRole('status'))
   save.mockResolvedValue({ ...data, consent: { assistantAccess: false, autoEase: true } })
   await user.click(access)
   await waitFor(() => expect(access).toBeEnabled())

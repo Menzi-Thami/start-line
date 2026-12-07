@@ -31,7 +31,9 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
 function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: PrivateCoachPilot; pilot: Pilot; today: string; units: Units; onPlanChanged?: (plan: TrainingPlan) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  // Each confirmation shows next to what changed, not at the foot of the controls where it scrolls out of sight.
+  const [notice, setNotice] = useState<{ text: string; at: 'permissions' | 'results' | 'change' } | null>(null)
+  const saved = (at: 'permissions' | 'results' | 'change') => notice?.at === at && <p role="status" className="private-pilot-saved">{notice.text}</p>
   const [pendingConsent, setPendingConsent] = useState<PrivatePilotConsent | null>(null)
   const permissions = pendingConsent ?? data.consent
   const [preview, setPreview] = useState<PrivatePilotPreview | null>(null)
@@ -75,7 +77,11 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     void perform(async () => {
       try {
         const next = await pilot.run((token, signal) => api.me.privateCoachPilot.consent(token, requested, signal))
-        accept(next); setNotice('Private coach permissions saved.')
+        accept(next)
+        const changed = requested.assistantAccess !== data.consent.assistantAccess
+          ? `Assistant access is ${requested.assistantAccess ? 'on' : 'off'}.`
+          : `Weekly easing is ${requested.autoEase ? 'on' : 'off'}.`
+        setNotice({ text: `Saved. ${changed}`, at: 'permissions' })
       } finally { if (pilot.isCurrent()) setPendingConsent(null) }
     })
   }
@@ -83,7 +89,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     const elapsedSeconds = parseTimeSpan(result.elapsed)
     if (!elapsedSeconds || !result.date || !Number.isFinite(Number(result.distance)) || Number(result.distance) < 1 || Number(result.distance) > 60 || !Number.isInteger(Number(result.effort)) || Number(result.effort) < 8 || Number(result.effort) > 10) throw new Error('Enter a date, distance (1–60 km), elapsed time (HH:MM:SS) and hard effort (8–10).')
     const next = await pilot.run((token, signal) => api.me.privateCoachPilot.addBenchmark(token, { date: result.date, distanceKm: Number(result.distance), elapsedSeconds, effort: Number(result.effort), kind: result.kind }, signal))
-    accept(next); setPreview(null); setResult({ date: '', distance: '', elapsed: '', effort: '', kind: 'Benchmark' }); setNotice('Timed result saved.')
+    accept(next); setPreview(null); setResult({ date: '', distance: '', elapsed: '', effort: '', kind: 'Benchmark' }); setNotice({ text: 'Saved. Your timed result is in the outlook.', at: 'results' })
   })
   const loadPreview = () => void perform(async () => {
     setPreview(null)
@@ -99,7 +105,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     if (!preview) return
     try {
       const saved = await pilot.run((token, signal) => api.me.privateCoachPilot.apply(token, preview.token, signal))
-      accept(saved.context); setPreview(null); setNotice(saved.message)
+      accept(saved.context); setPreview(null); setNotice({ text: saved.message, at: 'change' })
     } catch (reason) { if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) setPreview(null); throw reason }
   })
 
@@ -111,9 +117,10 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
       <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow bounded weekly easing</label>
       <p className="field-help">Assistant access is read and preview only. The weekly coach can ease future training within limits when you allow it. Pace calibration always needs your review and Apply here. You can withdraw either permission at any time.</p>
     </fieldset>
+    {saved('permissions')}
     <details className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
       <p className="field-help">Record the measured hard block’s elapsed time. Keep warm-up and cool-down outside that time. Use a hard effort of 8–10 out of 10; easy runs do not establish race fitness. The outlook needs a result of at least 3 km from the last 42 days.</p>
-      {data.benchmarks.length > 0 && <ul className="private-pilot-results">{data.benchmarks.map(item => <li key={item.id}><span>{formatDate(item.date)} · {item.kind === 'Race' ? 'Race' : 'Benchmark'} · {formatDistance(item.distanceKm, units)} · {formatDuration(item.elapsedSeconds)} elapsed · Effort {item.effort}/10</span><button type="button" className="link-button" disabled={busy} aria-label={`Remove ${item.kind.toLowerCase()} on ${formatDate(item.date)}`} onClick={() => void perform(async () => { accept(await pilot.run((token, signal) => api.me.privateCoachPilot.removeBenchmark(token, item.id, signal))); setPreview(null); setNotice('Timed result removed.') })}>Remove</button></li>)}</ul>}
+      {data.benchmarks.length > 0 && <ul className="private-pilot-results">{data.benchmarks.map(item => <li key={item.id}><span>{formatDate(item.date)} · {item.kind === 'Race' ? 'Race' : 'Benchmark'} · {formatDistance(item.distanceKm, units)} · {formatDuration(item.elapsedSeconds)} elapsed · Effort {item.effort}/10</span><button type="button" className="link-button" disabled={busy} aria-label={`Remove ${item.kind.toLowerCase()} on ${formatDate(item.date)}`} onClick={() => void perform(async () => { accept(await pilot.run((token, signal) => api.me.privateCoachPilot.removeBenchmark(token, item.id, signal))); setPreview(null); setNotice({ text: 'Timed result removed.', at: 'results' }) })}>Remove</button></li>)}</ul>}
       <form onSubmit={event => { event.preventDefault(); addResult() }}>
         <fieldset disabled={busy} className="private-pilot-form"><legend>Add a timed result</legend>
           <label>Date<input type="date" required max={today} value={result.date} onChange={event => setResult(value => ({ ...value, date: event.target.value }))} /></label>
@@ -124,6 +131,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
           <button type="submit" className="button button-quiet">Save timed result</button>
         </fieldset>
       </form>
+      {saved('results')}
     </details>
     <details className="private-pilot-section"><summary>Review a plan change</summary>
       {!beforeTaper && <p className="field-help">The pilot keeps the last 14 days before your race unchanged.</p>}
@@ -137,6 +145,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
           <button type="submit" className="button button-quiet" disabled={change.kind === 'CalibratePaces' && !benchmarks.length || !beforeTaper || change.kind === 'EaseWeek' && !weeks.length || change.kind === 'EaseSession' && !sessions.length}>Preview change</button>
         </fieldset>
       </form>
+      {saved('change')}
       {preview && <section className="private-pilot-preview" aria-label="Plan change preview"><h3>Review before applying</h3><p>{preview.summary}</p><p><strong>Reason:</strong> {preview.reason}</p>{preview.reviewRequired && <p>Your approval is required for this pace calibration.</p>}<PlanDifference before={preview.before} proposed={preview.proposed} units={units} /><button type="button" className="button" disabled={busy} onClick={apply}>Apply reviewed change</button><button type="button" className="button button-quiet" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button></section>}
     </details>
     {data.revisions.length > 0 && <details className="private-pilot-section"><summary>Coach change history ({data.revisions.length})</summary>
@@ -145,10 +154,9 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
         <p>{item.reason}</p>
       </li>)}</ol>
     </details>}
-    {revision && <div className="private-pilot-undo"><p>Latest change: {revision.reason}</p><button type="button" className="button button-quiet" disabled={busy} onClick={() => void perform(async () => { const saved = await pilot.run((token, signal) => api.me.privateCoachPilot.undo(token, revision.id, signal)); accept(saved.context); setPreview(null); setNotice(saved.message) })}>Undo latest coach change</button></div>}
+    {revision && <div className="private-pilot-undo"><p>Latest change: {revision.reason}</p><button type="button" className="button button-quiet" disabled={busy} onClick={() => void perform(async () => { const saved = await pilot.run((token, signal) => api.me.privateCoachPilot.undo(token, revision.id, signal)); accept(saved.context); setPreview(null); setNotice({ text: saved.message, at: 'change' }) })}>Undo latest coach change</button></div>}
     {busy && <p role="status">Saving or checking your private plan…</p>}
     {error && <p role="alert" className="private-pilot-error">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
   </details>
 }
 

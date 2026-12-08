@@ -1,4 +1,4 @@
-import { formatDistance, type Units } from '../../lib/format'
+import { addDays, formatDate, formatDistance, type Units } from '../../lib/format'
 import type { PersonalCoach, PersonalCoachReview } from '../../lib/types'
 
 const VERDICT: Record<PersonalCoachReview['verdict'], string> = {
@@ -18,16 +18,21 @@ export function PersonalCoachCard({ coach, units = 'km' }: { coach: PersonalCoac
   if (!review) return null
   const watch = [...review.easeSignals, ...review.flags].slice(0, 4)
   const { signals } = review
+  const matched = signals.runsMatched ?? signals.runsDone
+  const end = addDays(review.weekStart, 6)
   return (
     <section className="panel home-card personal-coach" aria-labelledby="personal-coach-heading">
       <h2 id="personal-coach-heading" className="home-card-heading">Your coach’s week</h2>
-      <p><strong>{VERDICT[review.verdict]}.</strong> {review.change.kind === 'None' ? 'Your weekly review is ready.' : review.change.summary}</p>
-      {/* All running counts towards the distance; only planned sessions count as done, so the two are said apart. */}
-      <p className="field-help">Last week you ran {formatDistance(signals.doneKm, units)}. Planned runs done: {signals.runsDone} of {signals.runsPlanned} ({formatDistance(signals.plannedKm, units)} planned).</p>
+      <p className="field-help">Reviewed: {formatDate(review.weekStart, 'dayMonth')}–{formatDate(end, 'dayMonth')} {formatDate(end, 'year')}</p>
+      <p><strong>{VERDICT[review.verdict]}.</strong> {review.change.kind === 'None' ? 'Based on the Garmin data available for that week.' : review.change.summary}</p>
+      <p className="field-help">Garmin recorded {formatDistance(signals.doneKm, units)} across the whole week. Matched plan sessions: {matched} of {signals.runsPlanned} ({formatDistance(signals.plannedKm, units)} scheduled).</p>
+      {matched < signals.runsPlanned && <p className="field-help">Unmatched sessions need confirmation. Garmin matching is separate from your saved check-ins.</p>}
+      {review.evidenceNotes?.map(note => <p className="field-help" key={note}>{note}</p>)}
       {review.timeTrial && (
         <p>Time trial: {review.timeTrial.metres / 1000} km in {duration(review.timeTrial.seconds)}, which predicts about {duration(review.timeTrial.predictedHalfSeconds)} for a flat half.</p>
       )}
-      {watch.length > 0 && <><h3>Watch</h3><ul>{watch.map(item => <li key={item}>{item}</li>)}</ul></>}
+      {watch.length > 0 && <><h3>Worth noting</h3><ul>{watch.map(item => <li key={item}>{item}</li>)}</ul></>}
+      {watch.some(item => item.includes('bpm')) && <p className="field-help">Heart-rate guides are estimated from your maximum heart rate. Use them with how the run felt.</p>}
       {review.wins.length > 0 && <><h3>Good</h3><ul>{review.wins.slice(0, 2).map(item => <li key={item}>{item}</li>)}</ul></>}
       {coach.changes.length > 0 && (
         <details>

@@ -124,7 +124,106 @@ public class PersonalCoachTests
 
         var review = Review(Plan(), week);
 
-        review.Flags.ShouldContain("Long run (run Sat 7 Nov, planned Sun 8 Nov): 100% of it above 155 bpm. Easy should stay under.");
+        review.Flags.ShouldContain("Long run (run Sat 7 Nov, planned Sun 8 Nov): 100% of recorded time above an estimated 155 bpm easy-effort guide.");
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(12)]
+    public void A_run_before_the_new_plan_began_cannot_be_used_to_grade_its_first_long_run(double nearbyKm)
+    {
+        var full = Plan();
+        var first = Week.AddDays(6);
+        var plan = full with
+        {
+            Sessions = [.. full.Sessions.Where(s => s.Date >= first)
+            .Select(s => s.Date == first ? s with { Title = "Today: Easy long run" } : s)]
+        };
+        var running = new[] { Run(Week, 50, (4, 420, 140)), Run(Week.AddDays(3), 50, (7, 420, 140)), Run(first.AddDays(-1), 50, (nearbyKm, 420, 170)) };
+
+        var review = Review(plan, running);
+
+        review.Signals.RunsPlanned.ShouldBe(1);
+        review.Signals.RunsDone.ShouldBe(0);
+        review.Signals.DoneKm.ShouldBe(11 + nearbyKm);
+        review.Sessions.Single().DoneKm.ShouldBe(0);
+        review.Sessions.Single().DoneOn.ShouldBeNull();
+        review.Sessions.Single().ShareAboveCap.ShouldBeNull();
+        review.Sessions.Single().Title.ShouldBe("Easy long run");
+        review.Flags.ShouldBeEmpty();
+        review.EvidenceNotes.ShouldContain(n => n.Contains("only part of the reviewed week", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(30)]
+    public void An_incompatible_nearby_run_cannot_supply_the_missing_long_runs_heart_rate(double km)
+    {
+        var running = new[] { QualityDone(Week.AddDays(1)), Run(Week.AddDays(2), 50, (6, 420, 140)), Run(Week.AddDays(5), 100, (km, 420, 170)) };
+        var review = Review(Plan(), running);
+        var longRun = review.Sessions.Single(s => s.Date == Week.AddDays(6));
+        review.Signals.DoneKm.ShouldBe(Math.Round(running.Sum(r => r.Kilometres), 1));
+        review.Signals.RunsDone.ShouldBe(2);
+        longRun.DoneKm.ShouldBe(0);
+        longRun.ShareAboveCap.ShouldBeNull();
+        review.Flags.ShouldNotContain(f => f.Contains("Long run", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Competing_nearby_runs_leave_the_planned_session_unverified()
+    {
+        var running = new[] { QualityDone(Week.AddDays(1)), Run(Week.AddDays(3), 50, (6, 420, 170)),
+            Run(Week.AddDays(4), 50, (6.5, 420, 170)), Run(Week.AddDays(6), 100, (12, 420, 145)) };
+        var review = Review(Plan(), running);
+        var easy = review.Sessions.Single(s => s.Date == Week.AddDays(2));
+        easy.DoneOn.ShouldBeNull();
+        easy.DoneKm.ShouldBe(0);
+        easy.ShareAboveCap.ShouldBeNull();
+        review.Signals.RunsDone.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_partial_same_day_run_is_matched_without_being_claimed_as_a_completed_session()
+    {
+        var running = new[] { QualityDone(Week.AddDays(1)), Run(Week.AddDays(2), 50, (2, 420, 140)), Run(Week.AddDays(6), 100, (12, 420, 145)) };
+        var review = Review(Plan(), running);
+        review.Signals.RunsMatched.ShouldBe(3);
+        review.Signals.RunsDone.ShouldBe(2);
+        review.EvidenceNotes.ShouldContain(n => n.Contains("2 km of 6 km scheduled", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Missing_summary_distance_with_heart_rate_is_unknown_rather_than_a_failed_easy_run()
+    {
+        var running = new[] { QualityDone(Week.AddDays(1)), Run(Week.AddDays(2), 50, (6, 420, 170)) with { Kilometres = 0 },
+            Run(Week.AddDays(6), 100, (12, 420, 145)) };
+        var review = Review(Plan(), running);
+        review.Sessions.Single(s => s.Date == Week.AddDays(2)).ShareAboveCap.ShouldBeNull();
+        review.Flags.ShouldNotContain(f => f.Contains("Easy run", StringComparison.Ordinal));
+        review.EvidenceNotes.ShouldContain(n => n.Contains("total may be incomplete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Older_saved_reviews_are_reconciled_for_display_without_rewriting_the_original()
+    {
+        var full = Plan(); var first = Week.AddDays(6);
+        var session = full.Sessions.Single(s => s.Date == first);
+        var plan = full with { Sessions = [.. full.Sessions.Where(s => s.Date >= first)] };
+        var title = "Today: Easy long run";
+        var oldFlag = "Today: Easy long run (run Sat 7 Nov, planned Sun 8 Nov): 100% of it above 155 bpm. Easy should stay under.";
+        var legacy = new PersonalWeekReview(Week, PersonalVerdict.Hold, [], [oldFlag], [],
+            new(12, 22, 1, 1, 0, 0, null, null, 0, null, null, null),
+            [new(session.Id, first, title, 12, 12, first.AddDays(-1), 1, null, null)], CoachChange.None, null);
+
+        var displayed = PersonalCoach.ForDisplay(legacy, plan);
+        displayed.Signals.RunsDone.ShouldBe(0);
+        displayed.Signals.DoneKm.ShouldBe(22);
+        displayed.Flags.ShouldBeEmpty();
+        displayed.Sessions.Single().Title.ShouldBe("Easy long run");
+        displayed.EvidenceNotes.ShouldNotBeEmpty();
+        legacy.Flags.ShouldBe([oldFlag]);
+        legacy.Signals.RunsDone.ShouldBe(1);
+        PersonalCoach.ForDisplay(displayed, plan).EvidenceNotes.ShouldBe(displayed.EvidenceNotes);
     }
 
     [Fact]
@@ -133,7 +232,7 @@ public class PersonalCoachTests
         var review = Review(Plan(), AsPlanned(load: 110, easyHr: 160));
 
         review.Verdict.ShouldBe(PersonalVerdict.Hold);
-        review.Flags.ShouldContain(f => f.Contains("above 150 bpm", StringComparison.Ordinal));
+        review.Flags.ShouldContain(f => f.Contains("above an estimated 150 bpm", StringComparison.Ordinal));
         review.Change.Kind.ShouldBe(CoachChangeKind.None);
     }
 

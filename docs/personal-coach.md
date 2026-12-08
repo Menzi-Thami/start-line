@@ -6,6 +6,25 @@ owner's own coach: switched on in App Service settings for one runner ID, and in
 The separately enabled [private coaching pilot](private-coach-pilot.md) can expose bounded external MCP tools; it does
 not change how Garmin data is fetched or introduce an AI service.
 
+## Reading a weekly review
+
+The card names the Monday–Sunday dates it reviewed. Its recorded distance includes all Garmin runs in that calendar
+week; its matched-session count includes only the current private plan's scheduled runs. A plan starting partway
+through the week explains that partial coverage. Check-ins and Strava completion markers are separate sources, so a
+missing Garmin match needs confirmation rather than being presented as a missed run.
+A matched same-day recording can be shorter than the prescription: the card counts it as matched and shows its actual
+distance separately. The existing completion threshold remains a separate coaching measure; it is not a match count.
+
+Same-day recordings remain attached to their scheduled day. A nearby-day recording can match only when it is inside
+the plan, has 60–150% of the planned distance and is the sole compatible candidate. Earlier, short, disproportionately
+long or ambiguous runs cannot supply the planned workout's heart-rate or pace feedback. Missing distance with sample
+data is reported as incomplete evidence. Heart-rate caps are estimated effort guides, alongside perceived effort.
+
+The read path rechecks unsupported matches in older saved reviews and removes relative workout-title prefixes such
+as “Today”. It does not rewrite stored reviews, recordings, check-ins or plan changes. A replaced or archived plan's
+review is not shown as the current plan's review. Synthetic domain, API persistence and browser cases cover these
+boundaries; none of those tests inspects the production owner's Garmin account.
+
 ## What it does
 
 Every Monday morning (06:00–11:59 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to

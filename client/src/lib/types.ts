@@ -121,9 +121,10 @@ export interface PersonalCoachReview {
   easeSignals: string[]
   flags: string[]
   wins: string[]
-  signals: { plannedKm: number; doneKm: number; runsDone: number; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
+  signals: { plannedKm: number; doneKm: number; runsDone: number; runsMatched?: number | null; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
   change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces'; summary: string }
   timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number } | null
+  evidenceNotes?: string[]
 }
 
 export interface PersonalCoach {

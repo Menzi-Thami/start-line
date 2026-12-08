@@ -248,12 +248,13 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         var runner = await current.RequireAsync(cancellationToken);
         if (!settings.Enabled || settings.RunnerId != runner.Id || !runner.PrivatePrescriptionsEnabled)
             throw new NotFoundException("Personal coach", "me");
-        var latest = await db.PersonalCoachWeeks.AsNoTracking()
-            .Where(w => w.RunnerId == runner.Id && w.Status == PersonalCoachWeekStatus.Done)
-            .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
         var plan = await db.SavedPlans.AsNoTracking()
             .SingleOrDefaultAsync(p => p.RunnerId == runner.Id && p.Status == SavedPlanStatus.Active, cancellationToken);
-        var changes = plan?.PrescriptionChanges.Select(c => new PersonalCoachChangeDto(c.WeekStart, c.At, c.Kind, c.Summary)).Reverse().ToList() ?? [];
-        return new PersonalCoachDto(latest, changes);
+        if (plan?.Prescription is not { } prescription) return new PersonalCoachDto(null, []);
+        var latest = await db.PersonalCoachWeeks.AsNoTracking()
+            .Where(w => w.RunnerId == runner.Id && w.SavedPlanId == plan.Id && w.Status == PersonalCoachWeekStatus.Done)
+            .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
+        var changes = plan.PrescriptionChanges.Select(c => new PersonalCoachChangeDto(c.WeekStart, c.At, c.Kind, c.Summary)).Reverse().ToList();
+        return new PersonalCoachDto(latest is null ? null : Domain.Coaching.PersonalCoach.ForDisplay(latest, prescription), changes);
     }
 }

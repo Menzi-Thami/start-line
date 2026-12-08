@@ -5997,6 +5997,8 @@ export interface components {
             easyPaceAtCap: null | number;
             /** Format: double */
             easyPaceAtCapBefore: null | number;
+            /** Format: int32 */
+            runsMatched?: null | number;
         };
         /** @enum {unknown} */
         PersonalVerdict: "Ease" | "Hold" | "Progress";
@@ -6011,6 +6013,7 @@ export interface components {
             sessions: components["schemas"]["SessionOutcome"][];
             change: components["schemas"]["CoachChange"];
             timeTrial: null | components["schemas"]["TimeTrialResult"];
+            evidenceNotes?: string[];
         };
         /** @enum {unknown} */
         PilotChangeKind: "EaseWeek" | "EaseSession" | "CalibratePaces" | "Undo";

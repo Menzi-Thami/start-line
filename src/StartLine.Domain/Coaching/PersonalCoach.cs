@@ -66,7 +66,11 @@ public sealed record SessionOutcome(Guid SessionId, DateOnly Date, string Title,
     double? ShareAboveCap, double? WorkMinutesPlanned, double? WorkMinutesAtPace);
 
 public sealed record PersonalSignals(double PlannedKm, double DoneKm, int RunsDone, int RunsPlanned, double AcuteLoad, double ChronicLoad,
-    double? LoadRatio, double? RestingHeartRateChange, int HrvOffNights, double? SleepHours, double? EasyPaceAtCap, double? EasyPaceAtCapBefore);
+    double? LoadRatio, double? RestingHeartRateChange, int HrvOffNights, double? SleepHours, double? EasyPaceAtCap, double? EasyPaceAtCapBefore)
+{
+    /// <summary>A matched recording is distinct from reaching the planned-distance completion threshold.</summary>
+    public int? RunsMatched { get; init; }
+}
 
 public sealed record CoachChange(CoachChangeKind Kind, DateOnly? WeekStart = null, double? Factor = null, Guid? SessionId = null,
     int? PaceShiftSeconds = null, string Summary = "")
@@ -79,7 +83,10 @@ public sealed record TimeTrialResult(int Metres, int Seconds, double Vdot, int P
 /// <param name="EaseSignals">The reasons to ease found this week, kept so next week can tell a repeat from a one-off.</param>
 public sealed record PersonalWeekReview(DateOnly WeekStart, PersonalVerdict Verdict, IReadOnlyList<string> EaseSignals,
     IReadOnlyList<string> Flags, IReadOnlyList<string> Wins, PersonalSignals Signals, IReadOnlyList<SessionOutcome> Sessions,
-    CoachChange Change, TimeTrialResult? TimeTrial);
+    CoachChange Change, TimeTrialResult? TimeTrial)
+{
+    public IReadOnlyList<string> EvidenceNotes { get; init; } = [];
+}
 
 /// <summary>
 /// A weekly coach for one runner's private plan, from their own watch data. It reads the week like a coach (did the runs
@@ -100,6 +107,7 @@ public static class PersonalCoach
     public const int HrvOffNights = 3;
     public const double ShortSleepHours = 5.5;
     public const double DoneShare = 0.60;
+    public const double MaximumMovedDistanceShare = 1.50;
     public const double ProgressCompliance = 0.80;
     public const int MaxPaceShiftAfterTimeTrial = 8;
     public const int TaperDays = 14;
@@ -119,6 +127,7 @@ public static class PersonalCoach
         var runsByDate = input.Runs.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd)
             .GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.ToList());
         var plannedDates = planned.Select(s => s.Date).ToHashSet();
+        var planStart = input.Plan.Sessions.Select(s => s.Date).DefaultIfEmpty(input.WeekStart).Min();
         var flags = new List<string>();
         var wins = new List<string>();
         var outcomes = new List<SessionOutcome>();
@@ -128,7 +137,7 @@ public static class PersonalCoach
 
         foreach (var session in planned)
         {
-            var (runs, movedTo) = Take(session, runsByDate, plannedDates);
+            var (runs, movedTo) = Take(session, runsByDate, plannedDates, planStart);
             var plannedKm = session.DistanceKm;
             var doneKm = runs.Sum(r => r.Kilometres);
             // A run a day either side stands in for the session: say which day was actually run, not just the planned one.
@@ -146,7 +155,7 @@ public static class PersonalCoach
                 var cap = IsLong(session.Type) ? input.Limits.LongRunHeartRateCap : input.Limits.EasyHeartRateCap;
                 share = ShareAbove(runs, cap);
                 if (share > EasyShareAboveCapAllowed)
-                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({when}): {share:0%} of it above {cap} bpm. Easy should stay under."));
+                    flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title} ({when}): {share:0%} of recorded time above an estimated {cap} bpm easy-effort guide."));
             }
 
             double? workPlanned = null, workAtPace = null;
@@ -223,7 +232,55 @@ public static class PersonalCoach
             Math.Round(acute), Math.Round(chronic), ratio is null ? null : Math.Round(ratio.Value, 2), restingChange is null ? null : Math.Round(restingChange.Value, 1),
             hrvOff, sleep is null ? null : Math.Round(sleep.Value, 1), easyNow, easyBefore);
         var change = Decide(input, verdict, ease, timeTrial);
-        return new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial);
+        return ForDisplay(new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial), input.Plan);
+    }
+
+    /// <summary>
+    /// Rechecks older saved matches without changing their stored review or any plan. A missing distance or an
+    /// ineligible nearby run cannot establish a planned session's heart-rate/pace feedback or completion.
+    /// </summary>
+    public static PersonalWeekReview ForDisplay(PersonalWeekReview review, PrivatePrescription plan)
+    {
+        var start = plan.Sessions.Select(s => s.Date).DefaultIfEmpty(review.WeekStart).Min();
+        var unknownDistance = review.Sessions.Where(s => s.DoneKm <= 0 && (s.ShareAboveCap is not null || s.WorkMinutesAtPace is not null)).ToList();
+        var unsupported = review.Sessions.Where(s => s.DoneOn is { } day && !CanMove(day, s.DoneKm, s.PlannedKm, start))
+            .Concat(unknownDistance).Distinct().ToList();
+        bool Unsupported(string text) => unsupported.Any(s => text.StartsWith(s.Title + " (", StringComparison.Ordinal)
+            || text.StartsWith(s.Title + ":", StringComparison.Ordinal));
+        var sessions = review.Sessions.Select(s => unsupported.Contains(s)
+            ? s with { Title = HistoricalLabel(s.Title), DoneKm = 0, DoneOn = null, ShareAboveCap = null, WorkMinutesAtPace = null }
+            : s with { Title = HistoricalLabel(s.Title) }).ToList();
+        var qualityFailed = sessions.Any(s => s.WorkMinutesPlanned is > 0 && s.WorkMinutesAtPace is { } held && held < WorkShareFailed * s.WorkMinutesPlanned.Value);
+        var notes = review.EvidenceNotes.ToList();
+        if (start > review.WeekStart && start <= review.WeekStart.AddDays(6))
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"This plan covers only part of the reviewed week, from {start:ddd d MMM}. Earlier Garmin runs count in the weekly total, outside this plan's session count."));
+        if (unsupported.Count > 0)
+            notes.Add("Some session feedback is unavailable because a Garmin recording could not be reliably matched to this plan.");
+        if (unknownDistance.Count > 0)
+            notes.Add("A Garmin recording has heart-rate or pace data without a usable distance. The recorded distance total may be incomplete.");
+        foreach (var partial in sessions.Where(s => s.DoneKm > 0 && s.DoneKm < DoneShare * s.PlannedKm))
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"{partial.Title} ({partial.Date:ddd d MMM}): Garmin recorded {partial.DoneKm:0.#} km of {partial.PlannedKm:0.#} km scheduled."));
+        return review with
+        {
+            Sessions = sessions,
+            Signals = review.Sessions.Count == 0 ? review.Signals : review.Signals with
+            {
+                RunsDone = sessions.Count(s => s.PlannedKm > 0 && s.DoneKm >= DoneShare * s.PlannedKm),
+                RunsMatched = sessions.Count(s => s.DoneKm > 0),
+            },
+            Flags = [.. review.Flags.Where(f => !Unsupported(f)).Select(HistoricalLabel)],
+            Wins = [.. review.Wins.Where(f => !Unsupported(f)).Select(HistoricalLabel)],
+            EaseSignals = [.. review.EaseSignals.Where(e => !Unsupported(e) && (qualityFailed || !e.Contains("quality session", StringComparison.Ordinal))).Select(HistoricalLabel)],
+            TimeTrial = unsupported.Any(s => s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase)) ? null : review.TimeTrial,
+            EvidenceNotes = [.. notes.Distinct(StringComparer.Ordinal)],
+        };
+    }
+
+    private static string HistoricalLabel(string text)
+    {
+        foreach (var prefix in new[] { "Today:", "Tomorrow:", "Yesterday:" })
+            if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { text = text[prefix.Length..].TrimStart(); break; }
+        return text.Replace("Easy should stay under.", "Treat this as an estimated effort guide.", StringComparison.Ordinal);
     }
 
     /// <summary>At most one change, and a small one. Nothing inside the taper; a time trial moves paces part-way at most.</summary>
@@ -255,18 +312,22 @@ public static class PersonalCoach
             Summary: "This week's easy and long runs are 15% shorter. Quality sessions stay, so the build carries on.");
     }
 
-    private static (List<PersonalRun> Runs, DateOnly? MovedTo) Take(PrivateSession session, Dictionary<DateOnly, List<PersonalRun>> byDate, HashSet<DateOnly> plannedDates)
+    private static (List<PersonalRun> Runs, DateOnly? MovedTo) Take(PrivateSession session, Dictionary<DateOnly, List<PersonalRun>> byDate, HashSet<DateOnly> plannedDates, DateOnly planStart)
     {
         if (byDate.Remove(session.Date, out var same)) return (same, null);
         var reach = EasyTypes.Contains(session.Type) && !IsLong(session.Type) ? 2 : 1;
-        foreach (var offset in Enumerable.Range(1, reach).SelectMany(k => new[] { -k, k }))
-        {
-            var day = session.Date.AddDays(offset);
-            if (!plannedDates.Contains(day) && byDate.Remove(day, out var moved)) return (moved, day);
-        }
-
-        return ([], null);
+        var candidates = Enumerable.Range(1, reach).SelectMany(k => new[] { -k, k }).Select(session.Date.AddDays)
+            .Where(day => !plannedDates.Contains(day) && byDate.TryGetValue(day, out var runs)
+                && CanMove(day, runs.Sum(r => r.Kilometres), session.DistanceKm, planStart)).ToList();
+        if (candidates.Count != 1) return ([], null); // No credible match, or competing nearby runs: remain unknown.
+        var movedTo = candidates[0];
+        var moved = byDate[movedTo];
+        byDate.Remove(movedTo);
+        return (moved, movedTo);
     }
+
+    private static bool CanMove(DateOnly day, double km, double plannedKm, DateOnly planStart) =>
+        day >= planStart && double.IsFinite(km) && plannedKm > 0 && km >= DoneShare * plannedKm && km <= MaximumMovedDistanceShare * plannedKm;
 
     private static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
     private static bool IsTimeTrial(PrivateSession s) => s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase);

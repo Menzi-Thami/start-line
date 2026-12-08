@@ -12,6 +12,7 @@ using StartLine.Application.Features.PersonalCoach;
 using StartLine.Domain.Activities;
 using StartLine.Domain.Coaching;
 using StartLine.Domain.Notifications;
+using StartLine.Domain.Plans;
 using StartLine.Infrastructure.Persistence;
 
 namespace StartLine.Integration.Tests;
@@ -93,6 +94,73 @@ public class PersonalCoachTests
         export.GetProperty("personalCoach").GetArrayLength().ShouldBe(1);
         export.GetProperty("plans").EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == planId)
             .GetProperty("prescriptionChanges").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Stored_unreliable_feedback_is_reconciled_on_read_without_rewriting_history_or_the_plan()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        string originalFlag;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var plan = await db.SavedPlans.SingleAsync(p => p.Id == planId);
+            var first = plan.Prescription!.Sessions.OrderBy(s => s.Date).First(s => s.Type != SessionType.Strength);
+            var week = first.Date.AddDays(-(((int)first.Date.DayOfWeek + 6) % 7));
+            var title = "Today: " + first.Title;
+            originalFlag = title + " (reviewed run): 100% of it above 150 bpm. Easy should stay under.";
+            var review = new PersonalWeekReview(week, PersonalVerdict.Hold, [], [originalFlag], [],
+                new(first.DistanceKm, 20, 1, 1, 0, 0, null, null, 0, null, null, null),
+                [new(first.Id, first.Date, title, first.DistanceKm, first.DistanceKm, first.Date.AddDays(-1), 1, null, null)], CoachChange.None, null);
+            var saved = PersonalCoachWeek.Claim(ownerId, week, factory.Time.GetUtcNow());
+            saved.Complete(planId, review, factory.Time.GetUtcNow());
+            db.PersonalCoachWeeks.Add(saved);
+            await db.SaveChangesAsync();
+        }
+
+        var response = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        var latest = response.GetProperty("latest");
+        latest.GetProperty("signals").GetProperty("doneKm").GetDouble().ShouldBe(20);
+        latest.GetProperty("signals").GetProperty("runsDone").GetInt32().ShouldBe(0);
+        latest.GetProperty("signals").GetProperty("runsMatched").GetInt32().ShouldBe(0);
+        latest.GetProperty("flags").GetArrayLength().ShouldBe(0);
+        latest.GetProperty("evidenceNotes").GetArrayLength().ShouldBeGreaterThan(0);
+        latest.GetProperty("sessions")[0].GetProperty("title").GetString()!.ShouldNotStartWith("Today:");
+
+        await using var check = factory.Services.CreateAsyncScope();
+        var stored = check.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        (await stored.PersonalCoachWeeks.SingleAsync(w => w.RunnerId == ownerId)).Review!.Flags.ShouldBe([originalFlag]);
+        (await stored.SavedPlans.SingleAsync(p => p.Id == planId)).PrescriptionChanges.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_old_plans_weekly_review_is_not_shown_after_archiving_or_replacing_the_plan()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        (await RunDue(factory)).ShouldBeTrue();
+        (await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("latest").ValueKind.ShouldBe(JsonValueKind.Object);
+        SavedPlan replacement;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var plan = await db.SavedPlans.SingleAsync(p => p.Id == planId);
+            replacement = SavedPlan.CreatePrivate(ownerId, "Synthetic replacement", plan.Inputs, plan.Prescription!);
+            plan.Archive(); await db.SaveChangesAsync();
+        }
+        (await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("latest").ValueKind.ShouldBe(JsonValueKind.Null);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            db.SavedPlans.Add(replacement); await db.SaveChangesAsync();
+        }
+        var next = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        next.GetProperty("latest").ValueKind.ShouldBe(JsonValueKind.Null);
+        next.GetProperty("changes").GetArrayLength().ShouldBe(0);
     }
 
     [Fact]

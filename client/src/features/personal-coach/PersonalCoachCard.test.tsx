@@ -6,7 +6,7 @@ import { PersonalCoachCard } from './PersonalCoachCard'
 // A made-up week: no runner's data.
 const coach = (overrides: Partial<NonNullable<PersonalCoach['latest']>> = {}): PersonalCoach => ({
   latest: {
-    weekStart: '2026-10-12', verdict: 'Ease', easeSignals: ['Sleep averaged 5.0 hours.'], flags: ['Easy run (Wed 14 Oct): 40% of it above 150 bpm. Easy should stay under.'],
+    weekStart: '2026-10-12', verdict: 'Ease', easeSignals: ['Sleep averaged 5.0 hours.'], flags: ['Easy run (Wed 14 Oct): 40% of recorded time above an estimated 150 bpm easy-effort guide.'],
     wins: ['Threshold 3 x 8 min: work pace held for 24 of 24 min.'],
     signals: { plannedKm: 30, doneKm: 31.5, runsDone: 4, runsPlanned: 5, sleepHours: 5, restingHeartRateChange: 1 },
     change: { kind: 'LighterWeek', summary: 'This week’s easy and long runs are 15% shorter.' }, timeTrial: null, ...overrides,
@@ -21,7 +21,8 @@ describe('PersonalCoachCard', () => {
     expect(screen.getByText('Easing off this week.')).toBeTruthy()
     expect(screen.getAllByText(/15% shorter/).length).toBeGreaterThan(0)
     expect(screen.getByText('Sleep averaged 5.0 hours.')).toBeTruthy()
-    expect(screen.getByText('Last week you ran 31.5 km. Planned runs done: 4 of 5 (30 km planned).')).toBeTruthy()
+    expect(screen.getByText('Reviewed: 12 Oct–18 Oct 2026')).toBeTruthy()
+    expect(screen.getByText('Garmin recorded 31.5 km across the whole week. Matched plan sessions: 4 of 5 (30 km scheduled).')).toBeTruthy()
     expect(screen.getByText('Changes your coach has made (1)')).toBeTruthy()
   })
 
@@ -29,13 +30,40 @@ describe('PersonalCoachCard', () => {
     render(<PersonalCoachCard coach={coach({ verdict: 'Progress', easeSignals: [], flags: [], change: { kind: 'None', summary: '' },
       timeTrial: { metres: 5000, seconds: 1380, vdot: 42.3, predictedHalfSeconds: 6348 } })} />)
     expect(screen.getByText('Keep building consistently.')).toBeTruthy()
-    expect(screen.getByText(/Your weekly review is ready/)).toBeTruthy()
+    expect(screen.getByText(/Based on the Garmin data available for that week/)).toBeTruthy()
     expect(screen.getByText(/5 km in 23:00, which predicts about 1:45:48/)).toBeTruthy()
   })
 
   it('gives the week in miles for a miles runner', () => {
     render(<PersonalCoachCard coach={coach()} units="mi" />)
-    expect(screen.getByText('Last week you ran 19.6 mi. Planned runs done: 4 of 5 (18.6 mi planned).')).toBeTruthy()
+    expect(screen.getByText('Garmin recorded 19.6 mi across the whole week. Matched plan sessions: 4 of 5 (18.6 mi scheduled).')).toBeTruthy()
+  })
+
+  it('keeps a partial first week and an unverified session distinct from the whole-week Garmin distance', () => {
+    render(<PersonalCoachCard coach={coach({ verdict: 'Hold', change: { kind: 'None', summary: '' }, flags: [], easeSignals: [], wins: [],
+      signals: { plannedKm: 12, doneKm: 28.4, runsDone: 0, runsPlanned: 1, sleepHours: null, restingHeartRateChange: null },
+      evidenceNotes: ['This plan covers only part of the reviewed week, from Sun 18 Oct. Earlier Garmin runs count in the weekly total, outside this plan’s session count.'] })} />)
+    expect(screen.getByText(/28.4 km across the whole week/)).toBeTruthy()
+    expect(screen.getByText(/Matched plan sessions: 0 of 1 \(12 km scheduled\)/)).toBeTruthy()
+    expect(screen.getByText(/only part of the reviewed week/)).toBeTruthy()
+    expect(screen.getByText(/Unmatched sessions need confirmation/)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Worth noting' })).toBeNull()
+    expect(screen.queryByText(/Last week/)).toBeNull()
+  })
+
+  it('presents missing distance as incomplete evidence and the heart-rate cap as an estimate', () => {
+    render(<PersonalCoachCard coach={coach({ evidenceNotes: ['A Garmin recording has heart-rate or pace data without a usable distance. The recorded distance total may be incomplete.'] })} />)
+    expect(screen.getByText(/total may be incomplete/)).toBeTruthy()
+    expect(screen.getByText(/guides are estimated/)).toBeTruthy()
+  })
+
+  it('counts a partial matched recording separately from the distance completion threshold', () => {
+    render(<PersonalCoachCard coach={coach({ flags: [], easeSignals: [], wins: [],
+      signals: { plannedKm: 12, doneKm: 5, runsDone: 0, runsMatched: 1, runsPlanned: 1, sleepHours: null, restingHeartRateChange: null },
+      evidenceNotes: ['Easy long run (Sun 18 Oct): Garmin recorded 5 km of 12 km scheduled.'] })} />)
+    expect(screen.getByText(/Matched plan sessions: 1 of 1/)).toBeTruthy()
+    expect(screen.getByText(/5 km of 12 km scheduled/)).toBeTruthy()
+    expect(screen.queryByText(/Unmatched sessions/)).toBeNull()
   })
 
   it('renders nothing before the first review', () => {

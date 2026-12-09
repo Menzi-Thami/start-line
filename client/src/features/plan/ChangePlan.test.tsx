@@ -7,7 +7,7 @@ import { ChangePlan } from './ChangePlan'
 
 // Thursday of week 2: Tuesday's fartlek is behind, the weekend's runs are ahead.
 const today = '2026-10-22'
-const fartlek: SessionRevision = { appliedOn: today, date: '2026-10-20', originalType: 'Fartlek', originalTitle: 'Fartlek', originalKm: 6.5, easyKm: null }
+const fartlek: SessionRevision = { appliedOn: today, date: '2026-10-20', originalType: 'Fartlek', originalTitle: 'Fartlek', originalKm: 6.5, easyKm: null, assistant: false }
 const movedFartlek: SessionRevision = { ...fartlek, date: '2026-10-24', easyKm: 6.5, movedFrom: '2026-10-20' }
 const proposal = (changes: SessionRevision[], moveTargets: string[] = []) => ({ token: 'T'.repeat(64), changes, moveTargets, proposed: planFixture }) as unknown as LifeProposal
 
@@ -61,16 +61,17 @@ describe('Change my plan: day-to-day changes', () => {
 
   it('lists changed days ahead with a restore for each', async () => {
     const user = userEvent.setup()
-    const life = setup({ ...planFixture, adjustments: [{ appliedOn: today, date: '2026-10-24', originalType: 'Intervals', originalTitle: 'Intervals', originalKm: 9, easyKm: 5 }] })
+    const life = setup({ ...planFixture, adjustments: [{ appliedOn: today, date: '2026-10-24', originalType: 'Intervals', originalTitle: 'Intervals', originalKm: 9, easyKm: 5, assistant: true, reason: 'Synthetic travel break.' }] })
     await open(user)
     expect(screen.getByText(/Intervals 9 km → easy 5 km/)).toBeVisible()
+    expect(screen.getByText('Assistant · Synthetic travel break.')).toBeVisible()
     await user.click(screen.getByRole('button', { name: /^Restore / }))
     expect(life.restore).toHaveBeenCalledExactlyOnceWith(['2026-10-24'])
   })
 
   it('says a changed run that keeps its type stays that run, not an easy one', async () => {
     const user = userEvent.setup()
-    const longer: SessionRevision = { appliedOn: today, date: '2026-10-25', originalType: 'LongRun', originalTitle: 'Long run', originalKm: 6.5, easyKm: 7.5, type: 'LongRun' }
+    const longer: SessionRevision = { appliedOn: today, date: '2026-10-25', originalType: 'LongRun', originalTitle: 'Long run', originalKm: 6.5, easyKm: 7.5, type: 'LongRun', assistant: false }
     setup({ ...planFixture, adjustments: [longer] })
     await open(user)
     expect(screen.getByText(/Long run 6.5 km → Long run 7.5 km/)).toBeVisible()

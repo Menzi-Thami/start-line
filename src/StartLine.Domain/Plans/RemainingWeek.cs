@@ -14,7 +14,7 @@ namespace StartLine.Domain.Plans;
 /// </summary>
 public sealed record SessionRevision(DateOnly AppliedOn, DateOnly Date, SessionType OriginalType, string OriginalTitle,
     double OriginalKm, double? EasyKm, double? EasyFastestSecondsPerKm = null, double? EasySlowestSecondsPerKm = null, DateOnly? MovedFrom = null,
-    SessionType? Type = null);
+    SessionType? Type = null, string? Reason = null, bool Assistant = false);
 
 public static class RemainingWeek
 {

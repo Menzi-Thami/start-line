@@ -189,5 +189,7 @@ Personal coach (`Domain/Coaching/PersonalCoach.cs`, `Features/PersonalCoach`, `I
 runner's own weekly coach for their private prescription, from their own Garmin data, off unless App Service settings
 switch it on for one runner ID. Rules only (no AI); at most one small change a week, made in place on future sessions
 only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). For the configured private pilot owner, this Garmin review
-is advisory and the new opt-in pilot is the only automatic prescription writer. See
+is optional and advisory. The private pilot runs its own 15-minute feedback review without Garmin configuration;
+its separate assistant-write consent permits typed, bounded easing and owner-stated travel breaks over MCP.
+Calibration remains owner-reviewed and the race goal stays fixed. The pilot is the only automatic prescription writer. See
 [docs/personal-coach.md](docs/personal-coach.md) and [docs/private-coach-pilot.md](docs/private-coach-pilot.md).

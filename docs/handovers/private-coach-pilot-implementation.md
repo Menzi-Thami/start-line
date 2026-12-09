@@ -1,5 +1,10 @@
 # Claude handover: finish the private coaching pilot
 
+> Historical handover for the original pilot. The owner's later automation request supersedes the Garmin-worker
+> prerequisite and read/preview-only MCP boundary below. Follow [the automation handover](private-coach-automation.md)
+> and [the current pilot contract](../private-coach-pilot.md) for the independent worker, separate write consent and
+> four-tool interface. The single-owner, evidence, history and provider-data boundaries still apply.
+
 Continue from this implementation branch. The original product brief is [PR #360](https://github.com/Menzi-Thami/start-line/pull/360).
 The implementation starts from staging `d3d2510830f1a9b4364cf21ceb669b65db8375c0`, including #359's effort-only workouts.
 Do not restart from the retired #294 feature. Read [AGENTS.md](../../AGENTS.md), [CLAUDE.md](../../CLAUDE.md),

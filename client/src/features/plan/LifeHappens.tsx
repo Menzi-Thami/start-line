@@ -244,6 +244,7 @@ export function ChangedDays({ plan, today, units, actions }: { plan: TrainingPla
         {changed.filter((c) => !(c.easyKm == null && changed.some((m) => m.movedFrom === c.date))).map((c) => (
           <li key={`${c.date}|${c.movedFrom ?? ''}`}>
             <span>{describe(c, units)}</span>
+            {c.reason && <span>{c.assistant ? 'Assistant · ' : ''}{c.reason}</span>}
             <button type="button" className="link-button" disabled={busy} onClick={() => void restore(c.date)} aria-label={`Restore ${formatDate(c.date)}`}>
               Restore
             </button>

@@ -157,7 +157,7 @@ export interface PrivateTrainingOutlook {
 }
 
 export type PrivatePilotChangeKind = 'EaseWeek' | 'EaseSession' | 'CalibratePaces'
-export interface PrivatePilotConsent { assistantAccess: boolean; autoEase: boolean }
+export interface PrivatePilotConsent { assistantAccess: boolean; autoEase: boolean; assistantApply?: boolean }
 export interface PrivatePilotRevision {
   id: string
   at: string

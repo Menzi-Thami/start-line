@@ -70,9 +70,9 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     finally { if (pilot.isCurrent()) setBusy(false) }
   }
   const editChange = (next: Partial<PrivatePilotChange>) => { setChange(value => ({ ...value, ...next })); setPreview(null); setNotice(null) }
-  const consent = (assistantAccess: boolean, autoEase: boolean) => {
+  const consent = (assistantAccess: boolean, autoEase: boolean, assistantApply = permissions.assistantApply ?? false) => {
     if (busy) return
-    const requested = { assistantAccess, autoEase }
+    const requested = { assistantAccess, autoEase, assistantApply: assistantAccess && assistantApply }
     setPreview(null); setPendingConsent(requested)
     void perform(async () => {
       try {
@@ -80,7 +80,9 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
         accept(next)
         const changed = requested.assistantAccess !== data.consent.assistantAccess
           ? `Assistant access is ${requested.assistantAccess ? 'on' : 'off'}.`
-          : `Weekly easing is ${requested.autoEase ? 'on' : 'off'}.`
+          : requested.assistantApply !== (data.consent.assistantApply ?? false)
+            ? `Assistant plan updates are ${requested.assistantApply ? 'on' : 'off'}.`
+            : `Automatic reviews are ${requested.autoEase ? 'on' : 'off'}.`
         setNotice({ text: `Saved. ${changed}`, at: 'permissions' })
       } finally { if (pilot.isCurrent()) setPendingConsent(null) }
     })
@@ -114,8 +116,9 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     <p className="field-help">A private pilot for your current plan. The outlook uses your recorded timed results. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
       <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked, permissions.autoEase)} /> Allow assistant access to this private coaching context</label>
-      <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow bounded weekly easing</label>
-      <p className="field-help">Assistant access is read and preview only. The weekly coach can ease future training within limits when you allow it, and only when your watch data agrees with how runs felt. Pace calibration always needs your review and Apply here. You can withdraw either permission at any time.</p>
+      <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow automatic reviews from my run feedback</label>
+      <label><input type="checkbox" checked={permissions.assistantApply ?? false} disabled={!permissions.assistantAccess} onChange={event => consent(permissions.assistantAccess, permissions.autoEase, event.target.checked)} /> Allow my assistant to ease workouts and apply my travel breaks</label>
+      <p className="field-help">Automatic reviews check how your runs felt every 15 minutes. They can make one easier training change a week, with runs at most 15% shorter. Garmin coaching is not required. Assistant access starts with viewing and suggesting; the extra permission lets it apply easier training and travel breaks. Pace changes still need your review and Apply here. Your race goal stays unchanged. You can withdraw each permission at any time.</p>
     </fieldset>
     {saved('permissions')}
     <details className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
@@ -150,7 +153,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     </details>
     {data.revisions.length > 0 && <details className="private-pilot-section"><summary>Coach change history ({data.revisions.length})</summary>
       <ol className="private-pilot-history">{data.revisions.slice(0, 50).map(item => <li key={item.id}>
-        <p><time dateTime={item.at}>{formatDate(item.at.slice(0, 10))}</time> · {item.automatic ? 'Automatic review' : item.assistant ? 'Assistant' : 'You'}{item.undoes ? ' · Undo' : ''}</p>
+        <p><time dateTime={item.at}>{formatDate(item.at.slice(0, 10))}</time> · {item.automatic ? item.assistant ? 'Assistant automation' : 'Automatic review' : item.assistant ? 'Assistant' : 'You'}{item.undoes ? ' · Undo' : ''}</p>
         <p>{item.reason}</p>
       </li>)}</ol>
     </details>}

@@ -122,9 +122,11 @@ public sealed class SavedPlan
     /// <summary>The original prescription, reconstructed before the first pilot change, for a cumulative easing limit.</summary>
     public PrivatePrescription? PilotWrittenPrescription { get; private set; }
 
-    public void SetPilotConsent(bool assistantAccess, bool autoEase)
+    public void SetPilotConsent(bool assistantAccess, bool autoEase, bool assistantApply = false)
     {
-        PilotConsent = new(assistantAccess, autoEase);
+        if (assistantApply && !assistantAccess)
+            throw new DomainException("Allow assistant access before allowing bounded assistant changes.");
+        PilotConsent = new(assistantAccess, autoEase, assistantApply);
     }
 
     public void AddPilotBenchmark(PrivateBenchmarkResult result, DateOnly today)

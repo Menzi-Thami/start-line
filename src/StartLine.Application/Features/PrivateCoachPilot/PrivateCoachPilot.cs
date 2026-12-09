@@ -28,7 +28,9 @@ public interface IPrivateCoachPilotProofs
     string Unprotect(string token);
 }
 
-public sealed record PrivateCoachPilotConsentRequest(bool AssistantAccess, bool AutoEase);
+public sealed record PrivateCoachPilotConsentRequest(bool AssistantAccess, bool AutoEase, bool AssistantApply = false);
+public sealed record PrivateCoachPilotAvailabilityRequest(DateOnly From, DateOnly Until, string Reason);
+public sealed record PrivateCoachPilotAvailabilityDto(bool Applied, string Message, IReadOnlyList<DateOnly> Dates, TrainingPlanDto Plan);
 public sealed record PrivateCoachPilotBenchmarkRequest(DateOnly Date, double DistanceKm, int ElapsedSeconds, int Effort, PrivateBenchmarkKind Kind);
 public sealed record PrivateCoachPilotPreviewRequest(PilotChangeKind Kind, string Reason, Guid? SessionId = null,
     DateOnly? WeekStart = null, int? PaceShiftSeconds = null, Guid? BenchmarkId = null);
@@ -59,6 +61,7 @@ public interface IPrivateCoachPilot
     Task<PrivateCoachPilotDto> DeleteBenchmarkAsync(Guid id, CancellationToken cancellationToken);
     Task<PrivateCoachPilotPreviewDto> PreviewAsync(PrivateCoachPilotPreviewRequest input, bool assistant, CancellationToken cancellationToken);
     Task<PrivateCoachPilotApplyDto> ApplyAsync(PrivateCoachPilotApplyRequest input, bool assistant, CancellationToken cancellationToken);
+    Task<PrivateCoachPilotAvailabilityDto> ApplyAvailabilityAsync(PrivateCoachPilotAvailabilityRequest input, CancellationToken cancellationToken);
     /// <summary>Owner only: re-checks an existing preview, such as one an assistant made, and shows it again. Never writes.</summary>
     Task<PrivateCoachPilotPreviewDto> ReviewAsync(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken);
     Task<PrivateCoachPilotApplyDto> UndoAsync(PrivateCoachPilotUndoRequest input, CancellationToken cancellationToken);
@@ -82,7 +85,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     public async Task<PrivateCoachPilotDto> SetConsentAsync(PrivateCoachPilotConsentRequest input, CancellationToken cancellationToken)
     {
         var access = await RequireAsync(false, true, cancellationToken);
-        access.Saved.SetPilotConsent(input.AssistantAccess, input.AutoEase);
+        access.Saved.SetPilotConsent(input.AssistantAccess, input.AutoEase, input.AssistantApply);
         await SaveAsync(cancellationToken);
         return await ContextAsync(access, cancellationToken);
     }
@@ -111,9 +114,10 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var revised = Propose(access, input, protectedDates);
         var expires = access.Now.Add(PreviewLifetime);
         var proof = new Proof(access.Runner.Id, access.Saved.Id, access.Today, expires,
-            Fingerprint(access, protectedDates), input, Guid.NewGuid(), assistant);
+            await FingerprintAsync(access, protectedDates, cancellationToken), input, Guid.NewGuid(), assistant);
         var before = builder.Build(access.Saved, paceDate: access.Today);
-        return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires, assistant || input.Kind == PilotChangeKind.CalibratePaces,
+        return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires,
+            input.Kind == PilotChangeKind.CalibratePaces || assistant && (!access.Saved.PilotConsent.AssistantApply || AutomaticChangeThisWeek(access)),
             Summary(input), before, Describe(access, revised), input.Reason.Trim(), assistant);
     }
 
@@ -129,7 +133,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             throw new ConflictException("pilot_proposal_applied", "This proposal is already applied to your plan.");
         if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
-        if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
+        if (proof.Fingerprint != await FingerprintAsync(access, protectedDates, cancellationToken)) throw Changed();
         var revised = Propose(access, proof.Request, protectedDates);
         return new(token, proof.ExpiresAt, true, Summary(proof.Request), builder.Build(access.Saved, paceDate: access.Today),
             Describe(access, revised), proof.Request.Reason.Trim(), proof.FromAssistant);
@@ -147,14 +151,62 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             return new(true, false, receipt.Id, "This exact change was already applied.", await ContextAsync(access, cancellationToken, assistant));
         if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
-        if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
+        if (proof.Fingerprint != await FingerprintAsync(access, protectedDates, cancellationToken)) throw Changed();
         var revised = Propose(access, proof.Request, protectedDates);
-        if (assistant)
+        if (assistant && (!access.Saved.PilotConsent.AssistantApply || !proof.FromAssistant || proof.Request.Kind == PilotChangeKind.CalibratePaces))
             return new(false, true, null, "Only the owner can apply this. Give them the preview's review link: it opens this exact proposal in Taperday, where they can check it and choose Apply.", await ContextAsync(access, cancellationToken, assistant: true));
+        if (assistant && AutomaticChangeThisWeek(access))
+            return new(false, true, null, "An automatic change was already made this local week. Ask the owner to review any further change.", await ContextAsync(access, cancellationToken, assistant: true));
         var revision = MakeRevision(access, revised, proof.ReceiptId, proof.Request.Kind, proof.Request.Reason.Trim(), proof.FromAssistant, receiptHash);
+        if (assistant)
+        {
+            var feedbackIds = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id
+                && !c.IsAdditional && c.Status == CheckInStatus.Done && c.Effort != null
+                && c.Date >= access.Today.AddDays(-PrivateCoachPilotAutoReview.FeedbackWindowDays) && c.Date <= access.Today)
+                .Select(c => c.Id).ToListAsync(cancellationToken);
+            revision = revision with { Automatic = true, EvidenceIds = feedbackIds };
+        }
         access.Saved.ReviseByPilot(revised, revision, access.Today, protectedDates);
         await SaveAsync(cancellationToken);
-        return new(true, false, revision.Id, "Your private plan was updated in place.", await ContextAsync(access, cancellationToken));
+        return new(true, false, revision.Id, "Your private plan was updated in place.", await ContextAsync(access, cancellationToken, assistant));
+    }
+
+    public async Task<PrivateCoachPilotAvailabilityDto> ApplyAvailabilityAsync(PrivateCoachPilotAvailabilityRequest input, CancellationToken cancellationToken)
+    {
+        var access = await RequireAsync(true, true, cancellationToken);
+        if (!access.Saved.PilotConsent.AssistantApply)
+            throw new ForbiddenException("pilot_assistant_apply_required", "Allow bounded assistant changes in the owner app first.");
+        var race = access.Saved.Prescription!.Sessions.Single(s => s.Type == SessionType.Race);
+        if (input is null || input.From <= access.Today || input.Until < input.From
+            || input.Until >= access.Today.AddDays(LifeHappens.HorizonDays)
+            || input.Until >= race.Date.AddDays(-PrivateCoachPilotRevisionRules.TaperDays)
+            || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 280 || input.Reason.Any(char.IsControl))
+            throw new Domain.Common.DomainException("Give the owner's stated future travel dates within the next 14 days, before the protected taper, and a reason of 1–280 characters.");
+        var change = new LifeChange(LifeSituation.Travelling, input.From, input.Until, CanRun: false);
+        if (access.Saved.Adjustments.Any(r => r.MovedFrom is not null && r.Date >= access.Today))
+            throw new ConflictException("private_move_restore_required", "Restore upcoming moved runs before changing travel dates.");
+        var plan = RemainingWeek.Apply(builder.BuildPlan(access.Saved, paceDate: access.Today, original: true), access.Saved.Adjustments);
+        var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id
+            && c.Date >= access.Today.AddDays(-7) && c.Date < access.Today.AddDays(LifeHappens.HorizonDays)).ToListAsync(cancellationToken);
+        var proposal = LifeHappens.Propose(plan, access.Today, change, entries, access.Saved.Adjustments);
+        if (proposal.Changes.Count == 0)
+            return new(false, "No prescribed running remains in those travel dates.", [], builder.Build(access.Saved, paceDate: access.Today));
+        var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
+        if (proposal.Changes.Any(c => protectedDates.Contains(c.Date)))
+            throw new ConflictException("pilot_availability_protected", "A travel date has logged running or an existing adjustment. Review it in the owner app.");
+        // Same domain travel rules and row-version-protected owner entity; a concurrent consent change also rejects the save.
+        access.Saved.ApplyLifeChange([.. proposal.Changes.Select(c => c with { Reason = input.Reason.Trim(), Assistant = true })], access.Today);
+        await SaveAsync(cancellationToken);
+        return new(true, "The stated travel dates are rest. No missed kilometres were moved elsewhere. Restore them through Change my plan if needed.",
+            proposal.Changes.Select(c => c.Date).Distinct().ToList(), builder.Build(access.Saved, paceDate: access.Today));
+    }
+
+    private static bool AutomaticChangeThisWeek(Access access)
+    {
+        var monday = access.Today.AddDays(-(((int)access.Today.DayOfWeek + 6) % 7));
+        var zone = TimeProviderExtensions.ZoneOf(access.Runner.TimeZone);
+        return access.Saved.PilotRevisions.Any(r => r.Automatic
+            && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(r.At, zone).Date) >= monday);
     }
 
     public async Task<PrivateCoachPilotApplyDto> UndoAsync(PrivateCoachPilotUndoRequest input, CancellationToken cancellationToken)
@@ -272,7 +324,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         return new(access.Saved.Id, access.Saved.PilotConsent, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
             PrivateTrainingOutlook.Assess(access.Saved.Inputs.DistanceKm!.Value, (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, access.Saved.PilotBenchmarks),
             builder.Build(access.Saved, paceDate: access.Today),
-            access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
+            access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic || r.Assistant).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
             entries.Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds)).ToList(),
             uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest);
     }
@@ -286,18 +338,30 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             access.Saved.Prescription!.Sessions.Where(s => ids.Contains(s.Id)).ToList(), changed, access.Saved.Prescription.Paces, revised.Paces);
     }
 
-    private static string Fingerprint(Access access, IReadOnlySet<DateOnly> protectedDates) => Hash(JsonSerializer.Serialize(new
+    private async Task<string> FingerprintAsync(Access access, IReadOnlySet<DateOnly> protectedDates, CancellationToken cancellationToken)
     {
-        access.Saved.Id,
-        access.Saved.Version,
-        access.Saved.Inputs,
-        access.Saved.Prescription,
-        access.Saved.Adjustments,
-        access.Saved.GymMoves,
-        access.Saved.PilotConsent,
-        access.Saved.PilotBenchmarks,
-        protectedDates = protectedDates.Order().ToList(),
-    }));
+        var from = access.Today.AddDays(-42);
+        var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id
+            && c.Date >= from && c.Date <= access.Today).OrderBy(c => c.Id).ToListAsync(cancellationToken);
+        var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id
+            && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today)
+            .OrderBy(a => a.Id).Select(a => new { a.Id, a.LocalDate, a.DistanceKm, a.ElapsedTime, a.AverageHeartRate })
+            .ToListAsync(cancellationToken);
+        return Hash(JsonSerializer.Serialize(new
+        {
+            access.Saved.Id,
+            access.Saved.Version,
+            access.Saved.Inputs,
+            access.Saved.Prescription,
+            access.Saved.Adjustments,
+            access.Saved.GymMoves,
+            access.Saved.PilotConsent,
+            access.Saved.PilotBenchmarks,
+            protectedDates = protectedDates.Order().ToList(),
+            feedback = entries.Select(c => new { c.Id, c.Date, c.SessionType, c.IsAdditional, c.Answers }),
+            uploads,
+        }));
+    }
 
     private Proof ReadProof(string token)
     {

@@ -85,7 +85,7 @@ public sealed class PrivateCoachMcpTests
     }
 
     [Fact]
-    public async Task Owner_initializes_lists_exactly_two_read_only_tools_and_calls_them_as_assistant()
+    public async Task Owner_lists_context_preview_and_separately_gated_automation_tools()
     {
         await using var host = await McpHost.StartAsync();
         using var initialize = await host.SendAsync("initialize", token: Token());
@@ -100,9 +100,10 @@ public sealed class PrivateCoachMcpTests
         using var listed = await ReadResultAsync(list);
         var tools = listed.RootElement.GetProperty("result").GetProperty("tools");
         tools.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).Order()
-            .ShouldBe(["get_coaching_context", "preview_plan_change"]);
+            .ShouldBe(["apply_plan_change", "get_coaching_context", "preview_plan_change", "set_training_availability"]);
         foreach (var tool in tools.EnumerateArray())
-            tool.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean().ShouldBeTrue();
+            tool.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean()
+                .ShouldBe(tool.GetProperty("name").GetString() is "get_coaching_context" or "preview_plan_change");
 
         using var context = await host.SendAsync("tools/call", new { name = "get_coaching_context", arguments = new { } }, Token());
         context.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -122,7 +123,7 @@ public sealed class PrivateCoachMcpTests
             .GetProperty("token").GetString().ShouldBe("opaque-preview-test-token");
         var structured = previewResult.RootElement.GetProperty("result").GetProperty("structuredContent");
         structured.GetProperty("reviewUrl").GetString().ShouldBe("https://taperday.run/?view=home#pilot-proposal=opaque-preview-test-token");
-        structured.TryGetProperty("reviewRequired", out _).ShouldBeFalse();
+        structured.GetProperty("reviewRequired").GetBoolean().ShouldBeTrue();
         host.Pilot.ContextReads.ShouldBe(1);
         host.Pilot.Previews.ShouldBe(1);
         host.Pilot.Applies.ShouldBe(0);
@@ -131,7 +132,7 @@ public sealed class PrivateCoachMcpTests
     }
 
     [Theory]
-    [InlineData("apply_plan_change")]
+    [InlineData("replace_plan")]
     [InlineData("undo_plan_change")]
     [InlineData("set_consent")]
     [InlineData("add_benchmark")]
@@ -152,6 +153,23 @@ public sealed class PrivateCoachMcpTests
         host.Pilot.Applies.ShouldBe(0);
         host.Pilot.Previews.ShouldBe(0);
         host.Pilot.ContextReads.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Apply_uses_the_assistant_path_and_cannot_treat_an_approved_flag_as_owner_consent()
+    {
+        await using var host = await McpHost.StartAsync();
+        using var response = await host.SendAsync("tools/call", new
+        {
+            name = "apply_plan_change",
+            arguments = new { token = "opaque-preview-test-token", approved = true },
+        }, Token());
+        using var result = await ReadResultAsync(response);
+        var content = result.RootElement.GetProperty("result").GetProperty("structuredContent");
+        content.GetProperty("applied").GetBoolean().ShouldBeFalse();
+        content.GetProperty("reviewRequired").GetBoolean().ShouldBeTrue();
+        host.Pilot.Applies.ShouldBe(1);
+        host.Pilot.AllCallsWereAssistant.ShouldBeTrue();
     }
 
     [Theory]
@@ -458,7 +476,12 @@ public sealed class PrivateCoachMcpTests
             CancellationToken cancellationToken)
         {
             Applies++;
-            throw new InvalidOperationException("The read-only MCP pilot cannot write a plan.");
+            AllCallsWereAssistant &= assistant;
+            return Task.FromResult(new PrivateCoachPilotApplyDto(false, true, null, "Owner permission is required.", Context));
         }
+
+        public Task<PrivateCoachPilotAvailabilityDto> ApplyAvailabilityAsync(PrivateCoachPilotAvailabilityRequest input,
+            CancellationToken cancellationToken) =>
+            throw new ForbiddenException("pilot_assistant_apply_required", "Bounded assistant changes are off.");
     }
 }

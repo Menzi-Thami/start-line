@@ -17,7 +17,7 @@ public interface IPrivateCoachPilotAutoReview
     Task<bool> RunDueAsync(DateTimeOffset now, CancellationToken cancellationToken);
 }
 
-/// <summary>One bounded, opt-in easing a week from fresh owner feedback or an existing watch recovery review.</summary>
+/// <summary>One bounded, opt-in easing a week from fresh owner feedback; watch reviews are optional evidence.</summary>
 internal sealed class PrivateCoachPilotAutoReview(IApplicationDbContext db, IPrivateCoachPilotSettings settings,
     PlanBuilder builder) : IPrivateCoachPilotAutoReview
 {
@@ -46,11 +46,10 @@ internal sealed class PrivateCoachPilotAutoReview(IApplicationDbContext db, IPri
         var watch = await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == runnerId && w.SavedPlanId == saved.Id
             && w.Status == PersonalCoachWeekStatus.Done && w.WeekStart >= monday.AddDays(-7) && w.WeekStart <= monday)
             .OrderByDescending(w => w.WeekStart).FirstOrDefaultAsync(cancellationToken);
-        // A rating is the runner's word, and people over- or under-state effort without meaning to. A "felt harder"
-        // rating only counts when the watch saw the same session as hard too; with no watch data for it, it doesn't count.
-        var outcomes = watch?.Review?.Sessions ?? [];
+        // Two separate owner-authored feedback days are sufficient. Garmin access is not a prerequisite, and
+        // missing provider data must not invalidate the runner's own reported effort.
         var harder = feedback.Where(c => !consumed.Contains(c.Id) && prescription.Sessions.Any(s => s.Date == c.Date
-            && s.Type == c.SessionType && c.Effort >= s.TargetRpe + EffortAbovePlan) && WatchAgrees(outcomes, c.Date)).ToList();
+            && s.Type == c.SessionType && c.Effort >= s.TargetRpe + EffortAbovePlan)).ToList();
         var watchSaysEase = watch?.Review?.Verdict == PersonalVerdict.Ease && !consumed.Contains(watch.Id);
         if (harder.Select(c => c.Date).Distinct().Count() < MinimumFeedbackDays && !watchSaysEase) return false;
 
@@ -90,7 +89,7 @@ internal sealed class PrivateCoachPilotAutoReview(IApplicationDbContext db, IPri
         var ids = changed.Select(s => s.Id).ToHashSet();
         var receipt = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"private-auto:v1:{saved.Id:N}:{monday:yyyy-MM-dd}")));
         var reason = watchSaysEase ? "Automatic review: recent recovery and training signals support an easier session."
-            : "Automatic review: at least two recent runs felt harder than their planned effort, and your watch data agrees.";
+            : "Automatic review: at least two recent runs felt harder than their planned effort in your recorded feedback.";
         var revision = new PrivateCoachPilotRevision(Guid.NewGuid(), now, kind, reason, false, receipt, null,
             prescription.Sessions.Where(s => ids.Contains(s.Id)).ToList(), changed, prescription.Paces, revised.Paces)
         {
@@ -103,11 +102,4 @@ internal sealed class PrivateCoachPilotAutoReview(IApplicationDbContext db, IPri
         return true;
     }
 
-    /// <summary>
-    /// The watch backs a "felt harder" rating when that session's run went above the easy heart-rate cap for more than the
-    /// allowed share, or fell short of its work pace. Both are the weekly review's own measures.
-    /// </summary>
-    internal static bool WatchAgrees(IEnumerable<SessionOutcome> outcomes, DateOnly date) =>
-        outcomes.Any(o => o.Date == date && (o.ShareAboveCap > Domain.Coaching.PersonalCoach.EasyShareAboveCapAllowed
-            || (o.WorkMinutesPlanned is { } planned && o.WorkMinutesAtPace is { } held && held < Domain.Coaching.PersonalCoach.WorkShareFailed * planned)));
 }

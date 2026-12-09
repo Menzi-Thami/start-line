@@ -79,6 +79,7 @@ public static class DependencyInjection
         AddReminders(services);
         services.AddOptions<PrivateCoachPilot.PrivateCoachPilotOptions>().BindConfiguration(PrivateCoachPilot.PrivateCoachPilotOptions.SectionName);
         services.AddSingleton<Application.Features.PrivateCoachPilot.IPrivateCoachPilotSettings, PrivateCoachPilot.PrivateCoachPilotSettings>();
+        services.AddHostedService<PrivateCoachPilot.PrivateCoachPilotWorker>();
         services.AddSingleton<Application.Features.PrivateCoachPilot.IPrivateCoachPilotProofs, PrivateCoachPilot.DataProtectionPrivateCoachPilotProofs>();
 
         return services;

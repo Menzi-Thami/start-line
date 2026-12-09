@@ -34,6 +34,13 @@ public class PrivateCoachPilotRevisionTests
     {
         var plan = Plan();
         plan.PilotConsent.ShouldBe(new PrivateCoachPilotConsent());
+        System.Text.Json.JsonSerializer.Deserialize<PrivateCoachPilotConsent>("{\"AssistantAccess\":true,\"AutoEase\":true}")
+            .ShouldBe(new PrivateCoachPilotConsent(true, true, false));
+        Should.Throw<DomainException>(() => plan.SetPilotConsent(false, false, true));
+        plan.SetPilotConsent(true, false, true);
+        plan.PilotConsent.AssistantApply.ShouldBeTrue();
+        plan.SetPilotConsent(false, false);
+        plan.PilotConsent.AssistantApply.ShouldBeFalse();
         plan.SetPilotConsent(false, true);
         plan.PilotConsent.ShouldBe(new PrivateCoachPilotConsent(false, true));
         plan.SetPilotConsent(true, true);

@@ -6174,10 +6174,14 @@ export interface components {
             assistantAccess: boolean;
             /** @default false */
             autoEase: boolean;
+            /** @default false */
+            assistantApply: boolean;
         };
         PrivateCoachPilotConsentRequest: {
             assistantAccess: boolean;
             autoEase: boolean;
+            /** @default false */
+            assistantApply: boolean;
         };
         PrivateCoachPilotDto: {
             /** Format: uuid */
@@ -7017,6 +7021,9 @@ export interface components {
             /** Format: date */
             movedFrom?: null | string;
             type?: null | components["schemas"]["SessionType"];
+            reason?: null | string;
+            /** @default false */
+            assistant: boolean;
         };
         SessionStepDto: {
             kind: components["schemas"]["StepKind"];

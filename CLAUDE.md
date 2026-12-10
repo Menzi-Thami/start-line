@@ -195,3 +195,7 @@ opt-in; assistant writes require separate consent, with earned progression also 
 updates preserve the same private plan, and owner-stated travel uses the existing rest/restore rules.
 Calibration remains owner-reviewed and the race goal stays fixed. The pilot is the only automatic prescription writer. See
 [docs/personal-coach.md](docs/personal-coach.md) and [docs/private-coach-pilot.md](docs/private-coach-pilot.md).
+
+The private pilot owner has additionally required weekly, recording-led review for the next Monday training week.
+That follow-up is not implemented by `2190d3f`; see [the tasks and acceptance matrix](docs/design/private-coach-weekly-review.md)
+before staging PR #368. Do not mistake the existing 15-minute feedback writer for the requested weekly data-led coach.

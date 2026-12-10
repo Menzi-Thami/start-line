@@ -5,7 +5,20 @@ hold appropriate training, and ease genuinely missed targets or fatigue. This su
 scope and its Garmin dependency. Follow [the current contract](../private-coach-pilot.md), [AGENTS.md](../../AGENTS.md)
 and [how-we-ship.md](../how-we-ship.md). The feature stays private to one configured owner and disabled by default.
 
-## Implemented
+## Required before staging: weekly review led by recorded data
+
+The owner has refined the requirement: collect training data through the week, review on Sunday evening/after the
+training week, and adjust the next Monday week or training block using recordings as the primary evidence. Optional
+feedback should supply missing context, not be a mandatory questionnaire for normal progression.
+
+**This is not implemented by `2190d3f`.** That implementation can apply midweek and requires RPE/target confirmation
+for progression. Follow [the concrete implementation tasks and acceptance matrix](../design/private-coach-weekly-review.md).
+The tasks include weekly scheduling/receipts, verified lap ingestion, a supported automated recording source,
+recording-led decisions without fabricated check-ins, next-week atomic updates, UI and regression sequences.
+Keep PR #368 draft and complete that work before the staging rollout below. The recorded green checks cover the
+existing implementation; they do not establish this follow-up. Do not describe the pilot as fully data-led yet.
+
+## Implemented at `2190d3f`
 
 - An independent startup/15-minute worker evaluates owner-authored RPE and explicit work-target confirmation. It does
   not require Garmin coaching, a model key or an open Claude/Codex conversation. MCP connects an assistant; the worker

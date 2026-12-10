@@ -9,6 +9,13 @@ MCP assistant can also make separately consented bounded changes in place.
 This document describes the implementation, not evidence that the live owner's account or an external Claude client
 has been connected. Live configuration, staging acceptance and external OAuth onboarding are separate rollout steps.
 
+## Required weekly-review follow-up
+
+The owner now requires a Sunday evening/end-of-week review that prepares the next training week using recordings
+primarily, with optional feedback as context. The current implementation below remains feedback-led and can apply
+midweek. The [weekly recording-led implementation contract](design/private-coach-weekly-review.md) supersedes that
+cadence/evidence design as the required next work; it is not a claim that the new behavior is implemented.
+
 ## Runner experience
 
 Home and Plan show the private plan's **current training outlook**, with the saved goal shown separately. The Plan

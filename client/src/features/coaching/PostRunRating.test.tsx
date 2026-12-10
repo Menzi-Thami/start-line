@@ -12,7 +12,7 @@ const saved = (answers: Partial<CheckIn>): CheckIn => ({
   activityId: null, actualSessionType: null, distanceUnreported: false, isAdditional: false, updatedAt: '2026-11-24T18:00:00Z', ...answers,
 }) as CheckIn
 
-function setup(options: { entry?: CheckIn; pending?: boolean; save?: (answers: CheckInRequest) => Promise<void>; today?: string } = {}) {
+function setup(options: { entry?: CheckIn; pending?: boolean; save?: (answers: CheckInRequest) => Promise<void>; today?: string; session?: Session } = {}) {
   let entry = options.entry
   const saves: CheckInRequest[] = []
   const coach = (): SessionCoach => ({
@@ -30,11 +30,43 @@ function setup(options: { entry?: CheckIn; pending?: boolean; save?: (answers: C
   })
   const onFullForm = vi.fn()
   const onDismiss = vi.fn()
-  const view = () => <PostRunRating session={easy} coach={coach()} quickTick onFullForm={onFullForm} onDismiss={onDismiss} />
+  const view = () => <PostRunRating session={options.session ?? easy} coach={coach()} quickTick onFullForm={onFullForm} onDismiss={onDismiss} />
   const rendered = render(view())
   const rerender = () => rendered.rerender(view())
   return { saves, onFullForm, onDismiss, user: userEvent.setup() }
 }
+
+const privateIntervals: Session = { ...easy, type: 'Intervals', title: 'Controlled intervals', zone: 'Interval',
+  prescriptionId: 'synthetic-private-intervals', targetRpe: 7,
+  steps: [{ kind: 'Run', distanceKm: 1, durationSeconds: null, zone: 'Interval', fastestSecondsPerKm: 300,
+    slowestSecondsPerKm: 310, effort: 'Controlled', times: 1, steps: [] }] }
+
+it('saves explicit work-target completion with the private RPE, retains it after failure and lets the runner correct it', async () => {
+  const save = vi.fn().mockRejectedValueOnce(new Error('Synthetic save failed.')).mockResolvedValue(undefined)
+  const { user, saves } = setup({ session: privateIntervals, save })
+  expect(screen.getByText('Expected for controlled intervals: 7/10.')).toBeVisible()
+  await user.click(screen.getByRole('radio', { name: /^5,/ }))
+  await user.click(screen.getByRole('radio', { name: 'Yes, all work reps' }))
+  await user.click(screen.getByRole('button', { name: 'Save as planned' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic save failed.')
+  expect(screen.getByRole('radio', { name: 'Yes, all work reps' })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Save as planned' }))
+  expect(await screen.findByText('All work reps on target')).toBeVisible()
+  expect(saves[1]).toMatchObject({ status: 'Done', effort: 5, targetsMet: true, distanceKm: null, duration: null })
+  await user.click(screen.getByRole('button', { name: 'Edit feedback for Controlled intervals' }))
+  await user.click(screen.getByRole('radio', { name: 'Not all work reps' }))
+  await user.click(screen.getByRole('button', { name: 'Save as planned' }))
+  expect(await screen.findByText('Some work targets missed')).toBeVisible()
+  expect(saves[2]?.targetsMet).toBe(false)
+})
+
+it('leaves unknown private work targets unknown and does not ask easy runs to meet interval targets', async () => {
+  const { user, saves } = setup({ session: privateIntervals })
+  expect(screen.getByRole('radio', { name: 'Not sure' })).toBeChecked()
+  await user.click(screen.getByRole('radio', { name: /^5,/ }))
+  await user.click(screen.getByRole('button', { name: 'Save as planned' }))
+  expect(saves[0]?.targetsMet).toBeNull()
+})
 
 describe('the two-tap rating', () => {
   it('offers ten labelled effort choices, none chosen, with the expected range for the run', () => {

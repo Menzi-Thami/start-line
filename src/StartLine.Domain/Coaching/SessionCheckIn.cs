@@ -57,7 +57,8 @@ public sealed record CheckInAnswers(
     string? Note = null,
     SessionType? ActualSessionType = null,
     bool DistanceUnreported = false,
-    Guid? ActivityId = null);
+    Guid? ActivityId = null,
+    bool? TargetsMet = null);
 
 /// <summary>
 /// The runner's check-in on one planned run, the coach's main way of knowing how training is landing. A session is
@@ -115,6 +116,9 @@ public sealed class SessionCheckIn
     /// <summary>A link only; imported metrics are never copied into a permanent check-in.</summary>
     public Guid? ActivityId { get; private set; }
 
+    /// <summary>The runner's own assessment of the work targets, never inferred from GPS recovery slices.</summary>
+    public bool? TargetsMet { get; private set; }
+
     public bool IsAdditional { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -124,7 +128,7 @@ public sealed class SessionCheckIn
     /// <summary>Prevents a queued offline answer overwriting a change made on another device.</summary>
     public byte[] Version { get; private set; } = [];
 
-    public CheckInAnswers Answers => new(Status, Effort, Pain, PainArea, DistanceKm, Duration, Note, ActualSessionType, DistanceUnreported, ActivityId);
+    public CheckInAnswers Answers => new(Status, Effort, Pain, PainArea, DistanceKm, Duration, Note, ActualSessionType, DistanceUnreported, ActivityId, TargetsMet);
 
     /// <summary>
     /// A run that happened is rated 1–10. "Done" on its own is a tick: the runner says they ran it and nothing more, so it
@@ -187,6 +191,9 @@ public sealed class SessionCheckIn
         }
 
         var skipped = answers.Status == CheckInStatus.Skipped;
+        if (answers.TargetsMet == true && (answers.Status != CheckInStatus.Done
+            || answers.ActualSessionType is { } actualType && actualType != SessionType) || skipped && answers.TargetsMet is not null)
+            throw new DomainException("Only a completed workout can meet all work targets; a skipped run has no targets to assess.");
         if (skipped ? answers.Effort is not null : !EffortIsValid(answers.Status, answers.Effort))
         {
             throw new DomainException(skipped
@@ -230,6 +237,7 @@ public sealed class SessionCheckIn
         ActualSessionType = answers.ActualSessionType;
         DistanceUnreported = answers.DistanceUnreported;
         ActivityId = answers.ActivityId;
+        TargetsMet = answers.TargetsMet;
     }
 
     /// <summary>

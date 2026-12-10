@@ -24,6 +24,29 @@ function connection(online: boolean) {
 
 afterEach(() => { vi.restoreAllMocks() })
 
+it('keeps a work-target-only correction through offline save, reload and reconnect without acknowledging the old answer', async () => {
+  const original: CheckIn = { ...entry, id: 'planned-quality', isAdditional: false, targetsMet: true, effort: 5 }
+  let remote = original
+  const save = vi.fn(({ request }: { request: Request }) => request.json().then(body => {
+    remote = { ...original, ...body, version: 'version-two' }; return HttpResponse.json(remote)
+  }))
+  server.use(http.get('*/api/v1/me/plans/:id/check-ins', () => HttpResponse.json([remote])),
+    http.put('*/api/v1/me/plans/:id/check-ins/:date/:type', save))
+  const first = renderHook(() => useCheckIns('one'), { wrapper })
+  await waitFor(() => expect(first.result.current.ready).toBe(true))
+  connection(false)
+  await act(() => first.result.current.save(session, { ...answers, effort: 5, targetsMet: false }))
+  expect(first.result.current.entries[0]?.targetsMet).toBe(false)
+  expect(first.result.current.pending).toHaveLength(1)
+  first.unmount()
+  const second = renderHook(() => useCheckIns('one'), { wrapper })
+  await waitFor(() => expect(second.result.current.entries[0]?.targetsMet).toBe(false))
+  connection(true)
+  await waitFor(() => expect(second.result.current.pending).toHaveLength(0))
+  expect(save).toHaveBeenCalledOnce()
+  expect(remote.targetsMet).toBe(false)
+})
+
 it('keeps an additional run through offline save, edit, unmount, reload and reconnect, exactly once', async () => {
   let entries: CheckIn[] = []
   const save = vi.fn(() => { entries = [entry]; return HttpResponse.json(entry) })

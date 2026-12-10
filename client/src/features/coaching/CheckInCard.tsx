@@ -8,6 +8,8 @@ import { BODY_AREAS, checkInSummary, EFFORT_WORDS, EXPECTED_EFFORT, PAIN, STATUS
 import { RunResult } from './RunResult'
 import { RUN_TYPES } from './run-types'
 import type { SessionCoach } from './useCheckIns'
+import { PrivateWorkTargets } from './PrivateWorkTargets'
+import { hasPrivateWorkTargets } from './private-work-targets'
 
 interface Props {
   session: Session
@@ -52,6 +54,7 @@ export function CheckInCard({
   const [actualType, setActualType] = useState<SessionType | ''>(existing?.actualSessionType ?? '')
   const [activityId, setActivityId] = useState(existing?.distanceKm != null || existing?.duration ? '' : existing?.activityId ?? initialActivityId ?? '')
   const [effort, setEffort] = useState<number | null>(existing?.effort ?? null)
+  const [targetsMet, setTargetsMet] = useState<boolean | null>(existing?.targetsMet ?? null)
   const [pain, setPain] = useState<PainLevel>(existing?.pain ?? 'None')
   const [painArea, setPainArea] = useState<BodyArea | ''>(existing?.painArea ?? '')
   const [distance, setDistance] = useState(distanceIn(existing?.distanceKm, coach.units))
@@ -66,7 +69,7 @@ export function CheckInCard({
   if (session.date > coach.today) return null
 
   const skipped = status === 'Skipped'
-  const expected = EXPECTED_EFFORT[actualType || (status === 'SwappedForEasy' ? 'Easy' : session.type)]
+  const expected = !actualType && status === 'Done' && session.targetRpe != null ? session.targetRpe : EXPECTED_EFFORT[actualType || (status === 'SwappedForEasy' ? 'Easy' : session.type)]
   const distanceKm =
     distance.trim() === ''
       ? null
@@ -94,6 +97,7 @@ export function CheckInCard({
     setActualType(different ? 'Easy' : (existing?.actualSessionType ?? ''))
     setActivityId(existing?.distanceKm != null || existing?.duration ? '' : existing?.activityId ?? '')
     setEffort(existing?.effort ?? null)
+    setTargetsMet(existing?.targetsMet ?? null)
     setPain(existing?.pain ?? 'None')
     setPainArea(existing?.painArea ?? '')
     setDistance(distanceIn(existing?.distanceKm, coach.units))
@@ -140,6 +144,8 @@ export function CheckInCard({
           distanceUnreported: !skipped && (!!activityId || (distanceKm === null && seconds > 0) || (distanceKm === null && !!actualType)),
           activityId: skipped ? null : association || null,
           ...(!skipped && !activityId && association ? { independentMetrics: true } : {}),
+          ...(hasPrivateWorkTargets(session) && !additional ? { targetsMet: skipped ? null
+            : status === 'Done' && (!actualType || actualType === session.type) ? targetsMet : false } : {}),
         }),
       !skipped,
     )
@@ -171,6 +177,7 @@ export function CheckInCard({
               <RunResult entry={existing} runs={runs} units={coach.units} />
               <p className="check-in-summary">
                 <span>{checkInSummary(existing)}</span>
+                {existing.targetsMet != null && <span className="field-help">{existing.targetsMet ? 'All work reps on target' : 'Some work targets missed'}</span>}
                 <button type="button" className="link-button" onClick={() => start()} aria-label={`Change how ${session.title} went`}>
                   Change
                 </button>
@@ -189,6 +196,8 @@ export function CheckInCard({
         </div>
       ) : (
         <form className="check-in check-in-form" onSubmit={submit} aria-label={`How ${session.title} went`}>
+          {status === 'Done' && !additional && (!actualType || actualType === session.type) && hasPrivateWorkTargets(session)
+            && <PrivateWorkTargets value={targetsMet} onChange={setTargetsMet} disabled={busy} />}
           <h3>{additional ? 'Log an additional run' : 'Log your run'}</h3>
           {!additional && (
             <p className="field-help">
@@ -389,7 +398,7 @@ export function CheckInCard({
             </p>
           )}
           <p className="field-help">
-            Logging doesn’t change your upcoming training by itself.
+            {session.prescriptionId ? 'Your saved answers inform your private coach when you have enabled automatic reviews.' : 'Logging doesn’t change your upcoming training by itself.'}
           </p>
           <div className="submit-row">
             <button type="submit" className="button" disabled={busy || !ready}>

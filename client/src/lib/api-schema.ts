@@ -5503,6 +5503,7 @@ export interface components {
             /** Format: double */
             prescribedKm?: null | number;
             version?: null | string;
+            targetsMet?: null | boolean;
         };
         CheckInExportDto: {
             /** Format: uuid */
@@ -5529,6 +5530,7 @@ export interface components {
             expectedVersion?: null | string;
             /** @default false */
             expectMissing: boolean;
+            targetsMet?: null | boolean;
         };
         /** @enum {unknown} */
         CheckInStatus: "Done" | "CutShort" | "SwappedForEasy" | "Skipped";
@@ -6016,7 +6018,7 @@ export interface components {
             evidenceNotes?: string[];
         };
         /** @enum {unknown} */
-        PilotChangeKind: "EaseWeek" | "EaseSession" | "CalibratePaces" | "Undo";
+        PilotChangeKind: "EaseWeek" | "EaseSession" | "CalibratePaces" | "Undo" | "ProgressSession" | "EaseIntensity";
         PlanChapterDto: {
             /** Format: uuid */
             planId: string;
@@ -6134,6 +6136,15 @@ export interface components {
             effort: number;
             kind: components["schemas"]["PrivateBenchmarkKind"];
         };
+        PrivateCoachAssessmentDto: {
+            verdict: components["schemas"]["PrivateCoachVerdict"];
+            summary: string;
+            /** Format: date */
+            sessionDate: null | string;
+            /** Format: int32 */
+            evidenceCount: number;
+            automaticAllowed: boolean;
+        };
         PrivateCoachPilotApplyDto: {
             applied: boolean;
             reviewRequired: boolean;
@@ -6168,6 +6179,7 @@ export interface components {
             distanceKm: null | number;
             /** Format: double */
             durationSeconds: null | number;
+            targetsMet?: null | boolean;
         };
         PrivateCoachPilotConsent: {
             /** @default false */
@@ -6176,12 +6188,16 @@ export interface components {
             autoEase: boolean;
             /** @default false */
             assistantApply: boolean;
+            /** @default false */
+            autoProgress: boolean;
         };
         PrivateCoachPilotConsentRequest: {
             assistantAccess: boolean;
             autoEase: boolean;
             /** @default false */
             assistantApply: boolean;
+            /** @default false */
+            autoProgress: boolean;
         };
         PrivateCoachPilotDto: {
             /** Format: uuid */
@@ -6194,6 +6210,7 @@ export interface components {
             checkIns: components["schemas"]["PrivateCoachPilotCheckInDto"][];
             uploads: components["schemas"]["PrivateCoachPilotUploadDto"][];
             latestReview: null | components["schemas"]["PersonalWeekReview"];
+            assessment?: null | components["schemas"]["PrivateCoachAssessmentDto"];
         };
         PrivateCoachPilotPreviewDto: {
             token: string;
@@ -6263,6 +6280,8 @@ export interface components {
             /** Format: int32 */
             averageHeartRate: null | number;
         };
+        /** @enum {unknown} */
+        PrivateCoachVerdict: "Hold" | "Progress" | "Ease";
         PrivateGymCompletion: {
             /** Format: uuid */
             sessionId: string;

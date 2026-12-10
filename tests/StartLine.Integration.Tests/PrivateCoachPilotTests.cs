@@ -35,7 +35,7 @@ public class PrivateCoachPilotTests
 
     private sealed record Runner(HttpClient Client, Guid RunnerId, Guid? PlanId, string Subject);
 
-    private static async Task<Runner> SignedUp(PilotFactory factory, bool privatePlan = true, string timeZone = "Etc/UTC", bool shortFirstQuality = false, bool laterQuality = false)
+    private static async Task<Runner> SignedUp(PilotFactory factory, bool privatePlan = true, string timeZone = "Etc/UTC", bool shortFirstQuality = false, bool laterQuality = false, bool progressEvidence = false)
     {
         var subject = Guid.NewGuid().ToString(); var client = factory.CreateClient().As(subject);
         var profile = await Json(await client.PutAsJsonAsync(Url("/api/v1/me"), new
@@ -66,14 +66,22 @@ public class PrivateCoachPilotTests
             later["type"] = "Tempo"; later["targetRpe"] = 7; later["zone"] = "Tempo";
             later["steps"]![0]!["zone"] = "Tempo"; later["steps"]![0]!["distanceKm"] = 7;
         }
+        if (progressEvidence)
+            foreach (var date in new[] { "2026-10-08", "2026-10-11", "2026-10-15", "2026-10-18", "2026-10-20" })
+            {
+                var session = payload["prescription"]!["sessions"]!.AsArray().Single(s => s!["date"]!.GetValue<string>() == date && s["type"]!.GetValue<string>() != "Strength")!;
+                session["type"] = "Tempo"; session["targetRpe"] = 7; session["zone"] = "Tempo";
+                session["steps"]![0]!["zone"] = "Tempo";
+                session["steps"]![0]!["fastestSecondsPerKm"] = 315; session["steps"]![0]!["slowestSecondsPerKm"] = 325;
+            }
         var preview = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/private-prescriptions/preview"), payload));
         var active = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/private-prescriptions/{preview.GetProperty("importId").GetGuid()}/activate"),
             new { token = preview.GetProperty("token").GetString(), consentToReplace = true }));
         return new(client, runnerId, active.GetProperty("planId").GetGuid(), subject);
     }
 
-    private static Task<HttpResponseMessage> Consent(HttpClient client, bool assistantAccess, bool autoEase = false, bool assistantApply = false) =>
-        client.PutAsJsonAsync(Url(Pilot + "/consent"), new { assistantAccess, autoEase, assistantApply });
+    private static Task<HttpResponseMessage> Consent(HttpClient client, bool assistantAccess, bool autoEase = false, bool assistantApply = false, bool autoProgress = false) =>
+        client.PutAsJsonAsync(Url(Pilot + "/consent"), new { assistantAccess, autoEase, assistantApply, autoProgress });
 
     private static Task<HttpResponseMessage> Benchmark(HttpClient client, string date = "2026-10-07", int elapsedSeconds = 1500, int effort = 9, double distanceKm = 5) =>
         client.PostAsJsonAsync(Url(Pilot + "/benchmarks"), new { date, distanceKm, elapsedSeconds, effort, kind = "Benchmark" });
@@ -473,6 +481,112 @@ public class PrivateCoachPilotTests
         }
         factory.Time.Advance(TimeSpan.FromDays(5));
         (await AutoReview(factory)).ShouldBeFalse();
+    }
+
+    private static async Task<JsonElement> QualityFeedback(Runner owner, string date, bool? met, int? effort = 5) =>
+        await Json(await owner.Client.PutAsJsonAsync(Url($"{Plans}/{owner.PlanId}/check-ins/{date}/Tempo"),
+            new { status = "Done", effort, targetsMet = met }));
+
+    [Fact]
+    public async Task Comfortable_target_success_progresses_then_later_missed_targets_reduce_intensity_on_the_same_plan_without_Garmin()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory, progressEvidence: true); factory.Allow(owner.RunnerId);
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+        await Json(await Consent(owner.Client, false, true, autoProgress: true));
+        (await QualityFeedback(owner, "2026-10-08", true)).GetProperty("targetsMet").GetBoolean().ShouldBeTrue();
+        await QualityFeedback(owner, "2026-10-11", true);
+        var original = await Plan(owner.Client, owner.PlanId!.Value);
+        var assessment = (await Context(owner.Client)).GetProperty("assessment");
+        assessment.GetProperty("verdict").GetString().ShouldBe("Progress");
+        assessment.GetProperty("automaticAllowed").GetBoolean().ShouldBeTrue();
+        (await AutoReview(factory)).ShouldBeTrue();
+        (await AutoReview(factory)).ShouldBeFalse();
+        var progressed = await Plan(owner.Client, owner.PlanId.Value);
+        On(progressed, "2026-10-15").GetProperty("steps")[0].GetProperty("fastestSecondsPerKm").GetDouble().ShouldBe(312);
+        On(progressed, "2026-10-08").GetRawText().ShouldBe(On(original, "2026-10-08").GetRawText());
+        progressed.GetProperty("paces").GetRawText().ShouldBe(original.GetProperty("paces").GetRawText());
+        var context = await Context(owner.Client); context.GetProperty("planId").GetGuid().ShouldBe(owner.PlanId.Value);
+        context.GetProperty("revisions")[0].GetProperty("kind").GetString().ShouldBe("ProgressSession");
+        context.GetProperty("assessment").GetProperty("verdict").GetString().ShouldBe("Hold");
+        var calendar = await owner.Client.GetStringAsync(Url($"/api/v1/me/private-prescriptions/plans/{owner.PlanId}/calendar.ics"));
+        calendar.ShouldContain("5:12");
+        var fit = await owner.Client.GetAsync(Url($"{Plans}/{owner.PlanId}/sessions/2026-10-15/Tempo/workout.fit"));
+        fit.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (var stream = new MemoryStream(await fit.Content.ReadAsByteArrayAsync()))
+        {
+            var decoder = new Decode(); decoder.CheckIntegrity(stream).ShouldBeTrue(); stream.Position = 0;
+            var broadcaster = new MesgBroadcaster(); var stages = new List<WorkoutStepMesg>();
+            broadcaster.WorkoutStepMesgEvent += (_, e) => stages.Add((WorkoutStepMesg)e.mesg);
+            decoder.MesgEvent += broadcaster.OnMesg; decoder.MesgDefinitionEvent += broadcaster.OnMesgDefinition;
+            decoder.Read(stream).ShouldBeTrue();
+            stages[0].GetCustomTargetSpeedHigh()!.Value.ShouldBe(1000f / 312, .001f);
+        }
+        var export = await GetJson(owner.Client, "/api/v1/me/export");
+        export.GetProperty("checkIns").EnumerateArray().All(c => c.GetProperty("checkIn").GetProperty("targetsMet").GetBoolean()).ShouldBeTrue();
+
+        factory.Time.Advance(TimeSpan.FromDays(5));
+        (await AutoReview(factory)).ShouldBeFalse(); // Consumed successes cannot ratchet the next workout again.
+        await QualityFeedback(owner, "2026-10-15", false, 7);
+        await QualityFeedback(owner, "2026-10-18", false, 7);
+        (await Context(owner.Client)).GetProperty("assessment").GetProperty("verdict").GetString().ShouldBe("Ease");
+        (await AutoReview(factory)).ShouldBeTrue();
+        var eased = await Plan(owner.Client, owner.PlanId.Value);
+        On(eased, "2026-10-20").GetProperty("type").GetString().ShouldBe("Tempo");
+        On(eased, "2026-10-20").GetProperty("steps")[0].GetProperty("fastestSecondsPerKm").GetDouble().ShouldBe(318);
+        eased.GetProperty("paces").GetRawText().ShouldBe(original.GetProperty("paces").GetRawText());
+        (await Context(owner.Client)).GetProperty("revisions")[0].GetProperty("kind").GetString().ShouldBe("EaseIntensity");
+    }
+
+    [Fact]
+    public async Task Assistant_progression_needs_separate_permission_and_fresh_target_confirmation_then_retries_and_undo_keep_the_plan_identity()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory, progressEvidence: true); factory.Allow(owner.RunnerId);
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+        await Json(await Consent(owner.Client, true, true, assistantApply: true));
+        await QualityFeedback(owner, "2026-10-08", true); await QualityFeedback(owner, "2026-10-11", true);
+        var original = await Plan(owner.Client, owner.PlanId!.Value);
+        var sessionId = On(original, "2026-10-15").GetProperty("prescriptionId").GetGuid();
+        var request = new PrivateCoachPilotPreviewRequest(PilotChangeKind.ProgressSession, "Synthetic comfortable workout pattern", sessionId);
+        var preview = await AsAssistant(factory, owner, p => p.PreviewAsync(request, true, default));
+        preview.ReviewRequired.ShouldBeTrue();
+        var denied = await AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default));
+        denied.Applied.ShouldBeFalse(); denied.ReviewRequired.ShouldBeTrue();
+        await Json(await Consent(owner.Client, true, true, assistantApply: true, autoProgress: true));
+        preview = await AsAssistant(factory, owner, p => p.PreviewAsync(request, true, default)); preview.ReviewRequired.ShouldBeFalse();
+        await Json(await Consent(owner.Client, true, true, assistantApply: true));
+        await Should.ThrowAsync<ConflictException>(() => AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default)));
+        await Json(await Consent(owner.Client, true, true, assistantApply: true, autoProgress: true));
+        preview = await AsAssistant(factory, owner, p => p.PreviewAsync(request, true, default));
+        await QualityFeedback(owner, "2026-10-11", false);
+        await Should.ThrowAsync<ConflictException>(() => AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default)));
+        await QualityFeedback(owner, "2026-10-11", true);
+        preview = await AsAssistant(factory, owner, p => p.PreviewAsync(request, true, default));
+        var saved = await AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default)); saved.Applied.ShouldBeTrue();
+        var retry = await AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default)); retry.RevisionId.ShouldBe(saved.RevisionId);
+        (await AutoReview(factory)).ShouldBeFalse();
+        (await AsAssistant(factory, owner, p => p.ReadContextAsync(true, default))).Revisions.Count.ShouldBe(1);
+        await Json(await owner.Client.PostAsJsonAsync(Url(Pilot + "/undo"), new { revisionId = saved.RevisionId }));
+        On(await Plan(owner.Client, owner.PlanId.Value), "2026-10-15").GetRawText().ShouldBe(On(original, "2026-10-15").GetRawText());
+        (await AutoReview(factory)).ShouldBeFalse();
+        factory.Time.Advance(TimeSpan.FromDays(5));
+        (await AutoReview(factory)).ShouldBeFalse();
+        (await Context(owner.Client)).GetProperty("planId").GetGuid().ShouldBe(owner.PlanId.Value);
+    }
+
+    [Fact]
+    public async Task Old_easing_permission_alone_cannot_increase_intensity_and_unknown_work_targets_are_not_failures()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory, progressEvidence: true); factory.Allow(owner.RunnerId);
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
+        await Json(await Consent(owner.Client, false, true));
+        await QualityFeedback(owner, "2026-10-08", true); await QualityFeedback(owner, "2026-10-11", true);
+        (await AutoReview(factory)).ShouldBeFalse();
+        var consent = (await Context(owner.Client)).GetProperty("consent"); consent.GetProperty("autoProgress").GetBoolean().ShouldBeFalse();
+        await Json(await Consent(owner.Client, false, true, autoProgress: true));
+        await QualityFeedback(owner, "2026-10-11", null);
+        (await Context(owner.Client)).GetProperty("assessment").GetProperty("verdict").GetString().ShouldBe("Hold");
+        (await AutoReview(factory)).ShouldBeFalse();
+        (await Context(owner.Client)).GetProperty("revisions").GetArrayLength().ShouldBe(0);
     }
 
     [Fact]

@@ -190,6 +190,8 @@ runner's own weekly coach for their private prescription, from their own Garmin 
 switch it on for one runner ID. Rules only (no AI); at most one small change a week, made in place on future sessions
 only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). For the configured private pilot owner, this Garmin review
 is optional and advisory. The private pilot runs its own 15-minute feedback review without Garmin configuration;
-its separate assistant-write consent permits typed, bounded easing and owner-stated travel breaks over MCP.
+it can progress, hold or ease from owner RPE and explicit work-target feedback. Automatic progression has its own
+opt-in; assistant writes require separate consent, with earned progression also respecting that opt-in. Typed MCP
+updates preserve the same private plan, and owner-stated travel uses the existing rest/restore rules.
 Calibration remains owner-reviewed and the race goal stays fixed. The pilot is the only automatic prescription writer. See
 [docs/personal-coach.md](docs/personal-coach.md) and [docs/private-coach-pilot.md](docs/private-coach-pilot.md).

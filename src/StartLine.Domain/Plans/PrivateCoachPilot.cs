@@ -6,10 +6,11 @@ using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Plans;
 
-public enum PilotChangeKind { EaseWeek, EaseSession, CalibratePaces, Undo }
+public enum PilotChangeKind { EaseWeek, EaseSession, CalibratePaces, Undo, ProgressSession, EaseIntensity }
 
-/// <summary>Separate permissions for assistant context, feedback-driven easing and bounded assistant writes.</summary>
-public sealed record PrivateCoachPilotConsent(bool AssistantAccess = false, bool AutoEase = false, bool AssistantApply = false);
+/// <summary>Separate permissions for assistant context, automatic easing/progression and bounded assistant writes.</summary>
+public sealed record PrivateCoachPilotConsent(bool AssistantAccess = false, bool AutoEase = false, bool AssistantApply = false,
+    bool AutoProgress = false);
 
 /// <summary>A durable receipt and the exact prescription values needed for a safe, explicit undo.</summary>
 public sealed record PrivateCoachPilotRevision(Guid Id, DateTimeOffset At, PilotChangeKind Kind, string Reason,
@@ -27,6 +28,8 @@ public static partial class PrivateCoachPilotRevisionRules
     public const int HorizonDays = 14;
     public const int MaxPaceShiftSeconds = 8;
     public const double MinimumWrittenShare = 0.85;
+    public const int IntensityStepSeconds = 3;
+    public const double MaximumIntensityChange = 0.10;
 
     public static PrivatePrescription Propose(PrivatePrescription current, PrivatePrescription written,
         PilotChangeKind kind, DateOnly today, IReadOnlySet<DateOnly> protectedDates,
@@ -37,7 +40,51 @@ public static partial class PrivateCoachPilotRevisionRules
             throw new DomainException("The pilot keeps the last 14 days before the race unchanged.");
         var protectedDays = protectedDates.Concat(current.Sessions.Where(s => s.Date >= race.Date.AddDays(-TaperDays)).Select(s => s.Date)).ToHashSet();
         PrivatePrescription revised;
-        if (kind == PilotChangeKind.CalibratePaces)
+        if (kind is PilotChangeKind.ProgressSession or PilotChangeKind.EaseIntensity)
+        {
+            var target = current.Sessions.SingleOrDefault(s => s.Id == sessionId);
+            if (target is null || target.Date <= today || target.Date >= today.AddDays(HorizonDays)
+                || protectedDays.Contains(target.Date) || !PrivateCoachReadiness.IsQuality(target)
+                || weekStart is not null || paceShiftSeconds is not null)
+                throw new DomainException("Choose an eligible future paced quality session in the next two weeks.");
+            var shift = kind == PilotChangeKind.ProgressSession ? IntensityStepSeconds : -IntensityStepSeconds;
+            var original = written.Sessions.Single(s => s.Id == target.Id);
+            PrivateStep ShiftWork(PrivateStep step, PrivateStep baseline)
+            {
+                if (step.Kind == StepKind.Repeat)
+                    return step with { Steps = [.. step.Steps.Zip(baseline.Steps).Select(pair => ShiftWork(pair.First, pair.Second))] };
+                if (!PrivateCoachReadiness.IsWork(step)) return step;
+                var fast = step.FastestSecondsPerKm!.Value - shift;
+                var slow = step.SlowestSecondsPerKm!.Value - shift;
+                if (fast < 90 || slow > 1800 || Math.Abs(shift) > step.FastestSecondsPerKm.Value * 0.02
+                    || fast < baseline.FastestSecondsPerKm!.Value * (1 - MaximumIntensityChange)
+                    || slow > baseline.SlowestSecondsPerKm!.Value * (1 + MaximumIntensityChange))
+                    throw new DomainException("Work pace changes gradually, within 10% of the written workout. Keep this target until more training is reviewed.");
+                return step with
+                {
+                    FastestSecondsPerKm = fast,
+                    SlowestSecondsPerKm = slow,
+                    Effort = ShiftQuotedPaces(step.Effort, [step], shift)
+                };
+            }
+            if (!SameMeasuredWork(original, target))
+                throw new DomainException("Keep the measured workout structure before changing its intensity.");
+            var note = ShiftQuotedPaces(target.Notes, target.Steps, shift);
+            var previousNotes = string.Join('\n', (note ?? "").Split('\n').Where(line => !line.StartsWith("Coach update:", StringComparison.Ordinal)));
+            var instruction = kind == PilotChangeKind.ProgressSession
+                ? "Coach update: Work reps are 3 seconds/km quicker after repeated comfortable, on-target sessions. Keep the same recoveries."
+                : "Coach update: Work reps are 3 seconds/km easier after repeated missed targets. Keep the same reps and recoveries.";
+            if (previousNotes.Length + instruction.Length + 1 > 1000)
+                throw new DomainException("Keep the current workout until its long instructions can be reviewed without losing any guidance.");
+            var changed = target with
+            {
+                Steps = [.. target.Steps.Zip(original.Steps).Select(pair => ShiftWork(pair.First, pair.Second))],
+                Title = ShiftQuotedPaces(target.Title, target.Steps, shift)!,
+                Notes = string.IsNullOrWhiteSpace(previousNotes) ? instruction : $"{previousNotes}\n{instruction}"
+            };
+            revised = current with { Sessions = [.. current.Sessions.Select(s => s.Id == target.Id ? changed : s)] };
+        }
+        else if (kind == PilotChangeKind.CalibratePaces)
         {
             if (paceShiftSeconds is not { } shift || shift == 0 || Math.Abs((long)shift) > MaxPaceShiftSeconds
                 || sessionId is not null || weekStart is not null)

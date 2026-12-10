@@ -28,7 +28,7 @@ public interface IPrivateCoachPilotProofs
     string Unprotect(string token);
 }
 
-public sealed record PrivateCoachPilotConsentRequest(bool AssistantAccess, bool AutoEase, bool AssistantApply = false);
+public sealed record PrivateCoachPilotConsentRequest(bool AssistantAccess, bool AutoEase, bool AssistantApply = false, bool AutoProgress = false);
 public sealed record PrivateCoachPilotAvailabilityRequest(DateOnly From, DateOnly Until, string Reason);
 public sealed record PrivateCoachPilotAvailabilityDto(bool Applied, string Message, IReadOnlyList<DateOnly> Dates, TrainingPlanDto Plan);
 public sealed record PrivateCoachPilotBenchmarkRequest(DateOnly Date, double DistanceKm, int ElapsedSeconds, int Effort, PrivateBenchmarkKind Kind);
@@ -42,12 +42,17 @@ public sealed record PrivateCoachPilotRevisionDto(Guid Id, DateTimeOffset At, Pi
     public bool Automatic { get; init; }
 }
 public sealed record PrivateCoachPilotCheckInDto(DateOnly Date, SessionType SessionType, CheckInStatus Status,
-    int? Effort, PainLevel Pain, double? DistanceKm, double? DurationSeconds);
+    int? Effort, PainLevel Pain, double? DistanceKm, double? DurationSeconds, bool? TargetsMet = null);
+public sealed record PrivateCoachAssessmentDto(PrivateCoachVerdict Verdict, string Summary, DateOnly? SessionDate,
+    int EvidenceCount, bool AutomaticAllowed);
 public sealed record PrivateCoachPilotUploadDto(DateOnly Date, double DistanceKm, double ElapsedSeconds, int? AverageHeartRate);
 public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent Consent,
     IReadOnlyList<PrivateBenchmarkResult> Benchmarks, PrivateTrainingOutlook Outlook, TrainingPlanDto Plan,
     IReadOnlyList<PrivateCoachPilotRevisionDto> Revisions, IReadOnlyList<PrivateCoachPilotCheckInDto> CheckIns,
-    IReadOnlyList<PrivateCoachPilotUploadDto> Uploads, PersonalWeekReview? LatestReview);
+    IReadOnlyList<PrivateCoachPilotUploadDto> Uploads, PersonalWeekReview? LatestReview)
+{
+    public PrivateCoachAssessmentDto? Assessment { get; init; }
+}
 public sealed record PrivateCoachPilotPreviewDto(string Token, DateTimeOffset ExpiresAt, bool ReviewRequired,
     string Summary, TrainingPlanDto Before, TrainingPlanDto Proposed, string Reason, bool FromAssistant);
 public sealed record PrivateCoachPilotApplyDto(bool Applied, bool ReviewRequired, Guid? RevisionId, string Message, PrivateCoachPilotDto Context);
@@ -85,7 +90,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     public async Task<PrivateCoachPilotDto> SetConsentAsync(PrivateCoachPilotConsentRequest input, CancellationToken cancellationToken)
     {
         var access = await RequireAsync(false, true, cancellationToken);
-        access.Saved.SetPilotConsent(input.AssistantAccess, input.AutoEase, input.AssistantApply);
+        access.Saved.SetPilotConsent(input.AssistantAccess, input.AutoEase, input.AssistantApply, input.AutoProgress);
         await SaveAsync(cancellationToken);
         return await ContextAsync(access, cancellationToken);
     }
@@ -111,13 +116,15 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     {
         var access = await RequireAsync(assistant, true, cancellationToken);
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
-        var revised = Propose(access, input, protectedDates);
+        var proposal = await ProposeAsync(access, input, protectedDates, cancellationToken);
+        var revised = proposal.Prescription;
         var expires = access.Now.Add(PreviewLifetime);
         var proof = new Proof(access.Runner.Id, access.Saved.Id, access.Today, expires,
             await FingerprintAsync(access, protectedDates, cancellationToken), input, Guid.NewGuid(), assistant);
         var before = builder.Build(access.Saved, paceDate: access.Today);
         return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires,
-            input.Kind == PilotChangeKind.CalibratePaces || assistant && (!access.Saved.PilotConsent.AssistantApply || AutomaticChangeThisWeek(access)),
+            input.Kind == PilotChangeKind.CalibratePaces || assistant && (!access.Saved.PilotConsent.AssistantApply
+                || input.Kind == PilotChangeKind.ProgressSession && !access.Saved.PilotConsent.AutoProgress || AutomaticChangeThisWeek(access)),
             Summary(input), before, Describe(access, revised), input.Reason.Trim(), assistant);
     }
 
@@ -134,7 +141,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         if (proof.Fingerprint != await FingerprintAsync(access, protectedDates, cancellationToken)) throw Changed();
-        var revised = Propose(access, proof.Request, protectedDates);
+        var revised = (await ProposeAsync(access, proof.Request, protectedDates, cancellationToken)).Prescription;
         return new(token, proof.ExpiresAt, true, Summary(proof.Request), builder.Build(access.Saved, paceDate: access.Today),
             Describe(access, revised), proof.Request.Reason.Trim(), proof.FromAssistant);
     }
@@ -152,13 +159,17 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         if (proof.Fingerprint != await FingerprintAsync(access, protectedDates, cancellationToken)) throw Changed();
-        var revised = Propose(access, proof.Request, protectedDates);
-        if (assistant && (!access.Saved.PilotConsent.AssistantApply || !proof.FromAssistant || proof.Request.Kind == PilotChangeKind.CalibratePaces))
+        var proposal = await ProposeAsync(access, proof.Request, protectedDates, cancellationToken);
+        var revised = proposal.Prescription;
+        if (assistant && (!access.Saved.PilotConsent.AssistantApply || !proof.FromAssistant || proof.Request.Kind == PilotChangeKind.CalibratePaces
+            || proof.Request.Kind == PilotChangeKind.ProgressSession && !access.Saved.PilotConsent.AutoProgress))
             return new(false, true, null, "Only the owner can apply this. Give them the preview's review link: it opens this exact proposal in Taperday, where they can check it and choose Apply.", await ContextAsync(access, cancellationToken, assistant: true));
         if (assistant && AutomaticChangeThisWeek(access))
             return new(false, true, null, "An automatic change was already made this local week. Ask the owner to review any further change.", await ContextAsync(access, cancellationToken, assistant: true));
         var revision = MakeRevision(access, revised, proof.ReceiptId, proof.Request.Kind, proof.Request.Reason.Trim(), proof.FromAssistant, receiptHash);
-        if (assistant)
+        if (proposal.EvidenceIds.Count > 0)
+            revision = revision with { Automatic = assistant, EvidenceIds = proposal.EvidenceIds };
+        else if (assistant)
         {
             var feedbackIds = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id
                 && !c.IsAdditional && c.Status == CheckInStatus.Done && c.Effort != null
@@ -269,10 +280,24 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value)).ToHashSet();
     }
 
-    private PrivatePrescription Propose(Access access, PrivateCoachPilotPreviewRequest input, IReadOnlySet<DateOnly> protectedDates)
+    private sealed record Proposal(PrivatePrescription Prescription, IReadOnlyList<Guid> EvidenceIds);
+
+    private async Task<Proposal> ProposeAsync(Access access, PrivateCoachPilotPreviewRequest input,
+        IReadOnlySet<DateOnly> protectedDates, CancellationToken cancellationToken)
     {
         if (input is null || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 280 || input.Reason.Any(char.IsControl))
             throw new Domain.Common.DomainException("Give a short reason of 1–280 characters for the proposed change.");
+        IReadOnlyList<Guid> evidenceIds = [];
+        if (input.Kind is PilotChangeKind.ProgressSession or PilotChangeKind.EaseIntensity)
+        {
+            var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id
+                && c.Date >= access.Today.AddDays(-PrivateCoachReadiness.EvidenceWindowDays) && c.Date <= access.Today).ToListAsync(cancellationToken);
+            var readiness = PrivateCoachPolicy.Assess(access.Saved, entries, access.Today, protectedDates,
+                builder.BuildPlan(access.Saved, paceDate: access.Today));
+            if (readiness.Kind != input.Kind || readiness.SessionId != input.SessionId)
+                throw new Domain.Common.DomainException(readiness.Summary);
+            evidenceIds = readiness.EvidenceIds;
+        }
         if (input.Kind == PilotChangeKind.CalibratePaces)
         {
             var benchmark = access.Saved.PilotBenchmarks.SingleOrDefault(b => b.Id == input.BenchmarkId);
@@ -295,7 +320,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var revised = PrivateCoachPilotRevisionRules.Propose(access.Saved.Prescription!, access.Saved.WrittenForPilot(), input.Kind,
             access.Today, protectedDates, input.SessionId, input.WeekStart, input.PaceShiftSeconds);
         Validate(access, revised);
-        return revised;
+        return new(revised, evidenceIds);
     }
 
     private void Validate(Access access, PrivatePrescription revised)
@@ -315,18 +340,30 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     {
         var from = access.Today.AddDays(-42);
         var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id && c.Date >= from && c.Date <= access.Today)
-            .OrderByDescending(c => c.Date).Take(60).ToListAsync(cancellationToken);
+            .OrderByDescending(c => c.Date).ToListAsync(cancellationToken);
         var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today)
             .OrderByDescending(a => a.LocalDate).Take(60).ToListAsync(cancellationToken);
         // Provider-derived Garmin disclosure has not been verified for this pilot. Keep it in the owner app only.
         var latest = assistant ? null : await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)
             .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
+        var readiness = PrivateCoachPolicy.Assess(access.Saved, entries, access.Today, await ProtectedDatesAsync(access, cancellationToken),
+            builder.BuildPlan(access.Saved, paceDate: access.Today));
+        var weeklyLimit = AutomaticChangeThisWeek(access);
+        if (weeklyLimit) readiness = PrivateCoachReadiness.Hold("Your coach already made this local week's adjustment. Follow the updated targets; the next change needs fresh workout evidence.");
+        var automaticAllowed = !weeklyLimit && (readiness.Verdict == PrivateCoachVerdict.Progress
+            ? access.Saved.PilotConsent.AutoProgress : readiness.Verdict == PrivateCoachVerdict.Ease && access.Saved.PilotConsent.AutoEase);
         return new(access.Saved.Id, access.Saved.PilotConsent, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
             PrivateTrainingOutlook.Assess(access.Saved.Inputs.DistanceKm!.Value, (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, access.Saved.PilotBenchmarks),
             builder.Build(access.Saved, paceDate: access.Today),
-            access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic || r.Assistant).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
-            entries.Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds)).ToList(),
-            uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest);
+            access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic || r.Assistant
+                || r.Kind is PilotChangeKind.ProgressSession or PilotChangeKind.EaseIntensity).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
+            entries.Take(60).Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds, c.TargetsMet)).ToList(),
+            uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)
+        {
+            Assessment = new(readiness.Verdict, readiness.Summary,
+            readiness.SessionId is { } sessionId ? access.Saved.Prescription!.Sessions.Single(s => s.Id == sessionId).Date : null,
+            readiness.EvidenceIds.Count, automaticAllowed)
+        };
     }
 
     private static PrivateCoachPilotRevision MakeRevision(Access access, PrivatePrescription revised, Guid id, PilotChangeKind kind,
@@ -382,6 +419,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     {
         PilotChangeKind.EaseWeek => "Ease eligible future easy and long runs by at most 15% of the written plan. Logged sessions, gym and taper stay fixed.",
         PilotChangeKind.EaseSession => "Replace one eligible future quality session with an easy run, keeping at least 85% of its written distance.",
+        PilotChangeKind.ProgressSession => "Progress the next comparable work reps by 3 seconds/km after repeated comfortable, on-target workouts. Keep the same reps and recovery.",
+        PilotChangeKind.EaseIntensity => "Make the next comparable work reps 3 seconds/km easier after repeated missed targets. Keep the session's purpose, reps and recovery.",
         _ => "Calibrate Tempo and Interval only by at most 8 seconds/km from your hard result. Your race goal and Race pace band stay fixed. Owner review required.",
     };
 }

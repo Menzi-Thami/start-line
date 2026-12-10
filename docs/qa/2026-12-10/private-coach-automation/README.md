@@ -1,5 +1,8 @@
 # Private coaching automation verification
 
+> Historical evidence for initial commit `30816ac`. The owner subsequently expanded the pilot to Progress / Hold / Ease.
+> Use [the bidirectional evidence](../private-coach-bidirectional/README.md) and the PR's latest exact-head validation for that change.
+
 Branch: `feature/private-coach-automation`, based on production `95288d1`. Synthetic data only; disposable loopback
 SQL Server, injected clocks and local browser fixtures. No live account, Garmin configuration or real training plan
 was read or changed. The implementation PR records the final tested SHA, complete suite outcome and CI status.

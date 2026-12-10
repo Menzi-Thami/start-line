@@ -13,7 +13,7 @@ type Pilot = ReturnType<typeof usePrivateCoachPilot>
 export function PrivateCoachPilotPanel({ planId, today, units, controls = false, onPlanChanged }: {
   planId: string | null; today: string; units: Units; controls?: boolean; onPlanChanged?: (plan: TrainingPlan) => void
 }) {
-  const pilot = usePrivateCoachPilot(planId)
+  const pilot = usePrivateCoachPilot(planId, onPlanChanged)
   const [proposal, setProposal] = useState(pendingPilotProposal)
   const [proposalNotice, setProposalNotice] = useState<string | null>(null)
   if (pilot.state.kind === 'hidden' || pilot.state.kind === 'loading') return null
@@ -70,9 +70,10 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     finally { if (pilot.isCurrent()) setBusy(false) }
   }
   const editChange = (next: Partial<PrivatePilotChange>) => { setChange(value => ({ ...value, ...next })); setPreview(null); setNotice(null) }
-  const consent = (assistantAccess: boolean, autoEase: boolean, assistantApply = permissions.assistantApply ?? false) => {
+  const consent = (assistantAccess: boolean, autoEase: boolean, assistantApply = permissions.assistantApply ?? false,
+    autoProgress = permissions.autoProgress ?? false) => {
     if (busy) return
-    const requested = { assistantAccess, autoEase, assistantApply: assistantAccess && assistantApply }
+    const requested = { assistantAccess, autoEase, assistantApply: assistantAccess && assistantApply, autoProgress }
     setPreview(null); setPendingConsent(requested)
     void perform(async () => {
       try {
@@ -82,7 +83,9 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
           ? `Assistant access is ${requested.assistantAccess ? 'on' : 'off'}.`
           : requested.assistantApply !== (data.consent.assistantApply ?? false)
             ? `Assistant plan updates are ${requested.assistantApply ? 'on' : 'off'}.`
-            : `Automatic reviews are ${requested.autoEase ? 'on' : 'off'}.`
+            : requested.autoProgress !== (data.consent.autoProgress ?? false)
+              ? `Automatic progression is ${requested.autoProgress ? 'on' : 'off'}.`
+              : `Automatic easing is ${requested.autoEase ? 'on' : 'off'}.`
         setNotice({ text: `Saved. ${changed}`, at: 'permissions' })
       } finally { if (pilot.isCurrent()) setPendingConsent(null) }
     })
@@ -116,11 +119,18 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     <p className="field-help">A private pilot for your current plan. The outlook uses your recorded timed results. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
       <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked, permissions.autoEase)} /> Allow assistant access to this private coaching context</label>
-      <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow automatic reviews from my run feedback</label>
-      <label><input type="checkbox" checked={permissions.assistantApply ?? false} disabled={!permissions.assistantAccess} onChange={event => consent(permissions.assistantAccess, permissions.autoEase, event.target.checked)} /> Allow my assistant to ease workouts and apply my travel breaks</label>
-      <p className="field-help">Automatic reviews check how your runs felt every 15 minutes. They can make one easier training change a week, with runs at most 15% shorter. Garmin coaching is not required. Assistant access starts with viewing and suggesting; the extra permission lets it apply easier training and travel breaks. Pace changes still need your review and Apply here. Your race goal stays unchanged. You can withdraw each permission at any time.</p>
+      <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow my coach to ease training after repeated struggles</label>
+      <label><input type="checkbox" checked={permissions.autoProgress ?? false} onChange={event => consent(permissions.assistantAccess, permissions.autoEase, permissions.assistantApply, event.target.checked)} /> Allow my coach to progress workouts after repeated comfortable successes</label>
+      <label><input type="checkbox" checked={permissions.assistantApply ?? false} disabled={!permissions.assistantAccess} onChange={event => consent(permissions.assistantAccess, permissions.autoEase, event.target.checked)} /> Allow my assistant to apply training and travel updates within my permissions</label>
+      <p className="field-help">Your coach reviews feedback every 15 minutes and can progress, hold or ease training. Two comparable workouts must support an increase. Work pace moves by 3 seconds/km, with the same reps and recovery; recovery changes can shorten running by up to 15%. Only one automatic adjustment is made a week. Garmin coaching and an open assistant are not required. Your race goal stays unchanged. You can withdraw each permission at any time.</p>
     </fieldset>
     {saved('permissions')}
+    {data.assessment && <section className="callout" aria-label="Your coach’s assessment">
+      <h3>{data.assessment.verdict === 'Progress' ? 'Ready to progress' : data.assessment.verdict === 'Ease' ? 'Time to ease the next workout' : 'Holding the current plan'}</h3>
+      <p>{data.assessment.summary}</p>
+      {data.assessment.sessionDate && <p>Next eligible workout: {formatDate(data.assessment.sessionDate)}.</p>}
+      {data.assessment.verdict !== 'Hold' && !data.assessment.automaticAllowed && <p className="field-help">Automatic {data.assessment.verdict === 'Progress' ? 'progression' : 'easing'} is off. Enable its permission above to let your coach apply this assessment.</p>}
+    </section>}
     <details className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
       <p className="field-help">Record the measured hard block’s elapsed time. Keep warm-up and cool-down outside that time. Use a hard effort of 8–10 out of 10; easy runs do not establish race fitness. The outlook needs a result of at least 3 km from the last 42 days.</p>
       {data.benchmarks.length > 0 && <ul className="private-pilot-results">{data.benchmarks.map(item => <li key={item.id}><span>{formatDate(item.date)} · {item.kind === 'Race' ? 'Race' : 'Benchmark'} · {formatDistance(item.distanceKm, units)} · {formatDuration(item.elapsedSeconds)} elapsed · Effort {item.effort}/10</span><button type="button" className="link-button" disabled={busy} aria-label={`Remove ${item.kind.toLowerCase()} on ${formatDate(item.date)}`} onClick={() => void perform(async () => { accept(await pilot.run((token, signal) => api.me.privateCoachPilot.removeBenchmark(token, item.id, signal))); setPreview(null); setNotice({ text: 'Timed result removed.', at: 'results' }) })}>Remove</button></li>)}</ul>}

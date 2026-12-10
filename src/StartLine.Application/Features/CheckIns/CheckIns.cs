@@ -31,12 +31,13 @@ public sealed record CheckInDto(
     Guid? ActivityId = null,
     bool IsAdditional = false,
     double? PrescribedKm = null,
-    string? Version = null)
+    string? Version = null,
+    bool? TargetsMet = null)
 {
     public static CheckInDto From(SessionCheckIn c)
     {
         ArgumentNullException.ThrowIfNull(c);
-        return new(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.PainArea, c.DistanceKm, c.Duration, c.Note, c.UpdatedAt, c.Id, c.ActualSessionType, c.DistanceUnreported, c.ActivityId, c.IsAdditional, c.PrescribedKm, Convert.ToBase64String(c.Version));
+        return new(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.PainArea, c.DistanceKm, c.Duration, c.Note, c.UpdatedAt, c.Id, c.ActualSessionType, c.DistanceUnreported, c.ActivityId, c.IsAdditional, c.PrescribedKm, Convert.ToBase64String(c.Version), c.TargetsMet);
     }
 }
 
@@ -107,7 +108,8 @@ public sealed record SaveCheckInCommand(
     SessionType? ActualSessionType = null,
     bool DistanceUnreported = false,
     Guid? ActivityId = null,
-    Guid? EntryId = null, bool IndependentMetrics = false, string? ExpectedVersion = null, bool ExpectMissing = false) : IRequest<CheckInDto>;
+    Guid? EntryId = null, bool IndependentMetrics = false, string? ExpectedVersion = null, bool ExpectMissing = false,
+    bool? TargetsMet = null) : IRequest<CheckInDto>;
 
 internal sealed class SaveCheckInValidator : AbstractValidator<SaveCheckInCommand>
 {
@@ -195,7 +197,7 @@ internal sealed class SaveCheckInHandler(IApplicationDbContext db, CurrentRunner
         }
 
         var answers = new CheckInAnswers(request.Status, request.Effort, request.Pain, request.PainArea, request.DistanceKm,
-            request.Duration, request.Note, request.ActualSessionType, request.DistanceUnreported, request.ActivityId);
+            request.Duration, request.Note, request.ActualSessionType, request.DistanceUnreported, request.ActivityId, request.TargetsMet);
         if (checkIn is null)
         {
             if (additional && await db.SessionCheckIns.AnyAsync(c => c.Id == request.EntryId, cancellationToken))

@@ -4,6 +4,8 @@ import type { BodyArea, CheckIn, CheckInRequest, CheckInStatus, PainLevel, Sessi
 import { BODY_AREAS, EFFORT_WORDS, EXPECTED_EFFORT, PAIN, ratingSummary, STATUSES } from './check-in-copy'
 import { AdaptationPrompt } from './AdaptationPrompt'
 import type { SessionCoach } from './useCheckIns'
+import { PrivateWorkTargets } from './PrivateWorkTargets'
+import { hasPrivateWorkTargets } from './private-work-targets'
 
 interface Props {
   session: Session
@@ -49,6 +51,7 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
   const existing = coach.get(session)
   const [editing, setEditing] = useState(!existing)
   const [effort, setEffort] = useState<number | null>(existing?.effort ?? null)
+  const [targetsMet, setTargetsMet] = useState<boolean | null>(existing?.targetsMet ?? null)
   const [status, setStatus] = useState<CheckInStatus>(existing?.status ?? 'Done')
   const [different, setDifferent] = useState(!!existing && existing.status !== 'Done')
   const [pain, setPain] = useState<PainLevel>(existing?.pain ?? 'None')
@@ -82,7 +85,7 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
   if (session.date > coach.today || session.type === 'Race' || session.type === 'Strength') return null
 
   const skipped = status === 'Skipped'
-  const expected = EXPECTED_EFFORT[status === 'SwappedForEasy' ? 'Easy' : session.type]
+  const expected = status === 'Done' && session.targetRpe != null ? session.targetRpe : EXPECTED_EFFORT[status === 'SwappedForEasy' ? 'Easy' : session.type]
   const ready = skipped || effort !== null
   const pending = coach.pendingFor?.(session) ?? false
   // An in-week self-report is durable; meaningful advice must not vanish on refresh or navigation.
@@ -125,12 +128,14 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
       note: note.trim() || null,
       actualSessionType: status === 'SwappedForEasy' ? 'Easy' : null,
       distanceUnreported: status === 'SwappedForEasy',
+      ...(hasPrivateWorkTargets(session) ? { targetsMet: status === 'Done' ? targetsMet : skipped ? null : false } : {}),
     })
   }
 
   const edit = () => {
     if (existing && hasDetails(existing) && onFullForm) { onFullForm(); return }
     setEffort(existing?.effort ?? null)
+    setTargetsMet(existing?.targetsMet ?? null)
     setStatus(existing?.status ?? 'Done')
     setDifferent(!!existing && existing.status !== 'Done')
     setPain(existing?.pain ?? 'None')
@@ -146,6 +151,7 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
       <div className="post-run-rating is-saved">
         <p className="post-run-rating-summary" ref={summaryRef} tabIndex={-1}>
           <strong>{ratingSummary(existing)}</strong>
+          {existing.targetsMet != null && <span className="field-help">{existing.targetsMet ? 'All work reps on target' : 'Some work targets missed'}</span>}
           <span className="field-help" role="status">{pending ? 'Saved on this device, syncing' : 'Saved'}</span>
         </p>
         <button type="button" className="link-button" onClick={edit} aria-label={`Edit feedback for ${session.title}`}>Edit</button>
@@ -173,6 +179,8 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
           </p>
         </fieldset>
       )}
+
+      {status === 'Done' && hasPrivateWorkTargets(session) && <PrivateWorkTargets value={targetsMet} onChange={setTargetsMet} disabled={busy} />}
 
       {different && (
         <fieldset className="field post-run-rating-status">

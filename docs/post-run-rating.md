@@ -75,3 +75,12 @@ Rules only, reusing what was there:
   `PlanTabs.test.tsx` (focus stays put on in-place changes), `MoveRunDialog.test.tsx`, `format.test.ts`.
 - Browser: `e2e/post-run-rating.spec.ts` (two taps, edit, expiry, suggestion apply/undo, Keep plan, offline sync, keyboard
   with reduced motion, 320/390/1440 px in light and dark, no chat), `e2e/strava-completion.spec.ts`.
+
+
+## Private pilot work targets
+
+For measured private interval/tempo work, an optional Yes / Not all / Not sure answer records whether the runner
+completed the work reps on target. It is their own assessment, not an imported GPS verdict; easy recoveries are fine.
+Unknown stays unknown and cannot supply progression evidence. The private coach combines repeated target confirmations
+with the prescribed RPE to progress, hold or ease training. Other plans retain the existing rating flow. See
+[the pilot contract](private-coach-pilot.md) for permissions, limits and source boundaries.

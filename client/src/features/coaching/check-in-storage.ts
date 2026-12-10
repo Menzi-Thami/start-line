@@ -101,6 +101,7 @@ export function pendingEntry(change: PendingCheckIn): CheckIn | null {
     distanceKm: a.distanceKm ?? null, duration: a.duration ?? null, note: a.note ?? null,
     actualSessionType: a.actualSessionType ?? null, distanceUnreported: a.distanceUnreported,
     activityId: null, updatedAt: change.base?.updatedAt ?? '',
+    targetsMet: a.targetsMet ?? null,
   }
 }
 
@@ -118,6 +119,6 @@ export function visibleCheckIns(copy: CheckInCopy): CheckIn[] {
 export function sameCheckIn(a: CheckIn | null | undefined, b: CheckIn | null | undefined): boolean {
   if (!a || !b) return !a && !b
   return ['date', 'sessionType', 'status', 'effort', 'pain', 'painArea', 'distanceKm', 'duration', 'note',
-    'actualSessionType', 'activityId'].every(field => (a[field as keyof CheckIn] ?? null) === (b[field as keyof CheckIn] ?? null))
+    'actualSessionType', 'activityId', 'targetsMet'].every(field => (a[field as keyof CheckIn] ?? null) === (b[field as keyof CheckIn] ?? null))
     && !!a.distanceUnreported === !!b.distanceUnreported
 }

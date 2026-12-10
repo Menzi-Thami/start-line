@@ -156,8 +156,8 @@ export interface PrivateTrainingOutlook {
   reasons: string[]
 }
 
-export type PrivatePilotChangeKind = 'EaseWeek' | 'EaseSession' | 'CalibratePaces'
-export interface PrivatePilotConsent { assistantAccess: boolean; autoEase: boolean; assistantApply?: boolean }
+export type PrivatePilotChangeKind = 'EaseWeek' | 'EaseSession' | 'CalibratePaces' | 'ProgressSession' | 'EaseIntensity'
+export interface PrivatePilotConsent { assistantAccess: boolean; autoEase: boolean; assistantApply?: boolean; autoProgress?: boolean }
 export interface PrivatePilotRevision {
   id: string
   at: string
@@ -176,6 +176,7 @@ export interface PrivateCoachPilot {
   outlook: PrivateTrainingOutlook
   plan: TrainingPlan
   revisions: PrivatePilotRevision[]
+  assessment?: Schemas['PrivateCoachAssessmentDto'] | null
 }
 
 export interface PrivatePilotChange {

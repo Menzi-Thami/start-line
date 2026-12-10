@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { SessionAssessment, WorkoutExecution } from '../../lib/types'
 import { WorkoutStages } from './WorkoutStages'
@@ -15,11 +16,14 @@ const assessment = (patch: Partial<SessionAssessment> = {}): SessionAssessment =
 })
 
 describe('session-specific workout evidence', () => {
-  it('does not invent a pass/fail verdict for inferred repetitions or old API responses', () => {
+  it('does not invent a pass/fail verdict for inferred repetitions or old API responses', async () => {
     render(<WorkoutStages units="km" execution={{ stages: [effort(1, 260), recovery(2), effort(3, 600)] }} />)
     expect(screen.queryByText('Target missed')).not.toBeInTheDocument()
     expect(screen.queryByText(/on target pace|parts done|Too slow|Too fast/)).not.toBeInTheDocument()
-    expect(screen.getAllByText('Not pace-assessed')).toHaveLength(3)
+    expect(screen.getAllByText('Not pace-assessed')).toHaveLength(2)
+    expect(screen.getByText('Walk or jog')).toBeVisible()
+    expect(screen.queryByRole('img', { name: /window pace/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('About these pace windows'))
     expect(screen.getByText(/not confirmed repetitions/)).toBeVisible()
   })
 
@@ -46,7 +50,10 @@ describe('session-specific workout evidence', () => {
     expect(screen.getByText('Within the pace guide')).toBeVisible()
     expect(screen.getByText('Planned volume recorded')).toBeVisible()
     expect(screen.getAllByText('Stride')).toHaveLength(6)
-    expect(screen.getAllByText('Not pace-assessed')).toHaveLength(12)
+    expect(screen.getAllByText('Relaxed effort')).toHaveLength(6)
+    expect(screen.getAllByText('Walk or jog')).toHaveLength(6)
+    expect(screen.queryByText('Not pace-assessed')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /window pace/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Target missed')).not.toBeInTheDocument()
     expect(screen.queryByText('4/13')).not.toBeInTheDocument()
   })
@@ -74,12 +81,22 @@ describe('session-specific workout evidence', () => {
     const rest = (number: number): StageAssessment => ({ number, purpose: 'Recovery', observation: 'NotPaceAssessed', confidence: 'Estimated', limit: 'SupportingPart' })
     const scored = [work(1, 'WithinGuide'), rest(2), work(3, 'SlowerThanGuide'), rest(4), work(5, 'FasterThanGuide')]
     render(<WorkoutStages units="km" assessment={assessment({ purpose: 'Threshold', execution: 'NeedsRunnerCheck', stages: scored })} execution={{ stages }} />)
-    expect(screen.getAllByText(/guide 5:35–5:50\/km · estimated/)).toHaveLength(3)
-    expect(screen.getByText('Within guide')).toHaveClass('is-good')
-    expect(screen.getByText('Slower than guide')).toHaveClass('is-warn')
-    expect(screen.getByText('Faster than guide')).toHaveClass('is-warn')
-    expect(screen.getAllByText('Not pace-assessed')).toHaveLength(2)
-    for (const label of screen.getAllByText('Not pace-assessed')) expect(label).toHaveClass('is-plain')
+    expect(screen.getAllByText('5:35–5:50/km')).toHaveLength(3)
+    expect(screen.getByText('On pace').closest('.workout-stage-verdict')).toHaveClass('is-good')
+    expect(screen.getByText('Slower than planned').closest('.workout-stage-verdict')).toHaveClass('is-warn')
+    expect(screen.getByText('Faster than planned').closest('.workout-stage-verdict')).toHaveClass('is-warn')
+    expect(screen.getAllByText('Walk or jog')).toHaveLength(2)
+    expect(screen.getAllByRole('img', { name: /Estimated window pace/ })).toHaveLength(3)
+    const rows = Array.from(document.querySelectorAll('.is-work'))
+    const positions = rows.map(row => ({
+      dot: parseFloat((row.querySelector('.workout-pace-dot') as HTMLElement).style.left),
+      band: parseFloat((row.querySelector('.workout-pace-band') as HTMLElement).style.left),
+      width: parseFloat((row.querySelector('.workout-pace-band') as HTMLElement).style.width),
+    }))
+    expect(positions[0]!.dot).toBeGreaterThanOrEqual(positions[0]!.band)
+    expect(positions[0]!.dot).toBeLessThanOrEqual(positions[0]!.band + positions[0]!.width)
+    expect(positions[1]!.dot).toBeLessThan(positions[1]!.band)
+    expect(positions[2]!.dot).toBeGreaterThan(positions[2]!.band + positions[2]!.width)
     expect(screen.queryByText(/Target missed|Too slow|Too fast/)).not.toBeInTheDocument()
   })
 
@@ -92,8 +109,32 @@ describe('session-specific workout evidence', () => {
     render(<WorkoutStages units="mi" assessment={assessment({ purpose: 'Intervals', execution: 'NeedsRunnerCheck', stages: scored })} execution={{ stages }} />)
     expect(screen.getByText('Too short to compare')).toBeVisible()
     expect(screen.getByText('Judged by effort')).toBeVisible()
-    expect(screen.getAllByText(/guide .*\/mi/)).toHaveLength(2)
+    expect(screen.getAllByText(/7:47–8:19\/mi/)).toHaveLength(2)
     expect(screen.queryByText(/estimated$/)).not.toBeInTheDocument()
+  })
+
+  it('explains accepted tolerance without drawing a false in-range marker', async () => {
+    const stages = [effort(1, 285)]
+    const scored: StageAssessment[] = [{ number: 1, purpose: 'Work', observation: 'WithinGuide', confidence: 'Estimated', limit: 'None' }]
+    const { rerender } = render(<WorkoutStages units="km" assessment={assessment({ purpose: 'Threshold', stages: scored })} execution={{ stages }} />)
+    expect(screen.getByText('Near pace')).toBeVisible()
+    expect(screen.queryByText('On pace')).not.toBeInTheDocument()
+    expect(screen.getByText('4:50–5:10/km')).toBeVisible()
+    const position = (document.querySelector('.workout-pace-dot') as HTMLElement).style.left
+    await userEvent.click(screen.getByText('About these pace windows'))
+    expect(screen.getByText(/within its assessment tolerance/)).toBeVisible()
+    rerender(<WorkoutStages units="mi" assessment={assessment({ purpose: 'Threshold', stages: scored })} execution={{ stages }} />)
+    expect((document.querySelector('.workout-pace-dot') as HTMLElement).style.left).toBe(position)
+    expect(screen.getByRole('img', { name: /Estimated window pace.*\/mi/ })).toBeInTheDocument()
+  })
+
+  it.each([null, Number.NaN, 0])('does not create a work gauge for missing or invalid observed pace %s', pace => {
+    const stages = [{ ...effort(1, 300), paceSecondsPerKm: pace }]
+    const scored: StageAssessment[] = [{ number: 1, purpose: 'Work', observation: 'WithinGuide', confidence: 'Estimated', limit: 'None' }]
+    render(<WorkoutStages units="km" assessment={assessment({ stages: scored })} execution={{ stages }} />)
+    expect(screen.queryByRole('img', { name: /window pace/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('On pace')).not.toBeInTheDocument()
+    expect(screen.getByText('Not enough data')).toBeVisible()
   })
 
   it('says when the recording has no stage detail', () => {

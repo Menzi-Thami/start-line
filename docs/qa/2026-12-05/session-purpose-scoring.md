@@ -25,3 +25,10 @@ All automated data is constructed, with fake API responses or disposable local S
 ## Validation record
 
 Focused results, the tested commit, the complete scripts/check.sh result, GitHub checks and the staging deployment outcome are recorded in the PR. Screenshots are emitted to Playwright test-results rather than overwriting historical QA images. Production is outside this staging change.
+
+## Pace windows presentation refinement
+
+The owner selected the Pace windows design for assessed work: visible frozen guide, observed marker, readable
+On pace / Near pace / Faster than planned / Slower than planned feedback, and compact ungraded support rows.
+This does not change comparison policy, tolerances or confidence. See [the new UI sequence matrix and captures](../2026-12-10/pace-windows/README.md)
+for scoped evidence and the PR for the final implemented SHA and release results.

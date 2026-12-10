@@ -14,8 +14,8 @@ using StartLine.Infrastructure.PrivateCoachPilot;
 namespace StartLine.Integration.Tests;
 
 /// <summary>
-/// The private pilot through the real Monday entry point: the existing weekly coach saves its review, sends its push,
-/// then hands the one allowed change to the pilot. Synthetic runner, synthetic watch data, disposable database.
+/// The private pilot owner through the real weekly entry point: the coach saves its review and its suggestion, sends its
+/// push, and never changes the plan itself, whatever the pilot's consent. Synthetic runner, synthetic watch data, disposable database.
 /// </summary>
 [Collection(RemindersInSeries.Name)]
 public class PersonalCoachPilotTests
@@ -80,11 +80,13 @@ public class PersonalCoachPilotTests
         return new(review, plan, pushes);
     }
 
-    [Fact]
-    public async Task The_weekly_review_hands_its_one_change_to_the_pilot_once_and_retries_add_nothing()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_weekly_review_only_suggests_even_with_easing_consent_and_retries_add_nothing(bool autoEase)
     {
         await using var factory = new PersonalCoachFactory { TestPush = true };
-        var owner = await PilotOwner(factory);
+        var owner = await PilotOwner(factory, autoEase);
         var reads = 0;
         factory.Data.BeforeRead = () => { Interlocked.Increment(ref reads); return Task.CompletedTask; };
 
@@ -93,11 +95,10 @@ public class PersonalCoachPilotTests
         var state = await Read(factory, owner);
         state.Review.Status.ShouldBe(PersonalCoachWeekStatus.Done);
         state.Review.Review!.Verdict.ShouldBe(PersonalVerdict.Ease);
-        state.Review.Review.Change.Kind.ShouldBe(CoachChangeKind.None);   // the older worker no longer writes for the pilot owner
+        state.Review.Review.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
+        state.Review.Review.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
         state.Plan.PrescriptionChanges.ShouldBeEmpty();
-        var revision = state.Plan.PilotRevisions.ShouldHaveSingleItem();
-        revision.Automatic.ShouldBeTrue();
-        revision.EvidenceIds.ShouldContain(state.Review.Id);
+        state.Plan.PilotRevisions.ShouldBeEmpty();
         state.Pushes.ShouldBe(1);
 
         factory.Time.Advance(TimeSpan.FromMinutes(15));
@@ -105,28 +106,13 @@ public class PersonalCoachPilotTests
         (await RunDue(factory)).ShouldBeFalse();
         reads.ShouldBe(1);
         var after = await Read(factory, owner);
-        after.Plan.PilotRevisions.Count.ShouldBe(1);
+        after.Plan.PilotRevisions.ShouldBeEmpty();
+        after.Plan.PrescriptionChanges.ShouldBeEmpty();
         after.Pushes.ShouldBe(1);
     }
 
     [Fact]
-    public async Task Without_weekly_easing_consent_the_owner_gets_the_review_and_the_plan_stays_as_written()
-    {
-        await using var factory = new PersonalCoachFactory { TestPush = true };
-        var owner = await PilotOwner(factory, autoEase: false);
-
-        (await RunDue(factory)).ShouldBeTrue();
-
-        var state = await Read(factory, owner);
-        state.Review.Status.ShouldBe(PersonalCoachWeekStatus.Done);
-        state.Review.Review!.Change.Kind.ShouldBe(CoachChangeKind.None);
-        state.Plan.PilotRevisions.ShouldBeEmpty();
-        state.Plan.PrescriptionChanges.ShouldBeEmpty();
-        state.Pushes.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task A_pilot_pointed_at_another_runner_leaves_the_weekly_coach_as_it_was()
+    public async Task A_pilot_pointed_at_another_runner_leaves_the_weekly_coach_suggesting_as_usual()
     {
         await using var factory = new PersonalCoachFactory { TestPush = true };
         var owner = await PilotOwner(factory, pilotIsSomeoneElse: true);
@@ -135,33 +121,9 @@ public class PersonalCoachPilotTests
 
         var state = await Read(factory, owner);
         state.Review.Review!.Change.Kind.ShouldBe(CoachChangeKind.LighterWeek);
-        state.Plan.PrescriptionChanges.Count.ShouldBe(1);
+        state.Review.Review.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
+        state.Plan.PrescriptionChanges.ShouldBeEmpty();
         state.Plan.PilotRevisions.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task A_failed_pilot_save_keeps_the_review_and_its_single_push_and_the_next_pass_retries()
-    {
-        await using var factory = new PersonalCoachFactory { TestPush = true };
-        var owner = await PilotOwner(factory);
-        factory.PilotFailure.Armed = true;
-
-        (await RunDue(factory)).ShouldBeTrue();
-        factory.PilotFailure.Armed.ShouldBeFalse();
-
-        var failed = await Read(factory, owner);
-        failed.Review.Status.ShouldBe(PersonalCoachWeekStatus.Done);
-        failed.Review.Review!.Verdict.ShouldBe(PersonalVerdict.Ease);
-        failed.Plan.PilotRevisions.ShouldBeEmpty();
-        failed.Pushes.ShouldBe(1);
-
-        factory.Time.Advance(TimeSpan.FromMinutes(15));
-        (await RunDue(factory)).ShouldBeFalse();   // the week is done; only the pilot's pending easing is retried
-
-        var retried = await Read(factory, owner);
-        retried.Review.Attempts.ShouldBe(1);
-        retried.Plan.PilotRevisions.ShouldHaveSingleItem().EvidenceIds.ShouldContain(retried.Review.Id);
-        retried.Pushes.ShouldBe(1);
     }
 
     [Fact]

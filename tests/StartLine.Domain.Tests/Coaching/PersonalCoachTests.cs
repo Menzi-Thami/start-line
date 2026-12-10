@@ -583,4 +583,113 @@ public class PersonalCoachTests
         Daniels.Vdot(5000, 24 * 60).ShouldBe(40.2, 0.1);
         (Daniels.RaceSeconds(Daniels.Vdot(5000, 24 * 60), 21097.5) / 60).ShouldBe(110.4, 0.3);
     }
+
+    private static PersonalWeekReview SundayReview(PrivatePrescription plan, IEnumerable<PersonalRun> week, PersonalWeekReview? previous = null,
+        List<PersonalRecovery>? recovery = null, IReadOnlyList<PersonalFeedback>? feedback = null) =>
+        PersonalCoach.Review(new PersonalWeekInput(Week, Week.AddDays(6), Race, plan, [.. History(), .. week], recovery ?? Recovery(), Limits,
+            new HashSet<DateOnly>(), previous)
+        { Feedback = feedback ?? [] });
+
+    [Fact]
+    public void A_sunday_evening_review_only_suggests_and_targets_the_coming_week()
+    {
+        var plan = Plan();
+        var review = SundayReview(plan, AsPlanned(load: 300), recovery: Recovery(d => new PersonalRecovery(d, 60, false, 5)));
+
+        review.Verdict.ShouldBe(PersonalVerdict.Ease);
+        review.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
+        review.TargetWeek.ShouldBe(Week.AddDays(7));
+        review.Change.Kind.ShouldBe(CoachChangeKind.EasyInstead);
+        var eased = plan.Sessions.Single(s => s.Id == review.Change.SessionId);
+        eased.Date.ShouldBe(Week.AddDays(8));                       // next Tuesday, not anything in the reviewed week
+        review.Change.Summary.ShouldStartWith("Make ");
+    }
+
+    [Fact]
+    public void Two_good_weeks_suggest_work_paces_three_seconds_quicker_but_not_twice_in_a_row()
+    {
+        var plan = Plan();
+        var first = SundayReview(plan, AsPlanned(load: 80));
+        first.Verdict.ShouldBe(PersonalVerdict.Progress);
+        first.Change.Kind.ShouldBe(CoachChangeKind.None);           // one good week holds the written progression
+        first.Suggestion.ShouldBe(CoachSuggestionStatus.None);
+
+        var second = SundayReview(plan, AsPlanned(load: 80), previous: first);
+        second.Change.Kind.ShouldBe(CoachChangeKind.Paces);
+        second.Change.PaceShiftSeconds.ShouldBe(PersonalCoach.ProgressPaceStep);
+        second.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
+
+        SundayReview(plan, AsPlanned(load: 80), previous: second).Change.Kind.ShouldBe(CoachChangeKind.None);
+    }
+
+    [Fact]
+    public void Rating_on_pace_work_as_easier_than_planned_earns_the_pace_step_after_one_week()
+    {
+        var review = SundayReview(Plan(), AsPlanned(load: 80), feedback: [new PersonalFeedback(Week.AddDays(1), 5, false)]);
+
+        review.Change.Kind.ShouldBe(CoachChangeKind.Paces);
+        review.Wins.ShouldContain(w => w.Contains("rated it easier", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reported_pain_eases_the_coming_week_even_when_the_watch_says_it_went_well()
+    {
+        var review = SundayReview(Plan(), AsPlanned(load: 80), feedback: [new PersonalFeedback(Week.AddDays(2), 3, true)]);
+
+        review.Verdict.ShouldBe(PersonalVerdict.Ease);
+        review.EaseSignals.ShouldContain(e => e.StartsWith("Pain reported on Wed 4 Nov", StringComparison.Ordinal));
+        review.Change.Kind.ShouldBe(CoachChangeKind.EasyInstead);
+    }
+
+    [Fact]
+    public void Felt_harder_only_counts_where_the_watch_saw_it_too_and_missing_feedback_is_not_failure()
+    {
+        var harder = new[] { new PersonalFeedback(Week.AddDays(2), 6, false), new PersonalFeedback(Week.AddDays(6), 7, false) };
+
+        SundayReview(Plan(), AsPlanned(load: 80), feedback: harder).EaseSignals.ShouldNotContain(e => e.StartsWith("Effort", StringComparison.Ordinal));
+        var agreed = SundayReview(Plan(), [QualityDone(Week.AddDays(1), 80), Run(Week.AddDays(2), 40, (6, 420, 170)), Run(Week.AddDays(6), 80, (12, 420, 170))], feedback: harder);
+        agreed.EaseSignals.ShouldContain("Effort: 2 runs felt harder than planned, and the watch agreed.");
+        SundayReview(Plan(), AsPlanned(load: 80), feedback: []).Verdict.ShouldBe(PersonalVerdict.Progress);
+    }
+
+    [Fact]
+    public void Nothing_is_suggested_for_a_week_inside_the_taper()
+    {
+        var review = PersonalCoach.Review(new PersonalWeekInput(Week, Week.AddDays(6), Week.AddDays(7 + PersonalCoach.TaperDays - 1),
+            Plan(raceDate: Week.AddDays(7 + PersonalCoach.TaperDays - 1)), [.. History(), .. AsPlanned(load: 300)],
+            Recovery(d => new PersonalRecovery(d, 60, false, 5)), Limits, new HashSet<DateOnly>(), null));
+
+        review.Verdict.ShouldBe(PersonalVerdict.Ease);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+        review.Suggestion.ShouldBe(CoachSuggestionStatus.None);
+    }
+
+    [Fact]
+    public void A_time_trial_predicts_the_plans_own_race_distance()
+    {
+        var plan = Plan(thursday: d => d == Week.AddDays(3)
+            ? new PrivateSession(Guid.NewGuid(), d, SessionType.Tempo, "Checkpoint: 5 km time trial", 9, PaceZone.Race,
+                [Easy(2), new(StepKind.Run, 5, null, PaceZone.Race, 270, 320, "time trial", 1, []), Easy(1)])
+            : null);
+        var review = PersonalCoach.Review(new PersonalWeekInput(Week, Week.AddDays(6), Race, plan,
+            [.. History(), .. AsPlanned(load: 80), Run(Week.AddDays(3), 100, (2, 420, 140), (5, 288, 185), (1, 420, 150))],
+            Recovery(), Limits, new HashSet<DateOnly>(), null)
+        { RaceKm = 42.195 });
+
+        var trial = review.TimeTrial.ShouldNotBeNull();
+        trial.RaceKm.ShouldBe(42.195);
+        trial.PredictedRaceSeconds.ShouldNotBeNull().ShouldBeGreaterThan(2 * trial.PredictedHalfSeconds);
+    }
+
+    [Fact]
+    public void A_suggestion_is_answered_once()
+    {
+        var week = PersonalCoachWeek.Claim(Guid.NewGuid(), Week, DateTimeOffset.UnixEpoch);
+        week.Complete(Guid.NewGuid(), SundayReview(Plan(), AsPlanned(load: 80), feedback: [new PersonalFeedback(Week.AddDays(1), 5, false)]), DateTimeOffset.UnixEpoch);
+
+        week.Answer(accept: false, DateTimeOffset.UnixEpoch.AddHours(1));
+
+        week.Review!.Suggestion.ShouldBe(CoachSuggestionStatus.Declined);
+        Should.Throw<DomainException>(() => week.Answer(accept: true, DateTimeOffset.UnixEpoch.AddHours(2)));
+    }
 }

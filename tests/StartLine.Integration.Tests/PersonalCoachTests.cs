@@ -69,7 +69,7 @@ public class PersonalCoachTests
     }
 
     [Fact]
-    public async Task A_hard_week_with_short_sleep_makes_this_week_lighter_in_place_once_and_only_for_the_coached_runner()
+    public async Task A_hard_week_suggests_a_lighter_week_that_changes_the_plan_only_when_accepted_and_only_once()
     {
         await using var factory = new PersonalCoachFactory();
         var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
@@ -81,19 +81,78 @@ public class PersonalCoachTests
         (await RunDue(factory)).ShouldBeTrue();
         (await RunDue(factory)).ShouldBeFalse();   // claimed: once a week, however often it runs
 
-        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
-        (await Km(owner, planId, "2026-10-18")).ShouldBe(6);                 // already run: unchanged
-        (await Km(other, otherPlanId, "2026-10-20")).ShouldBe(6);            // someone else's plan: untouched
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);                 // suggested, not applied
         var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
         coach.GetProperty("latest").GetProperty("verdict").GetString().ShouldBe("Ease");
         coach.GetProperty("latest").GetProperty("change").GetProperty("kind").GetString().ShouldBe("LighterWeek");
+        coach.GetProperty("changes").GetArrayLength().ShouldBe(0);
+        var suggestion = coach.GetProperty("suggestion");
+        suggestion.GetProperty("status").GetString().ShouldBe("Pending");
+        suggestion.GetProperty("forWeek").GetString().ShouldBe("2026-10-19");
+        var weekStart = suggestion.GetProperty("weekStart").GetString();
+        (await other.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{weekStart}/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        coach = await Json(await owner.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{weekStart}/accept"), null));
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Accepted");
         coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
+        (await owner.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{weekStart}/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await owner.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{weekStart}/decline"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);        // accepted: made once
+        (await Km(owner, planId, "2026-10-18")).ShouldBe(6);                 // already run: unchanged
+        (await Km(other, otherPlanId, "2026-10-20")).ShouldBe(6);            // someone else's plan: untouched
         (await other.GetAsync(Url("/api/v1/me/personal-coach"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         var export = await Json(await owner.GetAsync(Url("/api/v1/me/export")));
         export.GetProperty("personalCoach").GetArrayLength().ShouldBe(1);
         export.GetProperty("plans").EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == planId)
             .GetProperty("prescriptionChanges").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Sunday_evening_waits_for_the_last_run_to_sync_and_a_declined_suggestion_keeps_the_plan()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 18, 20, 30, 0, TimeSpan.Zero));
+        (await RunDue(factory)).ShouldBeFalse();                             // before 21:00
+
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 18, 21, 30, 0, TimeSpan.Zero));
+        factory.Data.Missing = new DateOnly(2026, 10, 18);
+        (await RunDue(factory)).ShouldBeFalse();                             // Sunday's long run hasn't synced: wait
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<StartLineDbContext>().PersonalCoachWeeks.AnyAsync(w => w.RunnerId == ownerId)).ShouldBeFalse();
+
+        factory.Data.Missing = null;
+        (await RunDue(factory)).ShouldBeTrue();
+        var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("latest").GetProperty("weekStart").GetString().ShouldBe("2026-10-12");
+        coach.GetProperty("suggestion").GetProperty("forWeek").GetString().ShouldBe("2026-10-19");
+
+        coach = await Json(await owner.PostAsync(Url("/api/v1/me/personal-coach/suggestions/2026-10-12/decline"), null));
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Declined");
+        coach.GetProperty("changes").GetArrayLength().ShouldBe(0);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);
+
+        factory.Time.SetUtcNow(MondayMorning);
+        (await RunDue(factory)).ShouldBeFalse();                             // Monday's catch-up finds it done
+    }
+
+    [Fact]
+    public async Task A_suggestion_left_unanswered_expires_with_its_week()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        (await RunDue(factory)).ShouldBeTrue();
+
+        factory.Time.SetUtcNow(MondayMorning.AddDays(7));
+        var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Expired");
+        (await owner.PostAsync(Url("/api/v1/me/personal-coach/suggestions/2026-10-12/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Km(owner, planId, "2026-10-27")).ShouldBe(6);
     }
 
     [Fact]
@@ -164,18 +223,21 @@ public class PersonalCoachTests
     }
 
     [Fact]
-    public async Task Off_unless_switched_on_and_outside_monday_morning_it_does_nothing()
+    public async Task Off_unless_switched_on_and_outside_sunday_evening_and_monday_morning_it_does_nothing()
     {
         await using var factory = new PersonalCoachFactory();
         var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
         factory.Coach.RunnerId = ownerId;
 
-        factory.Time.SetUtcNow(MondayMorning.AddHours(-3));   // 04:00: too early
+        factory.Time.SetUtcNow(MondayMorning.AddHours(-11));  // Sunday 20:00: too early
         (await RunDue(factory)).ShouldBeFalse();
         factory.Coach.Enabled = false;
         factory.Time.SetUtcNow(MondayMorning);
         (await RunDue(factory)).ShouldBeFalse();
         (await owner.GetAsync(Url("/api/v1/me/personal-coach"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        factory.Coach.Enabled = true;
+        factory.Time.SetUtcNow(MondayMorning.AddHours(5));    // Monday 12:00: past the catch-up
+        (await RunDue(factory)).ShouldBeFalse();
         (await Km(owner, planId, "2026-10-20")).ShouldBe(6);
     }
 
@@ -193,7 +255,7 @@ public class PersonalCoachTests
 
         factory.Data.Down = false;
         (await RunDue(factory)).ShouldBeTrue();
-        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);   // suggested, not applied
     }
 
     [Fact]
@@ -217,9 +279,9 @@ public class PersonalCoachTests
         var recovered = await Claim(factory, ownerId);
         recovered.Status.ShouldBe(PersonalCoachWeekStatus.Done);
         recovered.Attempts.ShouldBe(2);
-        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);   // suggested, not applied
         var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
-        coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");
     }
 
     [Fact]
@@ -285,7 +347,7 @@ public class PersonalCoachTests
         recovered.Id.ShouldBe(abandoned.Id);
         recovered.Attempts.ShouldBe(2);
         recovered.Status.ShouldBe(PersonalCoachWeekStatus.Done);
-        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);   // suggested, not applied
         (await RunDue(factory)).ShouldBeFalse();
     }
 
@@ -338,9 +400,9 @@ public class PersonalCoachTests
             releaseSecond.TrySetResult();
             (await successor.WaitAsync(timeout)).ShouldBeTrue();
             (await Claim(factory, ownerId)).Status.ShouldBe(PersonalCoachWeekStatus.Done);
-            (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+            (await Km(owner, planId, "2026-10-20")).ShouldBe(6);   // suggested, not applied
             var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
-            coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
+            coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");
         }
         finally
         {
@@ -373,8 +435,8 @@ public class PersonalCoachTests
         persisted.Attempts.ShouldBe(1);
         var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
         coach.GetProperty("latest").GetProperty("change").GetProperty("kind").GetString().ShouldBe("LighterWeek");
-        coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
-        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);   // suggested, not applied
 
         factory.Time.Advance(TimeSpan.FromMinutes(15));
         (await RunDue(factory)).ShouldBeFalse();
@@ -411,9 +473,9 @@ public class PersonalCoachTests
         reads.ShouldBe(1);
         factory.Push.Attempts.ShouldBe(1);
         (await Claim(factory, ownerId)).Attempts.ShouldBe(1);
-        (await Km(owner, planId, "2026-10-20")).ShouldBe(5.1, 0.001);
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(6);   // suggested, not applied
         var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
-        coach.GetProperty("changes").GetArrayLength().ShouldBe(1);
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
         var deviceIds = db.PushSubscriptions.Where(d => d.RunnerId == ownerId).Select(d => d.Id);
@@ -438,6 +500,9 @@ public sealed class FakePersonalTrainingData : IPersonalTrainingData
 
     public Func<Task>? BeforeRead { get; set; }
 
+    /// <summary>A day whose run hasn't synced yet.</summary>
+    public DateOnly? Missing { get; set; }
+
     public async Task<PersonalTrainingData> ReadAsync(DateOnly first, DateOnly last, CancellationToken cancellationToken)
     {
         if (BeforeRead is { } beforeRead) await beforeRead().WaitAsync(cancellationToken);
@@ -446,7 +511,7 @@ public sealed class FakePersonalTrainingData : IPersonalTrainingData
         var runs = new List<PersonalRun>();
         for (var day = first; day <= last; day = day.AddDays(1))
         {
-            if (day.DayOfWeek is not (DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Sunday)) continue;
+            if (day.DayOfWeek is not (DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Sunday) || day == Missing) continue;
             runs.Add(new PersonalRun(day, 6, day >= reviewed ? 300 : 70, Easy(6)));
         }
 

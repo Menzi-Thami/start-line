@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import type { PersonalCoach } from '../../lib/types'
 import { PersonalCoachCard } from './PersonalCoachCard'
 
@@ -18,12 +18,12 @@ describe('PersonalCoachCard', () => {
   it('shows the call, what changed, what to watch and the change history', () => {
     render(<PersonalCoachCard coach={coach()} />)
     expect(screen.getByRole('heading', { name: 'Your coach’s week' })).toBeTruthy()
-    expect(screen.getByText('Easing off this week.')).toBeTruthy()
+    expect(screen.getByText('Ease off next week.')).toBeTruthy()
     expect(screen.getAllByText(/15% shorter/).length).toBeGreaterThan(0)
     expect(screen.getByText('Sleep averaged 5.0 hours.')).toBeTruthy()
     expect(screen.getByText('Reviewed: 12 Oct–18 Oct 2026')).toBeTruthy()
     expect(screen.getByText('Garmin recorded 31.5 km across the whole week. Matched plan sessions: 4 of 5 (30 km scheduled).')).toBeTruthy()
-    expect(screen.getByText('Changes your coach has made (1)')).toBeTruthy()
+    expect(screen.getByText('Coach changes in your plan (1)')).toBeTruthy()
   })
 
   it('says plainly when nothing changes, and reports a time trial', () => {
@@ -31,7 +31,38 @@ describe('PersonalCoachCard', () => {
       timeTrial: { metres: 5000, seconds: 1380, vdot: 42.3, predictedHalfSeconds: 6348 } })} />)
     expect(screen.getByText('Keep building consistently.')).toBeTruthy()
     expect(screen.getByText(/Based on the Garmin data available for that week/)).toBeTruthy()
-    expect(screen.getByText(/5 km in 23:00, which predicts about 1:45:48/)).toBeTruthy()
+    expect(screen.getByText('Keep next week as planned.')).toBeTruthy()
+    expect(screen.getByText(/5 km in 23:00, which predicts about 1:45:48 for a flat half/)).toBeTruthy()
+  })
+
+  it('predicts the runner’s own race when the review knows its distance', () => {
+    render(<PersonalCoachCard coach={coach({ timeTrial: { metres: 10000, seconds: 2940, vdot: 42.3, predictedHalfSeconds: 6348, predictedRaceSeconds: 13260, raceKm: 42.195 } })} />)
+    expect(screen.getByText(/10 km in 49:00, which predicts about 3:41:00 for your race/)).toBeTruthy()
+  })
+
+  it('offers a pending suggestion without changing anything until the runner answers', async () => {
+    const onAnswer = vi.fn().mockResolvedValue(undefined)
+    const suggestion = { weekStart: '2026-10-12', forWeek: '2026-10-19', kind: 'LighterWeek' as const, summary: 'Make next week’s easy and long runs 15% shorter.', status: 'Pending' as const }
+    render(<PersonalCoachCard coach={{ ...coach(), changes: [], suggestion }} onAnswer={onAnswer} />)
+    expect(screen.getByText('Suggested for the week of 19 Oct:')).toBeTruthy()
+    expect(screen.getByText('Nothing changes unless you accept.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my plan' }))
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('2026-10-12', false))
+    fireEvent.click(screen.getByRole('button', { name: 'Accept change' }))
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('2026-10-12', true))
+  })
+
+  it('says what happened to an answered or lapsed suggestion, and when saving fails', async () => {
+    const base = { weekStart: '2026-10-12', forWeek: '2026-10-19', kind: 'Paces' as const, summary: 'Make paces 3 s/km quicker.' }
+    const { rerender } = render(<PersonalCoachCard coach={{ ...coach(), suggestion: { ...base, status: 'Accepted' } }} />)
+    expect(screen.getByText('Accepted for the week of 19 Oct:')).toBeTruthy()
+    rerender(<PersonalCoachCard coach={{ ...coach(), suggestion: { ...base, status: 'Declined' } }} />)
+    expect(screen.getByText('You kept your plan as written for the week of 19 Oct.')).toBeTruthy()
+    rerender(<PersonalCoachCard coach={{ ...coach(), suggestion: { ...base, status: 'Expired' } }} />)
+    expect(screen.getByText(/wasn’t used\. Your plan stayed as written/)).toBeTruthy()
+    rerender(<PersonalCoachCard coach={{ ...coach(), suggestion: { ...base, status: 'Pending' } }} onAnswer={vi.fn().mockRejectedValue(new Error('offline'))} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept change' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
   })
 
   it('gives the week in miles for a miles runner', () => {

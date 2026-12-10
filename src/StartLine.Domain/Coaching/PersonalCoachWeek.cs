@@ -72,4 +72,12 @@ public sealed class PersonalCoachWeek
     }
 
     public void Failed() => Status = PersonalCoachWeekStatus.Failed;
+
+    /// <summary>The runner's answer to the review's suggestion. Answered once; changing the plan is the caller's job.</summary>
+    public void Answer(bool accept, DateTimeOffset now)
+    {
+        if (Status != PersonalCoachWeekStatus.Done || Review is not { Suggestion: CoachSuggestionStatus.Pending } review)
+            throw new DomainException("There is no open suggestion for this week.");
+        Review = review with { Suggestion = accept ? CoachSuggestionStatus.Accepted : CoachSuggestionStatus.Declined, SuggestionAnsweredAt = now };
+    }
 }

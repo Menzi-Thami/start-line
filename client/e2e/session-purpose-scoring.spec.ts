@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import AxeBuilder from '@axe-core/playwright'
 
 const baseActivity = JSON.parse(readFileSync(new URL('../src/test/fixtures/activity-long-run.json', import.meta.url), 'utf8'))
 
@@ -102,7 +103,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(assessment).toContainText('Estimated')
     await expect(parts.getByText('Stride', { exact: true })).toHaveCount(6)
     await expect(parts.getByText('Recovery', { exact: true })).toHaveCount(6)
-    await expect(parts.getByText('Not pace-assessed', { exact: true })).toHaveCount(12)
+    await expect(parts.getByText('Relaxed effort', { exact: true })).toHaveCount(6)
+    await expect(parts.getByText('Walk or jog', { exact: true })).toHaveCount(6)
+    await expect(parts.locator('.workout-pace-window')).toHaveCount(0)
     await expect(page.getByText(/Target missed|Too slow|Too fast|on target pace|parts done/, { exact: false })).toHaveCount(0)
     const drillRows = parts.locator('.workout-stage').filter({ has: page.getByText(/^(Stride|Recovery)$/) })
     await expect(drillRows.locator('.pace-gauge')).toHaveCount(0)
@@ -126,16 +129,18 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(assessment).toContainText('Tempo / threshold')
     await expect(assessment).toContainText('Check how it felt')
     await expect(assessment).toContainText('Estimated')
-    await expect(parts.getByText(/guide 5:35–5:50\/km · estimated/)).toHaveCount(3)
-    for (const label of ['Within guide', 'Slower than guide', 'Faster than guide']) await expect(parts.getByText(label, { exact: true })).toHaveCount(1)
-    await expect(parts.getByText('Not pace-assessed', { exact: true })).toHaveCount(3)
+    await expect(parts.getByText('5:35–5:50/km', { exact: true })).toHaveCount(3)
+    await expect(parts.getByRole('img', { name: /Estimated window pace/ })).toHaveCount(3)
+    for (const label of ['On pace', 'Slower than planned', 'Faster than planned']) await expect(parts.getByText(label, { exact: true })).toHaveCount(1)
+    await expect(parts.getByText('Walk or jog', { exact: true })).toHaveCount(3)
     await expect(page.getByText(/Target missed|Too slow|Too fast|Workout hit/, { exact: false })).toHaveCount(0)
     await page.reload()
-    await expect(parts.getByText('Within guide', { exact: true })).toBeVisible()
+    await expect(parts.getByText('On pace', { exact: true })).toBeVisible()
     for (const width of [320, 390, 820, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${theme} overflow at ${width}px`).toBeLessThanOrEqual(1)
       await parts.screenshot({ path: info.outputPath(`tempo-repeats-${theme}-${width}.png`) })
+      expect((await new AxeBuilder({ page }).include('.workout-stages').analyze()).violations).toEqual([])
     }
   })
 }
@@ -144,7 +149,8 @@ test('tempo repeat guides convert to miles without changing their meaning @phone
   await setup(page, 'tempo-repeats')
   await page.goto(`${fixture}?units=mi`)
   const parts = page.getByRole('region', { name: 'Each part of the workout', exact: true })
-  await expect(parts.getByText(/guide 8:59–9:23\/mi · estimated/)).toHaveCount(3)
+  await expect(parts.getByText('8:59–9:23/mi', { exact: true })).toHaveCount(3)
+  await expect(parts.getByRole('img', { name: /Estimated window pace.*\/mi/ })).toHaveCount(3)
 })
 
 test('easy pace and measured distance stay useful in miles without judging recovery pace @phone', async ({ page }) => {
@@ -153,7 +159,9 @@ test('easy pace and measured distance stay useful in miles without judging recov
   const parts = page.getByRole('region', { name: 'Each part of the workout', exact: true })
   await expect(parts).toContainText('2.3 mi')
   await expect(parts).toContainText('/mi')
-  await expect(parts.getByText('Not pace-assessed', { exact: true })).toHaveCount(12)
+  await expect(parts.getByText('Relaxed effort', { exact: true })).toHaveCount(6)
+    await expect(parts.getByText('Walk or jog', { exact: true })).toHaveCount(6)
+    await expect(parts.locator('.workout-pace-window')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('3.1 mi')
 })
 

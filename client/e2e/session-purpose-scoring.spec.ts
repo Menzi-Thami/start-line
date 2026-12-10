@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 const baseActivity = JSON.parse(readFileSync(new URL('../src/test/fixtures/activity-long-run.json', import.meta.url), 'utf8'))
 
 const fixture = 'http://127.0.0.1:5176/e2e/fixtures/session-purpose-scoring.html'
-type Scenario = 'easy-strides' | 'easy-slow' | 'intervals' | 'hills' | 'progression' | 'race' | 'partial' | 'missing' | 'legacy'
+type Scenario = 'easy-strides' | 'easy-slow' | 'tempo-repeats' | 'intervals' | 'hills' | 'progression' | 'race' | 'partial' | 'missing' | 'legacy'
 type Purpose = 'Main' | 'Work' | 'Stride' | 'Recovery' | 'Unknown'
 
 function stage(number: number, kind: 'Run' | 'Recover', seconds: number, pace: number, metres: number | null = null) {
@@ -22,24 +22,33 @@ function activity(scenario: Scenario) {
       stage(2 + index * 2, 'Run', 20, [225, 259, 313, 253, 365, 387][index]!),
       stage(3 + index * 2, 'Recover', 60, [449, 542, 539, 318, 344, 633][index]!),
     ]).flat()]
+    : scenario === 'tempo-repeats'
+      ? [342, 380, 308].flatMap((pace, index) => [
+        { ...stage(1 + index * 2, 'Run', 480, pace), fastestSecondsPerKm: 335, slowestSecondsPerKm: 350 },
+        stage(2 + index * 2, 'Recover', 90, 600),
+      ])
     : scenario === 'missing' ? [] : scenario === 'intervals'
       ? [stage(1, 'Run', 300, 260, 1000), stage(2, 'Recover', 90, 550), stage(3, 'Run', 300, 350, 1000)]
       : [stage(1, 'Run', 2400, scenario === 'easy-slow' ? 520 : 480, 5000)]
-  const purposes = { 'easy-strides': 'EasyWithStrides', 'easy-slow': 'Easy', intervals: 'Intervals', hills: 'Hills', progression: 'Progression', race: 'Race', partial: 'LongRun', missing: 'Unstructured', legacy: 'EasyWithStrides' }
-  const titles = { 'easy-strides': 'Easy run + strides', 'easy-slow': 'Easy run', intervals: 'Interval session', hills: 'Hill repetitions', progression: 'Progression run', race: 'Test race', partial: 'Long run', missing: 'Run', legacy: 'Easy run + strides' }
-  const sessionTypes = { 'easy-strides': 'EasyWithStrides', 'easy-slow': 'Easy', intervals: 'Intervals', hills: 'Hills', progression: 'ProgressionRun', race: 'Race', partial: 'LongRun', missing: 'Easy', legacy: 'EasyWithStrides' }
-  const inferred = ['easy-strides', 'intervals', 'hills', 'progression'].includes(scenario)
+  const purposes = { 'easy-strides': 'EasyWithStrides', 'easy-slow': 'Easy', 'tempo-repeats': 'Threshold', intervals: 'Intervals', hills: 'Hills', progression: 'Progression', race: 'Race', partial: 'LongRun', missing: 'Unstructured', legacy: 'EasyWithStrides' }
+  const titles = { 'easy-strides': 'Easy run + strides', 'easy-slow': 'Easy run', 'tempo-repeats': 'Tempo repeats', intervals: 'Interval session', hills: 'Hill repetitions', progression: 'Progression run', race: 'Test race', partial: 'Long run', missing: 'Run', legacy: 'Easy run + strides' }
+  const sessionTypes = { 'easy-strides': 'EasyWithStrides', 'easy-slow': 'Easy', 'tempo-repeats': 'Tempo', intervals: 'Intervals', hills: 'Hills', progression: 'ProgressionRun', race: 'Race', partial: 'LongRun', missing: 'Easy', legacy: 'EasyWithStrides' }
+  const inferred = ['easy-strides', 'tempo-repeats', 'intervals', 'hills', 'progression'].includes(scenario)
   const assessment = {
     purpose: purposes[scenario],
     completion: scenario === 'missing' ? 'Unknown' : scenario === 'partial' ? 'ShorterThanPlanned' : 'PlannedVolumeRecorded',
-    execution: ['easy-strides', 'easy-slow'].includes(scenario) ? 'WithinGuide' : scenario === 'hills' ? 'NeedsRunnerCheck' : 'NotAssessed',
+    execution: ['easy-strides', 'easy-slow'].includes(scenario) ? 'WithinGuide' : ['hills', 'tempo-repeats'].includes(scenario) ? 'NeedsRunnerCheck' : 'NotAssessed',
     confidence: scenario === 'missing' ? 'Unknown' : inferred ? 'Estimated' : 'Recorded',
     alignment: scenario === 'missing' ? 'Unavailable' : inferred ? 'Inferred' : 'WholeRecording',
     observedPaceSecondsPerKm: scenario === 'easy-strides' ? 438 : null,
     guideFastestSecondsPerKm: scenario === 'easy-strides' ? 420 : null,
     guideSlowestSecondsPerKm: null,
     stages: stages.map(part => {
-      const purpose: Purpose = part.kind === 'Recover' ? 'Recovery' : part.plannedSeconds === 20 ? 'Stride' : scenario === 'intervals' ? 'Work' : 'Main'
+      const purpose: Purpose = part.kind === 'Recover' ? 'Recovery' : part.plannedSeconds === 20 ? 'Stride' : ['intervals', 'tempo-repeats'].includes(scenario) ? 'Work' : 'Main'
+      if (scenario === 'tempo-repeats') {
+        const observation = purpose === 'Work' ? ['WithinGuide', 'SlowerThanGuide', 'FasterThanGuide'][(part.number - 1) / 2]! : 'NotPaceAssessed'
+        return { number: part.number, purpose, observation, confidence: 'Estimated', limit: purpose === 'Work' ? 'None' : 'SupportingPart' }
+      }
       return { number: part.number, purpose, observation: scenario === 'easy-strides' && purpose === 'Main' ? 'WithinGuide' : 'NotPaceAssessed', confidence: inferred ? 'Estimated' : 'Recorded' }
     }),
   }
@@ -106,6 +115,37 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 }
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`timed tempo repeats show each rep's guide and estimated comparison (${theme}) @phone`, async ({ page }, info) => {
+    await setup(page, 'tempo-repeats')
+    await page.addInitScript(theme => localStorage.setItem('taperday:theme', theme), theme)
+    await page.goto(fixture)
+    const assessment = page.getByRole('region', { name: 'Session assessment', exact: true })
+    const parts = page.getByRole('region', { name: 'Each part of the workout', exact: true })
+    await expect(assessment).toContainText('Tempo / threshold')
+    await expect(assessment).toContainText('Check how it felt')
+    await expect(assessment).toContainText('Estimated')
+    await expect(parts.getByText(/guide 5:35–5:50\/km · estimated/)).toHaveCount(3)
+    for (const label of ['Within guide', 'Slower than guide', 'Faster than guide']) await expect(parts.getByText(label, { exact: true })).toHaveCount(1)
+    await expect(parts.getByText('Not pace-assessed', { exact: true })).toHaveCount(3)
+    await expect(page.getByText(/Target missed|Too slow|Too fast|Workout hit/, { exact: false })).toHaveCount(0)
+    await page.reload()
+    await expect(parts.getByText('Within guide', { exact: true })).toBeVisible()
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${theme} overflow at ${width}px`).toBeLessThanOrEqual(1)
+      await parts.screenshot({ path: info.outputPath(`tempo-repeats-${theme}-${width}.png`) })
+    }
+  })
+}
+
+test('tempo repeat guides convert to miles without changing their meaning @phone', async ({ page }) => {
+  await setup(page, 'tempo-repeats')
+  await page.goto(`${fixture}?units=mi`)
+  const parts = page.getByRole('region', { name: 'Each part of the workout', exact: true })
+  await expect(parts.getByText(/guide 8:59–9:23\/mi · estimated/)).toHaveCount(3)
+})
 
 test('easy pace and measured distance stay useful in miles without judging recovery pace @phone', async ({ page }) => {
   await setup(page, 'easy-strides')

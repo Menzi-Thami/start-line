@@ -191,3 +191,10 @@ switch it on for one runner ID. Rules only (no AI); at most one small change a w
 only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). For the configured private pilot owner, this Garmin review
 is advisory and the new opt-in pilot is the only automatic prescription writer. See
 [docs/personal-coach.md](docs/personal-coach.md) and [docs/private-coach-pilot.md](docs/private-coach-pilot.md).
+
+## Tempo and interval assessment follow-up
+
+The owner reported that sustained repeated quality work lost useful pace comparisons in the easy-run scoring fix.
+[The dedicated Claude handover](docs/handovers/tempo-interval-pace-assessment.md) records the confirmed cause,
+qualified-comparison requirements and acceptance matrix. This branch currently contains the handover only; the
+runtime correction is pending. Continue its draft PR and preserve the easy/stride/recovery safeguards.

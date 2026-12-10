@@ -136,6 +136,12 @@ public sealed class ActivityImportTests(StartLineApiFactory factory) : IClassFix
         reloaded.GetProperty("workoutExecution").GetProperty("stages").GetArrayLength().ShouldBe(stages.GetArrayLength());
         reloaded.GetProperty("workoutExecution").GetRawText().ShouldBe(run.GetProperty("workoutExecution").GetRawText());
         reloaded.GetProperty("sessionAssessment").GetRawText().ShouldBe(run.GetProperty("sessionAssessment").GetRawText());
+        // Every part says why it has no comparison, and no estimated window is ever labelled as recorded evidence.
+        foreach (var part in reloaded.GetProperty("sessionAssessment").GetProperty("stages").EnumerateArray())
+        {
+            part.GetProperty("limit").GetString().ShouldNotBeNullOrEmpty();
+            part.GetProperty("confidence").GetString().ShouldNotBe("Recorded");
+        }
         var stranger = await SignedUp();
         (await stranger.GetAsync(Url($"/api/v1/me/activities/{id}"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var another = await Uploaded(client, FitFiles.Run(day.ToDateTime(new TimeOnly(5, 0), DateTimeKind.Utc), 6000, 360));

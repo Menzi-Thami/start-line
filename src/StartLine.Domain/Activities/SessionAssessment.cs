@@ -12,13 +12,22 @@ public enum AssessmentAlignment { WholeRecording, Inferred, Unavailable }
 public enum StagePurpose { Main, Work, Stride, Recovery, WarmUp, CoolDown, Unknown }
 public enum StageObservation { WithinGuide, AboveEasyGuide, FasterThanGuide, SlowerThanGuide, NotPaceAssessed, Unavailable }
 
-/// <summary>A description of one estimated window, never evidence that a prescribed rep was completed.</summary>
-public sealed record StageAssessment(int Number, StagePurpose Purpose, StageObservation Observation, AssessmentConfidence Confidence);
+/// <summary>Why a part has no pace comparison. None when it has one.</summary>
+public enum StageLimit { None, SupportingPart, ShortEffort, PartlyRecorded, NoGuide, EffortOnly, NoPace, NotCompared }
+
+/// <summary>
+/// A description of one estimated window, never evidence that a prescribed rep was completed. When the observation is
+/// a comparison, Limit is None; otherwise Limit says why this part was not compared.
+/// </summary>
+public sealed record StageAssessment(int Number, StagePurpose Purpose, StageObservation Observation, AssessmentConfidence Confidence,
+    StageLimit Limit = StageLimit.None);
 
 /// <summary>
 /// Read-time interpretation of a frozen prescription and recording. Recorded volume, execution and confidence are
-/// separate. Current recordings contain no lap alignment: continuous pace observations are estimates and repeated
-/// work is left for the runner to check. This does not change saved evidence, completion answers or coaching calls.
+/// separate. Current recordings contain no lap alignment, so every pace observation is an estimate. Sustained work
+/// repetitions are compared one by one with their frozen guide; a session summary from repetitions needs every work
+/// repetition compared, so one fast rep never stands in for the rest. Short efforts, strides and recoveries stay
+/// ungraded. This does not change saved evidence, completion answers or coaching calls.
 /// </summary>
 public sealed record SessionAssessment(
     SessionPurpose Purpose,
@@ -37,6 +46,8 @@ public sealed record SessionAssessment(
     public const double PaceToleranceFraction = 0.05;
     public const int MinimumPaceToleranceSeconds = 5;
     public const double FrozenGuideRoundingSeconds = 0.500001;
+    /// <summary>A work repetition is compared only when the recording covers nearly all of its estimated window.</summary>
+    public const double MinimumWorkCoverage = 0.9;
 
     public static SessionAssessment Assess(Activity activity, bool allowWindows = true)
     {
@@ -52,6 +63,8 @@ public sealed record SessionAssessment(
 
         var stages = new List<StageAssessment>();
         var candidates = new List<(int Index, double Pace, PaceRange Guide, bool Easy)>();
+        var work = new List<(int Index, PaceRange Guide)>();
+        var workParts = 0;
         for (var i = 0; i < steps.Count; i++)
         {
             var (step, repeated) = steps[i];
@@ -60,16 +73,29 @@ public sealed record SessionAssessment(
             var usable = double.IsFinite(window.MovingSeconds) && window.MovingSeconds >= MinimumContinuousSeconds
                 && window.PaceSecondsPerKm is { } pace && double.IsFinite(pace) && pace > 0;
             var guided = step.Pace is { } band && ValidGuide(band);
-            var canObserve = step.Kind == StepKind.Run && !repeated && !IsShort(step) && usable && guided
-                && purpose is not (SessionPurpose.Hills or SessionPurpose.Intervals or SessionPurpose.Unstructured);
             var easy = IsEasy(step, purpose);
+            // Sustained work in repetitions (or any interval work) is compared rep by rep, as an estimate. Hills keep
+            // effort guidance and strides stay relaxed; recoveries are never work.
+            var repWork = step.Kind == StepKind.Run && role == StagePurpose.Work && (repeated || purpose == SessionPurpose.Intervals)
+                && purpose is SessionPurpose.Threshold or SessionPurpose.RacePace or SessionPurpose.Steady or SessionPurpose.Intervals
+                    or SessionPurpose.LongRun;
+            if (repWork) workParts++;
+            var canCompareRep = repWork && guided && usable && !IsShort(step) && window.Coverage >= MinimumWorkCoverage;
+            var canObserve = canCompareRep || step.Kind == StepKind.Run && !repeated && !IsShort(step) && usable && guided
+                && purpose is not (SessionPurpose.Hills or SessionPurpose.Intervals or SessionPurpose.Unstructured);
             // Stage paces use moving time; a race reference uses elapsed time below. Do not give the same race two
             // conflicting target badges from those different clocks.
-            var observation = canObserve && purpose != SessionPurpose.Race
-                ? Observe(window.PaceSecondsPerKm!.Value, step.Pace!, easy) : StageObservation.NotPaceAssessed;
-            stages.Add(new(i + 1, role, observation, window.Coverage > 0 ? AssessmentConfidence.Estimated : AssessmentConfidence.Unknown));
-            if (canObserve) candidates.Add((i, window.PaceSecondsPerKm!.Value, step.Pace!, easy));
+            var compared = canObserve && purpose != SessionPurpose.Race;
+            var observation = compared ? Observe(window.PaceSecondsPerKm!.Value, step.Pace!, easy) : StageObservation.NotPaceAssessed;
+            stages.Add(new(i + 1, role, observation, window.Coverage > 0 ? AssessmentConfidence.Estimated : AssessmentConfidence.Unknown,
+                compared ? StageLimit.None : LimitOf(step, window, role, purpose, guided)));
+            if (canCompareRep) work.Add((i, step.Pace!));
+            else if (canObserve) candidates.Add((i, window.PaceSecondsPerKm!.Value, step.Pace!, easy));
         }
+
+        if (candidates.Count == 0 && work.Count > 0 && workParts > 0
+            && purpose is SessionPurpose.Threshold or SessionPurpose.RacePace or SessionPurpose.Steady or SessionPurpose.Intervals)
+            return RepetitionSummary(purpose, completion, observed!, stages, work, workParts);
 
         // A single whole-run stage has no inferred internal boundary. Its intent still cannot be proven by GPS pace.
         var alignment = steps.Count == 1 && steps[0].Step.Kind == StepKind.Run
@@ -108,6 +134,44 @@ public sealed record SessionAssessment(
             ? SessionExecution.NeedsRunnerCheck : ExecutionOf(result);
         return new(purpose, completion, execution, AssessmentConfidence.Estimated, alignment, Math.Round(mainPace, 1),
             main.Guide.Fastest.SecondsPerKilometre, main.Easy ? null : main.Guide.Slowest.SecondsPerKilometre, stages);
+    }
+
+    /// <summary>
+    /// A summary of repeated work considers every work repetition. It needs all of them compared: otherwise the parts
+    /// stay visible and the runner checks. Faster is descriptive, never a stronger success. Mixed results need a check.
+    /// </summary>
+    private static SessionAssessment RepetitionSummary(SessionPurpose purpose, SessionCompletion completion,
+        IReadOnlyList<StageExecution> observed, List<StageAssessment> stages, List<(int Index, PaceRange Guide)> work, int workParts)
+    {
+        var results = work.Select(w => stages[w.Index].Observation).ToList();
+        var execution = work.Count < workParts ? SessionExecution.NeedsRunnerCheck
+            : results.All(r => r == StageObservation.WithinGuide) ? SessionExecution.WithinGuide
+            : results.Contains(StageObservation.FasterThanGuide) && results.Contains(StageObservation.SlowerThanGuide) ? SessionExecution.NeedsRunnerCheck
+            : results.Contains(StageObservation.SlowerThanGuide) ? SessionExecution.SlowerThanGuide
+            : SessionExecution.FasterThanGuide;
+
+        // The work's combined pace: all compared work time over all compared work distance, not the fastest rep.
+        var seconds = work.Sum(w => observed[w.Index].MovingSeconds);
+        var metres = work.Sum(w => observed[w.Index].RecordedMetres);
+        double? pace = metres > 0 && double.IsFinite(seconds) ? Math.Round(seconds / (metres / 1000), 1) : null;
+        var guide = work[0].Guide;
+        var oneGuide = work.All(w => w.Guide.Fastest.SecondsPerKilometre == guide.Fastest.SecondsPerKilometre
+            && w.Guide.Slowest.SecondsPerKilometre == guide.Slowest.SecondsPerKilometre);
+        return new(purpose, completion, execution, AssessmentConfidence.Estimated, AssessmentAlignment.Inferred,
+            oneGuide ? pace : null, oneGuide ? guide.Fastest.SecondsPerKilometre : null, oneGuide ? guide.Slowest.SecondsPerKilometre : null, stages);
+    }
+
+    private static StageLimit LimitOf(SessionStep step, StageExecution window, StagePurpose role, SessionPurpose purpose, bool guided)
+    {
+        if (step.Kind != StepKind.Run || role == StagePurpose.Stride) return StageLimit.SupportingPart;
+        if (purpose == SessionPurpose.Hills) return StageLimit.EffortOnly;
+        if (!guided) return StageLimit.NoGuide;
+        if (!double.IsFinite(window.Coverage) || window.Coverage < MinimumWorkCoverage) return StageLimit.PartlyRecorded;
+        if (window.PaceSecondsPerKm is not { } pace || !double.IsFinite(pace) || pace <= 0) return StageLimit.NoPace;
+        var plannedSeconds = window.PlannedSeconds ?? window.PlannedMetres / 1000 * step.Pace!.Slowest.SecondsPerKilometre;
+        if (IsShort(step) || plannedSeconds < MinimumContinuousSeconds || !(window.MovingSeconds >= MinimumContinuousSeconds))
+            return StageLimit.ShortEffort;
+        return StageLimit.NotCompared;
     }
 
     /// <summary>Several candidate runs or insufficient recording detail never become a pass.</summary>

@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api } from '../../lib/api-client'
 import type { PersonalCoach } from '../../lib/types'
 
-/** Loads the coach's review. Null when there is none, or the coach isn't switched on for this runner (404). */
-export function usePersonalCoach(): PersonalCoach | null {
+/**
+ * Loads the coach's review. `coach` is null when there is none, or the coach isn't switched on for this runner (404).
+ * `answer` accepts or declines the review's suggestion and shows the coach as the server returns it.
+ */
+export function usePersonalCoach(): { coach: PersonalCoach | null; answer: (weekStart: string, accept: boolean) => Promise<void> } {
   const auth = useAuth()
   const [coach, setCoach] = useState<PersonalCoach | null>(null)
   useEffect(() => {
@@ -22,5 +25,10 @@ export function usePersonalCoach(): PersonalCoach | null {
     })()
     return () => { live = false }
   }, [auth])
-  return coach
+  const answer = useCallback(async (weekStart: string, accept: boolean) => {
+    const token = await auth.getToken()
+    if (!token) throw new Error('Sign in again to answer your coach.')
+    setCoach(await api.me.answerCoachSuggestion(token, weekStart, accept))
+  }, [auth])
+  return { coach, answer }
 }

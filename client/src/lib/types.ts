@@ -123,13 +123,23 @@ export interface PersonalCoachReview {
   wins: string[]
   signals: { plannedKm: number; doneKm: number; runsDone: number; runsMatched?: number | null; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
   change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces'; summary: string }
-  timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number } | null
+  timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number; predictedRaceSeconds?: number | null; raceKm?: number | null } | null
   evidenceNotes?: string[]
+}
+
+/** The coach's suggestion for the week after the one reviewed. Nothing changes in the plan unless the runner accepts. */
+export interface PersonalCoachSuggestion {
+  weekStart: string
+  forWeek: string
+  kind: 'LighterWeek' | 'EasyInstead' | 'Paces'
+  summary: string
+  status: 'Pending' | 'Accepted' | 'Declined' | 'Expired'
 }
 
 export interface PersonalCoach {
   latest: PersonalCoachReview | null
   changes: { weekStart: string; at: string; kind: string; summary: string }[]
+  suggestion?: PersonalCoachSuggestion | null
 }
 
 /** Private owner pilot contract. These results are explicitly recorded elapsed measurements. */

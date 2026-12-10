@@ -27,12 +27,13 @@ boundaries; none of those tests inspects the production owner's Garmin account.
 
 ## What it does
 
-Every Monday morning (06:00–11:59 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
-review the week just gone:
+Every Sunday evening (from 21:00 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
+review the training week that is ending and prepare the next one. On Sunday it waits until the week's last planned run
+has synced, so a run that isn't in yet is never read as missed; Monday 00:00–11:59 catches up whatever Sunday couldn't.
 
 1. Reads the runner's runs (with their samples), resting heart rate, HRV status and sleep for that week and the four
    before it, from Garmin's Personal API with the runner's own personal key (`GarminPersonalApi`). Nothing from Garmin is
-   stored: run files are read and dropped.
+   stored: run files are read and dropped. It also reads the week's check-ins for the plan (effort and pain only).
 2. Scores the week (`Domain/Coaching/PersonalCoach.cs`, every threshold a named constant with a test in
    `PersonalCoachTests`):
    - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;
@@ -40,47 +41,48 @@ review the week just gone:
    - quality sessions: minutes at the work pace or faster for steps with an explicit pace band, under 60% flagged only when every matched run has a complete pace trace and at least the planned work duration is observable. Effort-only distance steps have no work-pace win or miss. Missing starts, tails or gaps leave pace unassessed; distance still counts toward completion. Completeness is checked against the run summary, with a 10-second maximum sample gap and 20-metre endpoint tolerance, without claiming exact repetition alignment;
    - training load this week against the four weeks before (Garmin's per-run training load);
    - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
-   - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted flat half.
-3. Decides **ease**, **hold** or **progress**: ease when two reasons agree, or one repeats from the week before.
-4. Makes **at most one small change** to the current plan, in place (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`):
-   - ease: this week's easy and long runs 15% shorter (`LightestWeek`), or with three reasons, one quality session
-     becomes an easy run;
-   - time trial: Tempo, Interval and Race pace bands move by at most 8 s/km (and the words that quote them follow).
-   Never inside the last 14 days before the race, never on a day the runner already changed, never on gym, never more
-   volume than planned. Only sessions after today change; ids, dates, ticks, check-ins and gym completions stay. A
-   change the plan's own validation refuses is not made (the review still goes out, saying nothing changed).
-5. Keeps the review (`PersonalCoachWeek`, one row per runner and week, claimed first so it runs once) and each change
-   with the sessions it replaced (`SavedPlan.PrescriptionChanges`). Both are in the account export and go with the account.
+   - check-ins, which are optional and only add to the watch: reported pain (it changed or stopped the run) is a reason
+     to ease on its own; "felt harder" (2+ RPE above target) counts only on two or more days where the watch agrees
+     (heart rate above the easy guide, or work under pace); "felt easier" (2+ below) on on-pace work counts as a win.
+     A missing check-in is unknown, never a failure;
+   - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted time for the plan's own race.
+3. Decides **ease**, **hold** or **progress**: ease when pain is reported, two reasons agree, or one repeats from the week before.
+4. **Suggests at most one small change for the coming week.** It never changes the plan itself:
+   - ease: next week's easy and long runs 15% shorter (`LightestWeek`), or with pain or three reasons, one quality
+     session becomes an easy run;
+   - time trial: Tempo, Interval and Race pace bands move by at most 8 s/km;
+   - progress: after two good weeks running with the work on pace (or one, when on-pace work was rated easier than
+     planned), work paces 3 s/km quicker (`ProgressPaceStep`), never two weeks in a row. Distances stay as written.
+   Never for a week inside the last 14 days before the race, never on a day the runner already changed, never on gym,
+   never more volume than planned.
+5. Keeps the review with its suggestion (`PersonalCoachWeek`, one row per runner and week, claimed first so it runs once).
 6. Queues a push (`NotificationKind.CoachReview`): "Your coach's week is ready", beginning with the current local day's
    workout kind and planned distance. Original workout text, paces, wider schedule and coaching evidence stay in the app.
-   The summary is resolved at delivery, so a quiet-hours delay uses that day's session and the runner's current units.
-   Home shows the review in "Your coach's week" (`GET /api/v1/me/personal-coach`).
+   Home shows the review and its suggestion in "Your coach's week" (`GET /api/v1/me/personal-coach`).
 
-If Garmin is unreachable the week is retried every 15 minutes the same morning, up to four times; the plan is untouched.
+The runner answers on Home with **Accept change** or **Keep my plan**
+(`POST /api/v1/me/personal-coach/suggestions/{weekStart}/accept|decline`). Accepting makes the change then, in place
+(`PrescriptionRevision`, `SavedPlan.ReviseByCoach`): only sessions after today change; ids, dates, ticks, check-ins and
+gym completions stay, and a change the plan's own validation refuses is not made. A suggestion is answered once, and
+one left unanswered lapses when its week ends. Accepted changes are kept with the sessions they replaced
+(`SavedPlan.PrescriptionChanges`). Reviews and changes are in the account export and go with the account.
+
+If Garmin is unreachable the week is retried every 15 minutes within the window, up to four times; the plan is untouched.
 Provider request timeouts are retryable when shutdown has not been requested. Actual caller or host shutdown cancellation
-still propagates. Notification timeouts after the review is saved keep the completed review and plan change intact.
+still propagates. Notification timeouts after the review is saved keep the completed review intact.
 If just one original activity file is unavailable, the run still counts from its Garmin summary, without pace or heart-rate
 assessment for the missing samples. The rest of the week is still reviewed.
 
-An abandoned review can be reclaimed after 30 minutes during the Monday window. Only the current attempt may save
-a decision. The review and any plan change are saved together before the notification is queued. On a later Monday
-pass, a completed review can retry queuing a missing push without rereading Garmin or revising the plan again.
+An abandoned review can be reclaimed after 30 minutes within the window. Only the current attempt may save a review.
+A later pass can retry queuing a missing push for a completed review without rereading Garmin.
 
 This coach is the one exception to "the coach's calls use check-ins and uploads only": it is the owner's own coach, on
 the owner's own Garmin data, switched on by the owner. The rules-only weekly coach for every other runner is unchanged.
 
 ## When the private coaching pilot is enabled
 
-For the runner configured in `PrivateCoachPilot`, this same Monday flow keeps its review and notification but does
-not apply legacy prescription changes or a time-trial prediction. After the completed review is saved, it invokes the
-pilot's consent-gated easing rules. There is no second worker or timer. Without the owner's pilot opt-in, the weekly
-review makes no plan changes.
-
-The pilot may ease at most once per local week, using fresh owner check-ins or the completed Garmin review that says
-**ease**, within its written-plan and taper limits. It requires `PersonalCoach` to be enabled and a successful Garmin
-weekly review for the same owner; check-ins alone do not trigger a separate review. Garmin failures retain the existing
-Monday retry behavior. Its separate training-outlook banner uses explicitly recorded hard elapsed-time results, not the
-Garmin weekly review. Everyone outside the configured pilot keeps the behavior above.
+The weekly review no longer hands a change to the pilot's automatic easing: whatever the pilot consent says, the weekly
+review only suggests. The pilot's assistant tools (preview, owner-reviewed apply) are unchanged.
 
 ## Switching it on (production only)
 

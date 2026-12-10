@@ -1,6 +1,6 @@
 # Claude handover: restore tempo and interval pace comparisons
 
-Status: **handover only; implementation pending.** Continue this draft PR and branch rather than opening a competing fix.
+Status: **implemented in this PR** (see the PR description for what was and wasn't tested). Continue this draft PR and branch rather than opening a competing fix.
 The owner explicitly asked for a PR that Claude can finish. This commit changes documentation only; it does not repair
 runtime behavior, alter a runner's plan or deploy anything. Keep the PR draft until the acceptance below is met.
 
@@ -159,7 +159,7 @@ Completion checklist:
 
 - [x] Confirm root cause and preserve the review reference.
 - [x] Supply this implementation contract, code map, synthetic reproducer and sequence matrix.
-- [ ] Implement the domain/API/UI correction in this same PR.
+- [x] Implement the domain/API/UI correction in this same PR.
 - [ ] Add the positive/negative, persisted reload and browser regression coverage above.
 - [ ] Record the exact implemented/tested commit, full check outcomes, intentional existing skips and synthetic
   phone/desktop screenshots. Keep generated captures in test-results or a dedicated synthetic QA directory.

@@ -68,9 +68,8 @@ public sealed class SessionAssessmentTests
     [InlineData(SessionType.Intervals)]
     [InlineData(SessionType.CruiseIntervals)]
     [InlineData(SessionType.Fartlek)]
-    [InlineData(SessionType.Hills)]
     [InlineData(SessionType.RacePace)]
-    public void Repeated_work_cannot_receive_a_definitive_grade_from_inferred_windows(SessionType type)
+    public void Sustained_work_repetitions_are_each_compared_as_estimates_while_support_stays_ungraded(SessionType type)
     {
         var repeat = new SessionStep(StepKind.Repeat, Times: 2, Block: new SessionSteps([
             Run(1, Work, PaceZone.Interval), new(StepKind.Recover, Duration: TimeSpan.FromSeconds(60), Pace: Easy)]));
@@ -78,9 +77,128 @@ public sealed class SessionAssessmentTests
             .Record(Planned(type, 4.2, new(StepKind.WarmUp, DistanceKm: 1, Pace: Easy), repeat, new(StepKind.CoolDown, DistanceKm: 1, Pace: Easy)));
         var result = SessionAssessment.Assess(activity);
         result.Completion.ShouldBe(SessionCompletion.PlannedVolumeRecorded);
+        result.Execution.ShouldBe(SessionExecution.SlowerThanGuide);
+        result.Confidence.ShouldBe(AssessmentConfidence.Estimated);
+        result.Alignment.ShouldBe(AssessmentAlignment.Inferred);
+        result.ObservedPaceSecondsPerKm.ShouldBe(500);
+        result.GuideFastestSecondsPerKm.ShouldBe(290);
+        result.GuideSlowestSecondsPerKm.ShouldBe(310);
+        var work = result.Stages.Where(s => s.Purpose == StagePurpose.Work).ToList();
+        work.Count.ShouldBe(2);
+        work.ShouldAllBe(s => s.Observation == StageObservation.SlowerThanGuide && s.Limit == StageLimit.None
+            && s.Confidence == AssessmentConfidence.Estimated);
+        result.Stages.Where(s => s.Purpose != StagePurpose.Work).ShouldAllBe(s =>
+            s.Observation == StageObservation.NotPaceAssessed && s.Limit == StageLimit.SupportingPart);
+        result.Stages.ShouldAllBe(s => s.Confidence != AssessmentConfidence.Recorded);
+    }
+
+    [Fact]
+    public void Hill_repetitions_keep_effort_guidance_without_flat_road_pace_grades()
+    {
+        var repeat = new SessionStep(StepKind.Repeat, Times: 2, Block: new SessionSteps([
+            Run(1, Work, PaceZone.Interval), new(StepKind.Recover, Duration: TimeSpan.FromSeconds(60), Pace: Easy)]));
+        var activity = new RunBuilder().Run(1000, 450).Run(1000, 300).Run(100, 600).Run(1000, 300).Run(100, 600).Run(1000, 450)
+            .Record(Planned(SessionType.Hills, 4.2, new(StepKind.WarmUp, DistanceKm: 1, Pace: Easy), repeat, new(StepKind.CoolDown, DistanceKm: 1, Pace: Easy)));
+        var result = SessionAssessment.Assess(activity);
         result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
         result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
         result.Stages.ShouldAllBe(s => s.Observation == StageObservation.NotPaceAssessed);
+        result.Stages.Where(s => s.Purpose == StagePurpose.Work).ShouldAllBe(s => s.Limit == StageLimit.EffortOnly);
+    }
+
+    private static readonly PaceRange TempoGuide = new(Pace.FromSecondsPerKilometre(335), Pace.FromSecondsPerKilometre(350));
+
+    private static PlannedSessionMatch TimedTempoRepeats(bool nested)
+    {
+        var work = new SessionStep(StepKind.Run, Duration: TimeSpan.FromMinutes(8), Zone: PaceZone.Tempo, Pace: TempoGuide);
+        var jog = new SessionStep(StepKind.Recover, Duration: TimeSpan.FromSeconds(90), Zone: PaceZone.Recovery, Pace: Easy);
+        var warm = new SessionStep(StepKind.WarmUp, Duration: TimeSpan.FromMinutes(10), Pace: Easy);
+        var cool = new SessionStep(StepKind.CoolDown, Duration: TimeSpan.FromMinutes(10), Pace: Easy);
+        SessionStep[] steps = nested
+            ? [warm, new(StepKind.Repeat, Times: 3, Block: new SessionSteps([work, jog])), cool]
+            : [warm, work, jog, work, jog, work, jog, cool];
+        return Planned(SessionType.Tempo, 10, steps) with { Shape = WorkShape.Reps, WorkZone = PaceZone.Tempo };
+    }
+
+    private static Activity TempoRecording(PlannedSessionMatch planned, params double[] reps)
+    {
+        var recording = new RunBuilder().Run(600 * 1000 / 450.0, 450);
+        foreach (var pace in reps) recording.Run(480 * 1000 / pace, pace).Stand(90);
+        return recording.Run(600 * 1000 / 450.0, 450).Record(planned);
+    }
+
+    [Fact]
+    public void Timed_tempo_repeats_show_each_rep_against_its_frozen_guide_within_slower_and_faster()
+    {
+        var result = SessionAssessment.Assess(TempoRecording(TimedTempoRepeats(nested: true), 342, 380, 308));
+        var work = result.Stages.Where(s => s.Purpose == StagePurpose.Work).Select(s => s.Observation).ToList();
+        work.ShouldBe([StageObservation.WithinGuide, StageObservation.SlowerThanGuide, StageObservation.FasterThanGuide]);
+        // One fast rep and one slow rep never average into a pass.
+        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
+        result.Confidence.ShouldBe(AssessmentConfidence.Estimated);
+        result.Stages.Where(s => s.Purpose == StagePurpose.Recovery).ShouldAllBe(s =>
+            s.Observation == StageObservation.NotPaceAssessed && s.Limit == StageLimit.SupportingPart);
+        result.Stages[0].Purpose.ShouldBe(StagePurpose.WarmUp);
+        result.Stages[0].Observation.ShouldBe(StageObservation.NotPaceAssessed);
+    }
+
+    [Theory]
+    [InlineData(new double[] { 342, 340, 345 }, SessionExecution.WithinGuide)]
+    [InlineData(new double[] { 300, 342, 345 }, SessionExecution.FasterThanGuide)]
+    [InlineData(new double[] { 342, 345, 390 }, SessionExecution.SlowerThanGuide)]
+    public void The_session_summary_considers_every_work_rep_and_faster_is_not_a_stronger_pass(double[] reps, SessionExecution expected)
+    {
+        var result = SessionAssessment.Assess(TempoRecording(TimedTempoRepeats(nested: true), reps));
+        result.Execution.ShouldBe(expected);
+        result.GuideFastestSecondsPerKm.ShouldBe(335);
+        result.GuideSlowestSecondsPerKm.ShouldBe(350);
+        // The combined work pace is all work time over all work distance, not the fastest rep.
+        var expectedPace = 3 * 480 / reps.Sum(p => 480 / p);
+        result.ObservedPaceSecondsPerKm!.Value.ShouldBe(expectedPace, 0.2);
+    }
+
+    [Fact]
+    public void Nested_and_flattened_repeats_give_the_same_observations_after_a_json_round_trip()
+    {
+        var nested = TempoRecording(TimedTempoRepeats(nested: true), 342, 380, 308);
+        var flat = TempoRecording(TimedTempoRepeats(nested: false), 342, 380, 308);
+        var reloaded = JsonSerializer.Deserialize<WorkoutExecution>(JsonSerializer.Serialize(nested.WorkoutExecution))!;
+        reloaded.Stages.Count.ShouldBe(nested.WorkoutExecution!.Stages.Count);
+        var a = SessionAssessment.Assess(nested);
+        var b = SessionAssessment.Assess(flat);
+        b.Stages.ShouldBe(a.Stages);
+        b.Execution.ShouldBe(a.Execution);
+    }
+
+    [Fact]
+    public void A_missing_rep_or_a_partly_recorded_rep_is_explained_and_never_becomes_a_pass()
+    {
+        // Only two of the three reps were recorded before the watch stopped.
+        var recording = new RunBuilder().Run(600 * 1000 / 450.0, 450);
+        recording.Run(480 * 1000 / 342.0, 342).Stand(90).Run(480 * 1000 / 340.0, 340).Stand(90).Run(240 * 1000 / 345.0, 345);
+        var result = SessionAssessment.Assess(recording.Record(TimedTempoRepeats(nested: true)));
+        var work = result.Stages.Where(s => s.Purpose == StagePurpose.Work).ToList();
+        work[0].Observation.ShouldBe(StageObservation.WithinGuide);
+        work[1].Observation.ShouldBe(StageObservation.WithinGuide);
+        work[2].Observation.ShouldBe(StageObservation.NotPaceAssessed);
+        work[2].Limit.ShouldBe(StageLimit.PartlyRecorded);
+        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
+        result.Completion.ShouldBe(SessionCompletion.ShorterThanPlanned);
+    }
+
+    [Fact]
+    public void Short_interval_reps_show_their_pace_but_are_not_compared_or_summarised()
+    {
+        var repeat = new SessionStep(StepKind.Repeat, Times: 4, Block: new SessionSteps([
+            Run(0.4, Work, PaceZone.Interval), new(StepKind.Recover, Duration: TimeSpan.FromSeconds(90), Pace: Easy)]));
+        var recording = new RunBuilder().Run(1000, 450);
+        for (var i = 0; i < 4; i++) recording.Run(400, 300).Stand(90);
+        var result = SessionAssessment.Assess(recording.Run(1000, 450).Record(Planned(SessionType.Intervals, 3.6,
+            new(StepKind.WarmUp, DistanceKm: 1, Pace: Easy), repeat, new(StepKind.CoolDown, DistanceKm: 1, Pace: Easy))));
+        result.Stages.Where(s => s.Purpose == StagePurpose.Work).ShouldAllBe(s =>
+            s.Observation == StageObservation.NotPaceAssessed && s.Limit == StageLimit.ShortEffort);
+        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
+        result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
     }
 
     [Theory]
@@ -202,7 +320,7 @@ public sealed class SessionAssessmentTests
     [Theory]
     [InlineData(WorkShape.Reps)]
     [InlineData(WorkShape.Steady)]
-    public void Flattened_repeated_work_cannot_gain_strict_grades_when_transient_steps_are_gone(WorkShape shape)
+    public void Flattened_repeated_work_is_compared_from_frozen_windows_when_transient_steps_are_gone(WorkShape shape)
     {
         List<SessionStep> transient = [new(StepKind.WarmUp, DistanceKm: 1, Pace: Easy), Run(1, Work, PaceZone.Race),
             new(StepKind.Recover, Duration: TimeSpan.FromSeconds(60)), Run(1, Work, PaceZone.Race)];
@@ -211,13 +329,15 @@ public sealed class SessionAssessmentTests
         transient.Clear();
 
         var result = SessionAssessment.Assess(activity);
-        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
-        result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
-        result.Stages.ShouldAllBe(stage => stage.Observation == StageObservation.NotPaceAssessed);
+        result.Execution.ShouldBe(SessionExecution.WithinGuide);
+        result.Confidence.ShouldBe(AssessmentConfidence.Estimated);
+        result.Alignment.ShouldBe(AssessmentAlignment.Inferred);
+        result.Stages.Where(s => s.Purpose == StagePurpose.Work).ShouldAllBe(s => s.Observation == StageObservation.WithinGuide);
+        result.Stages.Where(s => s.Purpose != StagePurpose.Work).ShouldAllBe(s => s.Observation == StageObservation.NotPaceAssessed);
     }
 
     [Fact]
-    public void Multiple_work_windows_without_recoveries_cannot_prove_continuous_work()
+    public void Multiple_work_windows_without_recoveries_are_estimates_not_proof_of_continuous_work()
     {
         List<SessionStep> transient = [new(StepKind.Repeat, Times: 2, Block: new SessionSteps([Run(1, Work, PaceZone.Race)]))];
         var planned = Planned(SessionType.RacePace, 2) with { Shape = WorkShape.ByEffort, Steps = transient };
@@ -226,9 +346,10 @@ public sealed class SessionAssessmentTests
 
         var result = SessionAssessment.Assess(activity);
         result.Completion.ShouldBe(SessionCompletion.PlannedVolumeRecorded);
-        result.Execution.ShouldBe(SessionExecution.NeedsRunnerCheck);
-        result.Confidence.ShouldBe(AssessmentConfidence.Unknown);
-        result.Stages.ShouldAllBe(stage => stage.Observation == StageObservation.NotPaceAssessed);
+        result.Execution.ShouldBe(SessionExecution.WithinGuide);
+        result.Confidence.ShouldBe(AssessmentConfidence.Estimated);
+        result.Alignment.ShouldBe(AssessmentAlignment.Inferred);
+        result.Stages.ShouldAllBe(stage => stage.Confidence == AssessmentConfidence.Estimated);
     }
 
     [Fact]

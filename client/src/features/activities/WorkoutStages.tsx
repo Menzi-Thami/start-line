@@ -1,4 +1,4 @@
-import { formatDistance, formatDuration, formatPace, type Units } from '../../lib/format'
+import { formatDistance, formatDuration, formatPace, formatPaceRange, type Units } from '../../lib/format'
 import type { SessionAssessment, WorkoutExecution } from '../../lib/types'
 import './workout-stages.css'
 
@@ -14,6 +14,16 @@ const OBSERVATION: Record<StageAssessment['observation'], string> = {
   SlowerThanGuide: 'Slower than guide', NotPaceAssessed: 'Not pace-assessed', Unavailable: 'Not enough data',
 }
 const FALLBACK = { WarmUp: 'Warm-up', Run: 'Running', Recover: 'Recovery', CoolDown: 'Cool-down', Repeat: 'Repeat' }
+/** Why a part has no comparison. Older API responses have no reason and keep the plain label. */
+const LIMIT: Record<NonNullable<StageAssessment['limit']>, string> = {
+  None: 'Not pace-assessed', SupportingPart: 'Not pace-assessed', NotCompared: 'Not pace-assessed',
+  ShortEffort: 'Too short to compare', PartlyRecorded: 'Partly recorded', NoGuide: 'No pace guide',
+  EffortOnly: 'Judged by effort', NoPace: 'No pace recorded',
+}
+const COMPARED: ReadonlySet<StageAssessment['observation']> = new Set(['WithinGuide', 'AboveEasyGuide', 'FasterThanGuide', 'SlowerThanGuide'])
+const validGuide = (stage: Stage) => stage.fastestSecondsPerKm != null && stage.slowestSecondsPerKm != null
+  && Number.isFinite(stage.fastestSecondsPerKm) && Number.isFinite(stage.slowestSecondsPerKm)
+  && stage.fastestSecondsPerKm > 0 && stage.slowestSecondsPerKm >= stage.fastestSecondsPerKm
 
 /** Prescription windows are estimates; covering a window cannot establish that the runner completed that rep. */
 const coverageOf = (stage: Stage) => Number.isFinite(stage.coverage) ? Math.min(1, Math.max(0, stage.coverage)) : 0
@@ -42,19 +52,24 @@ export function WorkoutStages({ execution, assessment, units }: {
       const result = assessment?.stages.find(item => item.number === stage.number)
       const support = stage.kind !== 'Run' || result?.purpose === 'Stride'
       // Old/missing assessments and supporting parts never inherit the retired generic pace grade.
-      const observation = !support && result ? OBSERVATION[result.observation] : 'Not pace-assessed'
+      const compared = !support && result != null && COMPARED.has(result.observation)
+      const observation = compared ? OBSERVATION[result.observation] : !support && result?.limit ? LIMIT[result.limit] : 'Not pace-assessed'
       const label = result ? result.purpose === 'Main' && (assessment?.purpose === 'Easy' || assessment?.purpose === 'EasyWithStrides')
         ? 'Easy running' : LABEL[result.purpose] : FALLBACK[stage.kind]
       const pace = stage.paceSecondsPerKm
+      // Work shows its frozen target beside the observation, so the runner can see what the rep was aiming for.
+      const guide = result?.purpose === 'Work' && validGuide(stage)
+        ? ` · guide ${formatPaceRange(stage.fastestSecondsPerKm!, stage.slowestSecondsPerKm!, units)}${compared ? ' · estimated' : ''}` : ''
+      const tone = !compared || coverageOf(stage) <= 0 ? 'is-plain' : result.observation === 'WithinGuide' ? 'is-good' : 'is-warn'
       return <li key={stage.number} className="workout-stage">
         <span className="workout-stage-mark" role="img" aria-label={coverageLabel(stage)} />
         <span className="workout-stage-name"><strong>{label}</strong>
-          <span className="field-help">{planned(stage, units)}{coverageOf(stage) > 0 && coverageOf(stage) < .995 ? ` · ${Math.round(coverageOf(stage) * 100)}% of window recorded` : ''}</span>
+          <span className="field-help">{planned(stage, units)}{guide}{coverageOf(stage) > 0 && coverageOf(stage) < .995 ? ` · ${Math.round(coverageOf(stage) * 100)}% of window recorded` : ''}</span>
         </span>
         <span className="workout-stage-pace mono">{pace != null && Number.isFinite(pace) && pace > 0 ? formatPace(pace, units) : '—'}</span>
-        <span className="workout-stage-verdict is-plain">{coverageOf(stage) <= 0 ? 'Not enough data' : observation}</span>
+        <span className={`workout-stage-verdict ${tone}`}>{coverageOf(stage) <= 0 ? 'Not enough data' : observation}</span>
       </li>
     })}</ol>
-    <p className="field-help">Lined up from when you pressed start. These are estimated windows, not confirmed repetitions. Your check-in records what you did and how it felt.</p>
+    <p className="field-help">Lined up from when you pressed start. These are estimated windows, not confirmed repetitions: a work comparison shows the pace in that window against its guide. Your check-in records what you did and how it felt.</p>
   </section>
 }

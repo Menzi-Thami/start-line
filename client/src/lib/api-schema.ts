@@ -7121,6 +7121,7 @@ export interface components {
             purpose: components["schemas"]["StagePurpose"];
             observation: components["schemas"]["StageObservation"];
             confidence: components["schemas"]["AssessmentConfidence"];
+            limit?: components["schemas"]["StageLimit"];
         };
         StageExecution: {
             /** Format: int32 */
@@ -7147,6 +7148,8 @@ export interface components {
             /** Format: double */
             inTargetShare: null | number;
         };
+        /** @enum {unknown} */
+        StageLimit: "None" | "SupportingPart" | "ShortEffort" | "PartlyRecorded" | "NoGuide" | "EffortOnly" | "NoPace" | "NotCompared";
         /** @enum {unknown} */
         StageObservation: "WithinGuide" | "AboveEasyGuide" | "FasterThanGuide" | "SlowerThanGuide" | "NotPaceAssessed" | "Unavailable";
         /** @enum {unknown} */

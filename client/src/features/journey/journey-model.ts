@@ -167,3 +167,18 @@ export function distanceBadge(km: number | null): string {
   const match = standard.find(([d]) => Math.abs(d - km) < 0.3)
   return match ? match[1] : `${Math.round(km)}K`
 }
+
+/** How big the finish film plays: the longer the race the block trained for, the bigger the moment. */
+export type FinishTier = '5k' | '10k' | 'half' | 'marathon'
+
+/**
+ * Bands, not exact distances, so a 15 km or a 32 km race lands sensibly. Ultras get the marathon film (it's already the
+ * biggest), and an unknown distance gets the smallest, so nothing is ever over-celebrated by accident.
+ */
+export function finishTier(km: number | null | undefined): FinishTier {
+  if (km == null || !Number.isFinite(km)) return '5k'
+  if (km >= 30) return 'marathon'
+  if (km >= 15) return 'half'
+  if (km >= 8) return '10k'
+  return '5k'
+}

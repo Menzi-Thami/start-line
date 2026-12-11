@@ -9,6 +9,7 @@ import {
   isPostTrainingHome,
   distanceBadge,
   finishStage,
+  finishTier,
   formatClock,
   owedCelebration,
   planRunDays,
@@ -134,5 +135,17 @@ describe('unavailable journey API does not crash existing pages', () => {
   it('does not access chapters on missing or malformed journey data', () => {
     expect(chapterFor(null, 'plan-id')).toBeNull()
     expect(chapterFor([] as unknown as Journey, 'plan-id')).toBeNull()
+  })
+})
+
+describe('finishTier', () => {
+  it.each([
+    [5, '5k'], [3, '5k'], [10, '10k'], [15, 'half'], [21.0975, 'half'], [30, 'marathon'], [42.195, 'marathon'], [56, 'marathon'], [89, 'marathon'],
+  ] as const)('plays the %s km finish as %s', (km, tier) => expect(finishTier(km)).toBe(tier))
+
+  it('plays an unknown distance as the smallest film, never a bigger one', () => {
+    expect(finishTier(null)).toBe('5k')
+    expect(finishTier(undefined)).toBe('5k')
+    expect(finishTier(Number.NaN)).toBe('5k')
   })
 })

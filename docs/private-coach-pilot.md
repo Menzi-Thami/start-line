@@ -2,8 +2,8 @@
 
 The owner-requested pilot adds a current race-time outlook and bounded changes to one runner's active private plan.
 It is off by default, hidden from other runners, and separate from the retired AI chat/provider feature. Taperday does
-not call an AI provider or store conversations. The existing scheduled weekly Garmin review can apply an opted-in,
-bounded easing without an assistant conversation being open. There is no second background worker or schedule.
+not call an AI provider or store conversations. The scheduled weekly Garmin review produces suggestions without an assistant conversation being open.
+Every plan change needs the owner to accept it. There is no automatic plan writer or second review schedule.
 
 This document describes the implementation, not evidence that the live owner's account or an external Claude client
 has been connected. Live configuration, staging acceptance and external OAuth onboarding are separate rollout steps.
@@ -47,34 +47,27 @@ when the plan, evidence, consent, protected dates or runner-local day changes. A
 returns the existing revision. A failed/stale preview must be refreshed; it does not overwrite newer work. Revisions
 keep their before/after prescription and reason, appear in the account export and are deleted with the account.
 
-### Automatic easing
+### Suggestions and owner acceptance
 
-Assistant access and weekly easing start off and can be enabled or revoked independently in Plan. Assistant access
-permits reads and previews only. Weekly easing belongs to the existing scheduled coach, independently of an MCP
-connection. Revocation takes effect on subsequent requests/reviews and does not reverse already applied revisions.
-The owner can inspect the history and undo an eligible change.
+Reviews run from Sunday 21:00 in the runner's profile time zone, with Monday morning catch-up. They save the review
+and at most one suggestion for the next week. **Accept change** applies it; **Keep my plan** declines it. Reading a
+review, receiving its push, connecting an assistant or completing a workout never accepts a change.
 
-Automatic easing runs inside the existing Monday Garmin coaching flow, after its completed weekly review has been
-saved. The schedule stays Monday 06:00–11:59 in the runner's time zone, with the existing retry behavior. It may make
-at most one automatic revision per local week when either:
+A run can meet its pace guide and still cost too much effort. A completed planned run rated at least two points above
+its prescribed RPE is shown as high effort even if the watch pace was met or unavailable. One such day holds faster
+recommendations, including a faster time-trial calibration. Two distinct high-effort days contribute an easing reason;
+the existing recovery/repeated-week rules still decide whether to suggest easing. Missing ratings remain unknown,
+and effort at the planned level is not a failure.
 
-- Two distinct days in the last seven days were rated at least two effort points harder than their prescribed RPE,
-  **and the watch agrees for each of those sessions**: the weekly review saw more than 20% of the run above the easy
-  heart-rate cap, or the work pace held for less than 60% of the planned work. A rating without matching watch data
-  does not count. Ratings are honest but subjective; the watch is the check.
-- A recent completed weekly Garmin review for the same plan says **ease**.
+New effort or pain feedback can also withdraw an older faster-pace suggestion. Home shows **Review needed**, keeps
+**Keep my plan** available and hides Accept for that increase. The accept endpoint independently rechecks current
+feedback and rejects a stale increase without changing the plan or answering the saved suggestion. Correcting a rating
+rechecks eligibility; the owner still has to accept before any eligible change is applied.
 
-Feedback must be fresh and unused by an earlier automatic revision. The pilot first tries to ease an eligible upcoming
-quality session, otherwise eligible easy/long runs this week. It uses the same validation and written-plan bounds as a
-manual preview. It never adds volume, makes paces faster, rewrites race preparation or calibrates from an easy run.
-No eligible safe change means the plan stays as it is.
-
-For the configured private pilot owner, the existing Garmin coach does not apply its legacy prescription changes.
-Instead, the same weekly flow saves its review and then invokes the consent-gated pilot easing rules. The review and
-existing notification remain available. Automatic easing therefore requires the existing `PersonalCoach` settings and
-a successful Garmin weekly review for that owner; check-ins alone do not start an independent hourly review. If Garmin
-is unavailable or the weekly coach is disabled, automatic easing waits. The outlook, owner controls and optional MCP
-interface remain usable independently of that scheduled review.
+The former weekly-easing control and background writer are retired. The stored `AutoEase` field remains only for
+compatibility with historical rows: context responses report it false, new attempts to enable it are rejected, and old
+consent never permits an automatic write. Historical revisions remain in the audit and export. Assistant access can
+still be enabled or revoked independently and grants only reads and previews.
 
 ## HTTP and MCP boundaries
 
@@ -90,7 +83,7 @@ The optional official MCP SDK transport is stateless Streamable HTTP at `/mcp/co
 | `preview_plan_change` | Read-only bounded `EaseWeek`, `EaseSession` or `CalibratePaces` proposal. |
 
 These are the only two tools. MCP has no apply, undo, consent or benchmark mutation tool; every assistant proposal
-requires owner approval in Taperday, regardless of weekly easing consent.
+requires owner approval in Taperday, and never grants automatic changes.
 
 Each `preview_plan_change` result includes a `reviewUrl` for the owner: `{AppOrigin}/?view=home#pilot-proposal=…`.
 The proposal travels in the URL fragment, which browsers never send to a server, so it stays out of request logs.
@@ -135,8 +128,8 @@ Use a dedicated synthetic runner for staging and the intended owner's private ID
 
 The runner also needs `PrivatePrescriptionsEnabled`, an active private plan and current privacy consent for writes.
 Existing `AzureAd` authentication and durable Data Protection configuration remain required. MCP startup refuses an
-incomplete/invalid enabled configuration rather than exposing an unprotected endpoint. Automatic easing also requires
-the [existing weekly Garmin coach configuration](personal-coach.md#switching-it-on-production-only), for the same runner.
+incomplete/invalid enabled configuration rather than exposing an unprotected endpoint. Scheduled suggestions require
+the [weekly Garmin coach configuration](personal-coach.md#switching-it-on-production-only), for the same runner.
 The pilot adds no background worker, model calls, model API key or paid hosting service.
 
 ### Connecting an external client
@@ -152,7 +145,7 @@ Entra issues and validates the delegated API token. Taperday does not implement 
    it obtains a token for the API audience from the configured issuer; a Strava or assistant-provider token will not work.
 3. Test the actual client on staging with a consenting synthetic private-plan runner: initialize, list the two read-only
    tools, read context, preview easing, approve through the owner app, retry, revoke assistant access and verify MCP
-   access is denied independently of weekly easing. Verify no MCP mutation tool exists and no calibration bypasses
+   access is denied independently of owner approval for plan changes. Verify no MCP mutation tool exists and no calibration bypasses
    owner review. Verify Garmin-derived reviews and all cached Strava data are absent from MCP responses.
 4. If a client requires dynamic registration or cannot use this Entra flow, leave MCP disabled and use the owner UI.
    An endpoint test is not proof that a Claude connection works.
@@ -170,9 +163,9 @@ No external client registration, production consent or authenticated live connec
 4. Use [how-we-ship.md](how-we-ship.md) for exact-SHA staging acceptance and production release. Once the build is
    accepted, configure only the intended production owner, let them opt in and enter an explicit recent hard result.
    Do not silently copy Strava moving-time history into the forecast or auto-enable assistant access.
-5. To pause everything, set `PrivateCoachPilot__Enabled=false` and `PrivateCoachPilot__Mcp__Enabled=false` and restart
-   the API. Existing plan revisions remain, but the pilot UI/API and automatic writer stop. To pause external access
-   only, disable MCP; owner UI and separately consented automatic easing remain enabled.
+5. To pause the pilot, set `PrivateCoachPilot__Enabled=false` and `PrivateCoachPilot__Mcp__Enabled=false` and restart
+   the API. Existing plan revisions remain, but the pilot UI/API stop. To pause external access
+   only, disable MCP; owner UI and the separately configured suggestion-only weekly coach remain available.
 
 Local tests establish deterministic rules, persistence, ownership and protocol behavior. They do not establish
 production identity configuration, real external-client consent, physical iPhone behavior or the accuracy of a personal

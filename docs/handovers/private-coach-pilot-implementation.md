@@ -1,5 +1,10 @@
 # Claude handover: finish the private coaching pilot
 
+**11 December update:** the owner chose suggestion-only coaching. The former automatic-easing control and writer are
+retired; historical `AutoEase` consent must never enable plan writes. The current policy in
+[private-coach-pilot.md](../private-coach-pilot.md) supersedes the original automatic-easing tasks below. High reported
+effort vetoes faster suggestions even when pace is achieved; every change still needs the owner's acceptance.
+
 Continue from this implementation branch. The original product brief is [PR #360](https://github.com/Menzi-Thami/start-line/pull/360).
 The implementation starts from staging `d3d2510830f1a9b4364cf21ceb669b65db8375c0`, including #359's effort-only workouts.
 Do not restart from the retired #294 feature. Read [AGENTS.md](../../AGENTS.md), [CLAUDE.md](../../CLAUDE.md),

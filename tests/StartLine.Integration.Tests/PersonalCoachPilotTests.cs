@@ -53,7 +53,14 @@ public class PersonalCoachPilotTests
         var pilot = factory.Services.GetRequiredService<IOptions<PrivateCoachPilotOptions>>().Value;
         pilot.Enabled = true;
         pilot.RunnerId = runnerId;
-        if (autoEase) await Json(await client.PutAsJsonAsync(Url("/api/v1/me/private-coach-pilot/consent"), new { assistantAccess = false, autoEase = true }));
+        if (autoEase)
+        {
+            // Simulate a consent row saved before suggestion-only mode; it must never enable a background write.
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            (await db.SavedPlans.SingleAsync(p => p.Id == activated.GetProperty("planId").GetGuid())).SetPilotConsent(false, true);
+            await db.SaveChangesAsync();
+        }
         if (pilotIsSomeoneElse) pilot.RunnerId = Guid.NewGuid();
         factory.Coach.RunnerId = runnerId;
         factory.Time.SetUtcNow(MondayMorning);

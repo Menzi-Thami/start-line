@@ -9,6 +9,7 @@ namespace StartLine.Domain.Plans;
 public enum PilotChangeKind { EaseWeek, EaseSession, CalibratePaces, Undo }
 
 /// <summary>Independent permission for assistant reads/previews and bounded easing by the existing weekly coach.</summary>
+/// <summary>AutoEase is retained only to read historic consent. The pilot is suggestion-only and never grants automatic writes.</summary>
 public sealed record PrivateCoachPilotConsent(bool AssistantAccess = false, bool AutoEase = false);
 
 /// <summary>A durable receipt and the exact prescription values needed for a safe, explicit undo.</summary>

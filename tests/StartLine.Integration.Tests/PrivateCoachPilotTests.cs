@@ -118,24 +118,19 @@ public class PrivateCoachPilotTests
     }
 
     [Fact]
-    public async Task Consent_is_default_off_explicit_separate_and_revocable_without_deleting_the_plan()
+    public async Task Assistant_consent_is_default_off_explicit_and_revocable_without_deleting_the_plan()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
         var context = await Context(owner.Client);
         context.GetProperty("consent").GetProperty("assistantAccess").GetBoolean().ShouldBeFalse();
         context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeFalse();
-        await Json(await Consent(owner.Client, false, true));
-        context = await Context(owner.Client);
-        context.GetProperty("consent").GetProperty("assistantAccess").GetBoolean().ShouldBeFalse();
-        context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeTrue();
-        await Json(await Consent(owner.Client, true, true));
+        await Json(await Consent(owner.Client, true));
         context = await Context(owner.Client);
         context.GetProperty("consent").GetProperty("assistantAccess").GetBoolean().ShouldBeTrue();
-        context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeTrue();
+        context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeFalse();
         await Json(await Consent(owner.Client, false));
         context = await Context(owner.Client);
         context.GetProperty("consent").GetProperty("assistantAccess").GetBoolean().ShouldBeFalse();
-        context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeFalse();
         (await Plan(owner.Client, owner.PlanId!.Value)).GetProperty("isPrivate").GetBoolean().ShouldBeTrue();
     }
 
@@ -246,7 +241,7 @@ public class PrivateCoachPilotTests
     public async Task A_proof_cannot_be_used_by_another_owner_and_revocation_invalidates_outstanding_proposals()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); var other = await SignedUp(factory);
-        factory.Allow(owner.RunnerId); await Json(await Consent(owner.Client, true, true));
+        factory.Allow(owner.RunnerId); await Json(await Consent(owner.Client, true));
         var preview = await Json(await Preview(owner.Client));
         factory.Allow(other.RunnerId);
         (await Apply(other.Client, preview)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -293,7 +288,7 @@ public class PrivateCoachPilotTests
     }
 
     [Fact]
-    public async Task Assistant_proposals_always_need_owner_apply_even_with_weekly_auto_ease_consent()
+    public async Task Assistant_proposals_always_need_owner_apply_and_automatic_consent_cannot_bypass_it()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
         await Should.ThrowAsync<ForbiddenException>(() => AsAssistant(factory, owner, p => p.ReadContextAsync(true, default)));
@@ -301,7 +296,7 @@ public class PrivateCoachPilotTests
         var preview = await AsAssistant(factory, owner, p => p.PreviewAsync(new(PilotChangeKind.EaseWeek, "Synthetic assistant easing"), true, default));
         var blocked = await AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default));
         blocked.Applied.ShouldBeFalse(); blocked.ReviewRequired.ShouldBeTrue();
-        await Json(await Consent(owner.Client, true, true));
+        (await Consent(owner.Client, true, true)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         preview = await AsAssistant(factory, owner, p => p.PreviewAsync(new(PilotChangeKind.EaseWeek, "Synthetic assistant easing"), true, default));
         var proposed = await AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default));
         proposed.Applied.ShouldBeFalse(); proposed.ReviewRequired.ShouldBeTrue();
@@ -340,135 +335,37 @@ public class PrivateCoachPilotTests
     }
 
     [Fact]
-    public async Task Automatic_review_needs_two_fresh_feedback_days_consent_and_runs_only_once_per_week()
+    public async Task Automatic_change_consent_is_rejected_without_changing_the_plan_or_permissions()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
-        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold, HardOn(new(2026, 10, 8), new(2026, 10, 11)));
-        (await AutoReview(factory)).ShouldBeFalse();
-        await Json(await Consent(owner.Client, false, true));
-        (await AutoReview(factory)).ShouldBeTrue();
-        (await AutoReview(factory)).ShouldBeFalse();
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var saved = await scope.ServiceProvider.GetRequiredService<StartLineDbContext>().SavedPlans.SingleAsync(p => p.Id == owner.PlanId);
-            saved.PilotRevisions.Count.ShouldBe(1); saved.PilotRevisions[0].Automatic.ShouldBeTrue();
-            saved.PilotRevisions[0].EvidenceIds.Count.ShouldBe(2);
-            saved.Prescription!.Sessions.Single(s => s.Date == new DateOnly(2026, 10, 15) && s.Type != SessionType.Strength).Type.ShouldBe(SessionType.Easy);
-        }
-        factory.Time.Advance(TimeSpan.FromDays(5));
-        (await AutoReview(factory)).ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task Hard_ratings_the_watch_does_not_back_up_cannot_trigger_automatic_easing()
-    {
-        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
-        await Json(await Consent(owner.Client, true, true));
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
-        (await AutoReview(factory)).ShouldBeFalse(); // No watch review at all: the ratings alone don't count.
-
-        // The watch saw both runs as easy (5% above the cap, work pace not part of them).
-        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold,
-            [Outcome(new(2026, 10, 8), shareAboveCap: 0.05), Outcome(new(2026, 10, 11), shareAboveCap: 0.05)]);
-        (await AutoReview(factory)).ShouldBeFalse();
-
-        // Only one of the two backed up: still not enough.
-        await ReplaceWatchReview(factory, owner, new DateOnly(2026, 10, 5), [Outcome(new(2026, 10, 8), shareAboveCap: 0.4), Outcome(new(2026, 10, 11), shareAboveCap: 0.05)]);
-        (await AutoReview(factory)).ShouldBeFalse();
-
-        // A quality session that fell short of its work pace backs a hard rating as much as heart rate does.
-        await ReplaceWatchReview(factory, owner, new DateOnly(2026, 10, 5), [Outcome(new(2026, 10, 8), workPlanned: 24, workAtPace: 10), Outcome(new(2026, 10, 11), shareAboveCap: 0.4)]);
-        (await AutoReview(factory)).ShouldBeTrue();
-        (await Context(owner.Client)).GetProperty("revisions")[0].GetProperty("reason").GetString()!.ShouldContain("watch data agrees");
-    }
-
-    [Fact]
-    public async Task One_hard_feedback_day_and_taper_cannot_trigger_automatic_easing()
-    {
-        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
-        await Json(await Consent(owner.Client, true, true));
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
-        (await AutoReview(factory)).ShouldBeFalse();
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 24, 9, 0, 0, TimeSpan.Zero));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 18), SessionType.LongRun);
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 20));
-        (await AutoReview(factory)).ShouldBeFalse();
-        (await Context(owner.Client)).GetProperty("revisions").GetArrayLength().ShouldBe(0);
-    }
-
-
-    [Fact]
-    public async Task Automatic_watch_review_ignores_future_weeks_and_never_reuses_a_consumed_review()
-    {
-        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
-        await Json(await Consent(owner.Client, true, true));
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
-        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 19));
-        (await AutoReview(factory)).ShouldBeFalse();
-        // Replace the deliberately future row with a legitimate current-week review.
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
-            db.PersonalCoachWeeks.RemoveRange(db.PersonalCoachWeeks.Where(w => w.RunnerId == owner.RunnerId));
-            await db.SaveChangesAsync();
-        }
-        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 12));
-        (await AutoReview(factory)).ShouldBeTrue();
-        factory.Time.Advance(TimeSpan.FromDays(5));
-        (await AutoReview(factory)).ShouldBeFalse(); // Still within the watch window, but already consumed.
-    }
-
-    [Fact]
-    public async Task Revoked_pilot_or_outdated_privacy_consent_blocks_background_writes()
-    {
-        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
-        await Json(await Consent(owner.Client, true, true));
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
-        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold, HardOn(new(2026, 10, 8), new(2026, 10, 11)));
-        await Json(await Consent(owner.Client, false));
-        (await AutoReview(factory)).ShouldBeFalse();
-        await Json(await Consent(owner.Client, true, true));
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
-            (await db.Runners.SingleAsync(r => r.Id == owner.RunnerId)).AcceptPrivacyNotice("outdated-synthetic-notice", factory.Time.GetUtcNow());
-            await db.SaveChangesAsync();
-        }
-        (await AutoReview(factory)).ShouldBeFalse();
-        (await Context(owner.Client)).GetProperty("revisions").GetArrayLength().ShouldBe(0);
-    }
-
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Automatic_review_skips_an_unsafe_short_quality_and_eases_a_later_quality_or_the_week(bool laterQuality)
-    {
-        await using var factory = new PilotFactory();
-        var owner = await SignedUp(factory, shortFirstQuality: true, laterQuality: laterQuality); factory.Allow(owner.RunnerId);
-        await Json(await Consent(owner.Client, true, true));
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 9, 0, 0, TimeSpan.Zero));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 8));
-        await AddFeedback(factory, owner, new DateOnly(2026, 10, 11), SessionType.LongRun);
-        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5), PersonalVerdict.Hold, HardOn(new(2026, 10, 8), new(2026, 10, 11)));
         var before = await Plan(owner.Client, owner.PlanId!.Value);
-        (await AutoReview(factory)).ShouldBeTrue();
-        var after = await Plan(owner.Client, owner.PlanId.Value);
-        On(after, "2026-10-15", "Tempo").GetRawText().ShouldBe(On(before, "2026-10-15", "Tempo").GetRawText());
-        if (laterQuality)
+        var response = await Consent(owner.Client, true, true);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("require your acceptance");
+        var context = await Context(owner.Client);
+        context.GetProperty("consent").GetProperty("assistantAccess").GetBoolean().ShouldBeFalse();
+        context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeFalse();
+        context.GetProperty("revisions").GetArrayLength().ShouldBe(0);
+        (await Plan(owner.Client, owner.PlanId.Value)).GetRawText().ShouldBe(before.GetRawText());
+    }
+
+    [Fact]
+    public async Task Historic_automatic_consent_is_disabled_on_reads_and_can_be_revoked_without_a_plan_change()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        var before = await Plan(owner.Client, owner.PlanId!.Value);
+        await using (var scope = factory.Services.CreateAsyncScope())
         {
-            On(after, "2026-10-20", "Easy").GetProperty("distanceKm").GetDouble().ShouldBeGreaterThanOrEqualTo(7 * .85 - .001);
-            On(after, "2026-10-18", "LongRun").GetRawText().ShouldBe(On(before, "2026-10-18", "LongRun").GetRawText());
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            (await db.SavedPlans.SingleAsync(p => p.Id == owner.PlanId)).SetPilotConsent(true, true);
+            await db.SaveChangesAsync();
         }
-        else On(after, "2026-10-18", "LongRun").GetProperty("distanceKm").GetDouble().ShouldBeLessThan(6);
+        var context = await Context(owner.Client);
+        context.GetProperty("consent").GetProperty("assistantAccess").GetBoolean().ShouldBeTrue();
+        context.GetProperty("consent").GetProperty("autoEase").GetBoolean().ShouldBeFalse();
+        context.GetProperty("revisions").GetArrayLength().ShouldBe(0);
+        await Json(await Consent(owner.Client, false));
+        (await Plan(owner.Client, owner.PlanId.Value)).GetRawText().ShouldBe(before.GetRawText());
     }
 
     [Fact]
@@ -596,35 +493,12 @@ public class PrivateCoachPilotTests
         db.PersonalCoachWeeks.Add(review); await db.SaveChangesAsync();
     }
 
-    private static async Task ReplaceWatchReview(PilotFactory factory, Runner owner, DateOnly week, IReadOnlyList<SessionOutcome> outcomes)
-    {
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
-            db.PersonalCoachWeeks.RemoveRange(db.PersonalCoachWeeks.Where(w => w.RunnerId == owner.RunnerId));
-            await db.SaveChangesAsync();
-        }
-        await AddWatchReview(factory, owner, week, PersonalVerdict.Hold, outcomes);
-    }
-
-    /// <summary>A synthetic watch result for the session on a day: heart rate above the easy cap, or work pace held.</summary>
-    private static SessionOutcome Outcome(DateOnly date, double? shareAboveCap = null, double? workPlanned = null, double? workAtPace = null) =>
-        new(Guid.NewGuid(), date, "Synthetic session", 6, 6, null, shareAboveCap, workPlanned, workAtPace);
-
-    private static SessionOutcome[] HardOn(params DateOnly[] dates) => [.. dates.Select(d => Outcome(d, shareAboveCap: 0.4))];
-
     private static async Task AddFeedback(PilotFactory factory, Runner owner, DateOnly date, SessionType type = SessionType.Easy)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
         db.SessionCheckIns.Add(SessionCheckIn.Create(owner.PlanId!.Value, date, type, new(CheckInStatus.Done, 8)));
         await db.SaveChangesAsync();
-    }
-
-    private static async Task<bool> AutoReview(PilotFactory factory)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IPrivateCoachPilotAutoReview>().RunDueAsync(factory.Time.GetUtcNow(), default);
     }
 
     private static async Task<T> AsAssistant<T>(PilotFactory factory, Runner owner, Func<IPrivateCoachPilot, Task<T>> action)

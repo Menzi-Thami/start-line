@@ -42,8 +42,8 @@ has synced, so a run that isn't in yet is never read as missed; Monday 00:00–1
    - training load this week against the four weeks before (Garmin's per-run training load);
    - recovery: resting heart rate against the four weeks before, nights with HRV out of range, average sleep;
    - check-ins, which are optional and only add to the watch: reported pain (it changed or stopped the run) is a reason
-     to ease on its own; "felt harder" (2+ RPE above target) counts only on two or more days where the watch agrees
-     (heart rate above the easy guide, or work under pace); "felt easier" (2+ below) on on-pace work counts as a win.
+     to ease on its own; "felt harder" (2+ RPE above target) is shown even when pace was met or watch evidence is unavailable. One such
+     day holds progression; two distinct days contribute an easing reason, alongside the existing recovery/repeated-week rules; "felt easier" (2+ below) on on-pace work counts as a win.
      A missing check-in is unknown, never a failure;
    - a time trial (a session titled "time trial") gives a VDOT, new paces and a predicted time for the plan's own race.
 3. Decides **ease**, **hold** or **progress**: ease when pain is reported, two reasons agree, or one repeats from the week before.
@@ -52,13 +52,19 @@ has synced, so a run that isn't in yet is never read as missed; Monday 00:00–1
      session becomes an easy run;
    - time trial: Tempo, Interval and Race pace bands move by at most 8 s/km;
    - progress: after two good weeks running with the work on pace (or one, when on-pace work was rated easier than
-     planned), work paces 3 s/km quicker (`ProgressPaceStep`), never two weeks in a row. Distances stay as written.
+     planned), work paces 3 s/km quicker (`ProgressPaceStep`), never two weeks in a row. High effort or reported pain blocks
+   faster recommendations even when a time trial suggests faster paces. Distances stay as written.
    Never for a week inside the last 14 days before the race, never on a day the runner already changed, never on gym,
    never more volume than planned.
 5. Keeps the review with its suggestion (`PersonalCoachWeek`, one row per runner and week, claimed first so it runs once).
 6. Queues a push (`NotificationKind.CoachReview`): "Your coach's week is ready", beginning with the current local day's
    workout kind and planned distance. Original workout text, paces, wider schedule and coaching evidence stay in the app.
    Home shows the review and its suggestion in "Your coach's week" (`GET /api/v1/me/personal-coach`).
+
+If newer effort or pain feedback contradicts a pending faster-pace suggestion, its current display becomes **Review
+needed** and **Accept change** is withdrawn. **Keep my plan** remains available. The accept endpoint repeats this
+check, including feedback saved after the card loaded, and returns a conflict without changing or consuming the
+suggestion. Corrected feedback can restore eligibility. Read projections never rewrite the saved review or plan.
 
 The runner answers on Home with **Accept change** or **Keep my plan**
 (`POST /api/v1/me/personal-coach/suggestions/{weekStart}/accept|decline`). Accepting makes the change then, in place

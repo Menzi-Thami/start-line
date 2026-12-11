@@ -82,7 +82,9 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     public async Task<PrivateCoachPilotDto> SetConsentAsync(PrivateCoachPilotConsentRequest input, CancellationToken cancellationToken)
     {
         var access = await RequireAsync(false, true, cancellationToken);
-        access.Saved.SetPilotConsent(input.AssistantAccess, input.AutoEase);
+        if (input.AutoEase)
+            throw new Domain.Common.DomainException("Coach changes require your acceptance. Automatic plan changes are unavailable.");
+        access.Saved.SetPilotConsent(input.AssistantAccess, false);
         await SaveAsync(cancellationToken);
         return await ContextAsync(access, cancellationToken);
     }
@@ -113,7 +115,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var proof = new Proof(access.Runner.Id, access.Saved.Id, access.Today, expires,
             Fingerprint(access, protectedDates), input, Guid.NewGuid(), assistant);
         var before = builder.Build(access.Saved, paceDate: access.Today);
-        return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires, assistant || input.Kind == PilotChangeKind.CalibratePaces,
+        return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires, true,
             Summary(input), before, Describe(access, revised), input.Reason.Trim(), assistant);
     }
 
@@ -269,7 +271,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         // Provider-derived Garmin disclosure has not been verified for this pilot. Keep it in the owner app only.
         var latest = assistant ? null : await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)
             .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
-        return new(access.Saved.Id, access.Saved.PilotConsent, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
+        return new(access.Saved.Id, access.Saved.PilotConsent with { AutoEase = false }, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
             PrivateTrainingOutlook.Assess(access.Saved.Inputs.DistanceKm!.Value, (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, access.Saved.PilotBenchmarks),
             builder.Build(access.Saved, paceDate: access.Today),
             access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),

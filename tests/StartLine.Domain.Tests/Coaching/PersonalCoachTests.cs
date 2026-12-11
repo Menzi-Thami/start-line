@@ -642,14 +642,93 @@ public class PersonalCoachTests
     }
 
     [Fact]
-    public void Felt_harder_only_counts_where_the_watch_saw_it_too_and_missing_feedback_is_not_failure()
+    public void Repeated_high_effort_counts_without_a_watch_miss_but_does_not_ease_a_week_by_itself()
     {
         var harder = new[] { new PersonalFeedback(Week.AddDays(2), 6, false), new PersonalFeedback(Week.AddDays(6), 7, false) };
 
-        SundayReview(Plan(), AsPlanned(load: 80), feedback: harder).EaseSignals.ShouldNotContain(e => e.StartsWith("Effort", StringComparison.Ordinal));
+        var first = SundayReview(Plan(), AsPlanned(load: 80), feedback: harder);
+        first.EaseSignals.ShouldContain("Effort: 2 runs felt harder than planned.");
+        first.Verdict.ShouldBe(PersonalVerdict.Hold);
+        first.Change.Kind.ShouldBe(CoachChangeKind.None);
+        var repeated = SundayReview(Plan(), AsPlanned(load: 80), previous: first, feedback: harder);
+        repeated.Verdict.ShouldBe(PersonalVerdict.Ease);
+        repeated.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
         var agreed = SundayReview(Plan(), [QualityDone(Week.AddDays(1), 80), Run(Week.AddDays(2), 40, (6, 420, 170)), Run(Week.AddDays(6), 80, (12, 420, 170))], feedback: harder);
-        agreed.EaseSignals.ShouldContain("Effort: 2 runs felt harder than planned, and the watch agreed.");
+        agreed.EaseSignals.ShouldContain("Effort: 2 runs felt harder than planned.");
         SundayReview(Plan(), AsPlanned(load: 80), feedback: []).Verdict.ShouldBe(PersonalVerdict.Progress);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_on_pace_session_rated_too_hard_holds_progression_even_after_a_good_week(bool missingWatchPace)
+    {
+        var plan = Plan();
+        var good = SundayReview(plan, AsPlanned(load: 80));
+        var runs = AsPlanned(load: 80).Select(r => missingWatchPace && r.Date == Week.AddDays(1)
+            ? r with { Samples = [] } : r).ToList();
+        var review = SundayReview(plan, runs, previous: good,
+            feedback: [new PersonalFeedback(Week.AddDays(1), 10, false, SessionType.CruiseIntervals)]);
+
+        review.Verdict.ShouldBe(PersonalVerdict.Hold);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+        review.Suggestion.ShouldBe(CoachSuggestionStatus.None);
+        review.EaseSignals.ShouldBeEmpty();
+        review.Flags.ShouldContain(f => f.Contains("felt 10/10 against 8/10 planned", StringComparison.Ordinal));
+        if (!missingWatchPace) review.Wins.ShouldContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Effort_feedback_keeps_the_reviewed_date_without_repeating_relative_workout_labels()
+    {
+        var original = Plan();
+        var plan = new PrivatePrescription(1, [.. original.Sessions.Select(s => s.Date == Week.AddDays(1)
+            ? s with { Title = "Today: Threshold reps" } : s)], original.Paces);
+        var review = SundayReview(plan, AsPlanned(load: 80), feedback: [new PersonalFeedback(Week.AddDays(1), 10, false)]);
+        var flag = review.Flags.Single(f => f.StartsWith("Effort on", StringComparison.Ordinal));
+        flag.ShouldContain("Tue 3 Nov");
+        flag.ShouldContain("Threshold reps");
+        flag.ShouldNotContain("Today");
+    }
+
+    [Fact]
+    public void Expected_hard_effort_and_missing_ratings_do_not_block_supported_progression()
+    {
+        var plan = Plan();
+        var good = SundayReview(plan, AsPlanned(load: 80));
+        foreach (var effort in new int?[] { null, 8 })
+        {
+            var review = SundayReview(plan, AsPlanned(load: 80), previous: good,
+                feedback: [new PersonalFeedback(Week.AddDays(1), effort, false, SessionType.CruiseIntervals)]);
+            review.Change.PaceShiftSeconds.ShouldBe(PersonalCoach.ProgressPaceStep);
+            review.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
+            review.Flags.ShouldNotContain(f => f.StartsWith("Effort on", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void Gym_ratings_cannot_be_mistaken_for_the_run_on_the_same_day()
+    {
+        var plan = Plan();
+        var feedback = new[] { new PersonalFeedback(Week.AddDays(1), 10, false, SessionType.Strength) };
+        var review = SundayReview(plan, AsPlanned(load: 80), feedback: feedback);
+        review.Flags.ShouldNotContain(f => f.StartsWith("Effort on", StringComparison.Ordinal));
+        PersonalCoach.FeedbackBlocksProgression(plan, feedback).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_faster_time_trial_cannot_override_reported_excessive_effort()
+    {
+        var plan = Plan(thursday: d => d == Week.AddDays(3)
+            ? new PrivateSession(Guid.NewGuid(), d, SessionType.Tempo, "Checkpoint: 5 km time trial", 9, PaceZone.Race,
+                [Easy(2), new(StepKind.Run, 5, null, PaceZone.Race, 270, 320, "time trial", 1, []), Easy(1)])
+            : null);
+        var runs = AsPlanned(load: 80).Append(Run(Week.AddDays(3), 80, (2, 420, 140), (5, 252, 185), (1, 420, 150)));
+        var review = SundayReview(plan, runs, feedback: [new PersonalFeedback(Week.AddDays(1), 10, false)]);
+
+        review.TimeTrial.ShouldNotBeNull();
+        review.Verdict.ShouldBe(PersonalVerdict.Hold);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
     }
 
     [Fact]

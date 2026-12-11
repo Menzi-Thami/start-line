@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 test.use({ timezoneId: 'Africa/Johannesburg' })
 for (const theme of ['light', 'dark']) {
@@ -30,5 +31,23 @@ for (const theme of ['light', 'dark']) {
     await expect(card).toContainText('Matched plan sessions: 1 of 1')
     await expect(card).toContainText('5 km of 12 km scheduled')
     await expect(card).not.toContainText('Unmatched sessions need confirmation')
+    await page.getByRole('button', { name: 'On pace, high effort', exact: true }).click()
+    await expect(card).toContainText('Holding steady.')
+    await expect(card).toContainText('work pace held for 24 of 24 min')
+    await expect(card).toContainText('felt 9/10 against 6/10 planned')
+    await expect(card.getByRole('button', { name: 'Accept change' })).toHaveCount(0)
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 1100 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+      expect((await new AxeBuilder({ page }).include('.personal-coach').analyze()).violations).toEqual([])
+      await card.screenshot({ path: info.outputPath(`weekly-coach-effort-${theme}-${width}.png`) })
+    }
+    await page.getByRole('button', { name: 'Older pace suggestion', exact: true }).click()
+    await expect(card).toContainText('Review needed:')
+    await expect(card).toContainText('no longer supports faster paces')
+    await expect(card.getByRole('button', { name: 'Accept change' })).toHaveCount(0)
+    await card.getByRole('button', { name: 'Keep my plan', exact: true }).click()
+    await expect(card).toContainText('You kept your plan as written')
+
   })
 }

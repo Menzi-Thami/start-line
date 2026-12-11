@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { PersonalCoach } from '../../lib/types'
+import { ApiError } from '../../lib/api-client'
 import { PersonalCoachCard } from './PersonalCoachCard'
 
 // A made-up week: no runner's data.
@@ -63,6 +64,37 @@ describe('PersonalCoachCard', () => {
     rerender(<PersonalCoachCard coach={{ ...coach(), suggestion: { ...base, status: 'Pending' } }} onAnswer={vi.fn().mockRejectedValue(new Error('offline'))} />)
     fireEvent.click(screen.getByRole('button', { name: 'Accept change' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
+  })
+
+  it('shows pace achieved alongside excessive effort without offering harder training', () => {
+    render(<PersonalCoachCard coach={{ ...coach({ verdict: 'Hold', easeSignals: [],
+      flags: ['Effort on Tue 13 Oct: Tempo reps felt 9/10 against 6/10 planned. Keep the current work paces.'],
+      wins: ['Tempo reps: work pace held for 24 of 24 min.'], change: { kind: 'None', summary: '' } }), changes: [] }} />)
+    expect(screen.getByText('Holding steady.')).toBeVisible()
+    expect(screen.getByText(/work pace held for 24 of 24 min/)).toBeVisible()
+    expect(screen.getByText(/felt 9\/10 against 6\/10 planned/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Accept change' })).not.toBeInTheDocument()
+  })
+
+  it('withdraws an older faster suggestion that needs review and keeps the owner in control', async () => {
+    const onAnswer = vi.fn().mockResolvedValue(undefined)
+    render(<PersonalCoachCard coach={{ ...coach({ verdict: 'Hold', change: { kind: 'None', summary: '' } }), changes: [],
+      suggestion: { weekStart: '2026-10-12', forWeek: '2026-10-19', kind: 'Paces', status: 'NeedsReview',
+        summary: 'Your effort or pain feedback no longer supports faster paces. Keep your current paces and review the next coach suggestion.' } }} onAnswer={onAnswer} />)
+    expect(screen.getByText('Review needed:')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Accept change' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my plan' }))
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('2026-10-12', false))
+    expect(onAnswer).not.toHaveBeenCalledWith('2026-10-12', true)
+  })
+
+  it('explains a feedback conflict if the rating changed after the card loaded', async () => {
+    render(<PersonalCoachCard coach={{ ...coach(), suggestion: { weekStart: '2026-10-12', forWeek: '2026-10-19', kind: 'Paces',
+      status: 'Pending', summary: 'Try work paces 3 s/km quicker.' } }}
+      onAnswer={vi.fn().mockRejectedValue(new ApiError('Your latest effort feedback no longer supports faster paces.', 409))} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept change' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your latest effort feedback no longer supports faster paces.')
+    expect(screen.getByRole('button', { name: 'Keep my plan' })).toBeEnabled()
   })
 
   it('gives the week in miles for a miles runner', () => {

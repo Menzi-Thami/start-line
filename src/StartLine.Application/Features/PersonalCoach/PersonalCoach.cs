@@ -120,7 +120,7 @@ internal sealed partial class PersonalCoachRunner(
                 .Select(w => w.Review).SingleOrDefaultAsync(cancellationToken);
             var feedback = await db.SessionCheckIns.AsNoTracking()
                 .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= week && c.Date <= sunday)
-                .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning))
+                .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning, c.SessionType))
                 .ToListAsync(cancellationToken);
             var race = saved.Prescription.Sessions.Single(s => s.Type == SessionType.Race);
             var limits = PersonalCoachLimits.FromMaxHeartRate(runner.MaxHeartRate ?? settings.MaxHeartRate ?? DefaultMaxHeartRate);
@@ -228,6 +228,7 @@ public sealed record GetPersonalCoachQuery : IRequest<PersonalCoachDto>;
 internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentRunner current, IPersonalCoachSettings settings, TimeProvider time)
     : IRequestHandler<GetPersonalCoachQuery, PersonalCoachDto>
 {
+    internal const string FeedbackChangedMessage = "Your effort or pain feedback no longer supports faster paces. Keep your current paces and review the next coach suggestion.";
     public async Task<PersonalCoachDto> Handle(GetPersonalCoachQuery request, CancellationToken cancellationToken)
     {
         var runner = await current.RequireAsync(cancellationToken);
@@ -245,8 +246,26 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
             .Where(w => w.RunnerId == runner.Id && w.SavedPlanId == plan.Id && w.Status == PersonalCoachWeekStatus.Done)
             .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
         var changes = plan.PrescriptionChanges.Select(c => new PersonalCoachChangeDto(c.WeekStart, c.At, c.Kind, c.Summary)).Reverse().ToList();
-        return new PersonalCoachDto(latest is null ? null : Domain.Coaching.PersonalCoach.ForDisplay(latest, prescription), changes,
-            Suggestion(latest, CoachCalls.LocalToday(runner, time)));
+        var today = CoachCalls.LocalToday(runner, time);
+        var display = latest is null ? null : Domain.Coaching.PersonalCoach.ForDisplay(latest, prescription);
+        var suggestion = Suggestion(latest, today);
+        if (suggestion?.Status == "Pending" && latest?.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 }
+            && await FeedbackBlocksProgressionAsync(db, plan, latest.WeekStart, today, cancellationToken))
+        {
+            suggestion = suggestion with { Status = "NeedsReview", Summary = FeedbackChangedMessage };
+            display = display! with { Verdict = PersonalVerdict.Hold, Change = CoachChange.None };
+        }
+        return new PersonalCoachDto(display, changes, suggestion);
+    }
+
+    internal static async Task<bool> FeedbackBlocksProgressionAsync(IApplicationDbContext db, SavedPlan saved, DateOnly from, DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var feedback = await db.SessionCheckIns.AsNoTracking()
+            .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= from && c.Date <= today)
+            .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null,
+                c.Pain == PainLevel.ChangedRunning, c.SessionType)).ToListAsync(cancellationToken);
+        return Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.Prescription!, feedback);
     }
 
     internal static PersonalCoachSuggestionDto? Suggestion(PersonalWeekReview? review, DateOnly today) =>
@@ -280,6 +299,11 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
         var now = time.GetUtcNow();
         if (request.Accept)
         {
+            if (review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
+            {
+                if (await GetPersonalCoachHandler.FeedbackBlocksProgressionAsync(db, saved, review.WeekStart, today, cancellationToken))
+                    throw new ConflictException("suggestion_feedback_changed", GetPersonalCoachHandler.FeedbackChangedMessage);
+            }
             var revised = PrescriptionRevision.Apply(prescription, review.Change, today, PersonalCoachRunner.ProtectedDates(saved));
             var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
             revised.Validate(baseline, baseline.StartDate);

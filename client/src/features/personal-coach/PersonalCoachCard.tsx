@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { addDays, formatDate, formatDistance, type Units } from '../../lib/format'
 import type { PersonalCoach, PersonalCoachReview } from '../../lib/types'
+import { ApiError } from '../../lib/api-client'
 
 const VERDICT: Record<PersonalCoachReview['verdict'], string> = {
   Ease: 'Ease off next week',
@@ -17,7 +18,7 @@ function duration(seconds: number): string {
 
 function Suggestion({ coach, onAnswer }: { coach: PersonalCoach; onAnswer?: Answer }) {
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
   const review = coach.latest!
   const suggestion = coach.suggestion
   // Reviews from before suggestions existed changed the plan themselves: say what they did.
@@ -28,18 +29,20 @@ function Suggestion({ coach, onAnswer }: { coach: PersonalCoach; onAnswer?: Answ
   if (suggestion.status === 'Expired') return <p className="field-help">The suggestion for the week of {week} wasn’t used. Your plan stayed as written.</p>
   const respond = async (accept: boolean) => {
     if (!onAnswer) return
-    setBusy(true); setFailed(false)
-    try { await onAnswer(suggestion.weekStart, accept) } catch { setFailed(true) } finally { setBusy(false) }
+    setBusy(true); setFailed(null)
+    try { await onAnswer(suggestion.weekStart, accept) }
+    catch (reason) { setFailed(reason instanceof ApiError && reason.status === 409 ? reason.message : 'That didn’t save. Try again in a moment.') }
+    finally { setBusy(false) }
   }
   return (
     <div className="personal-coach-suggestion">
-      <p><strong>Suggested for the week of {week}:</strong> {suggestion.summary}</p>
+      <p><strong>{suggestion.status === 'NeedsReview' ? 'Review needed' : `Suggested for the week of ${week}`}:</strong> {suggestion.summary}</p>
       <p className="field-help">Nothing changes unless you accept.</p>
       <div className="submit-row">
-        <button type="button" className="button" disabled={busy || !onAnswer} onClick={() => void respond(true)}>Accept change</button>
+        {suggestion.status !== 'NeedsReview' && <button type="button" className="button" disabled={busy || !onAnswer} onClick={() => void respond(true)}>Accept change</button>}
         <button type="button" className="button button-quiet" disabled={busy || !onAnswer} onClick={() => void respond(false)}>Keep my plan</button>
       </div>
-      {failed && <p role="alert">That didn’t save. Try again in a moment.</p>}
+      {failed && <p role="alert">{failed}</p>}
     </div>
   )
 }

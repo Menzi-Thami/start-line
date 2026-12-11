@@ -32,7 +32,7 @@ public enum CoachSuggestionStatus
 /// The runner's own word on a run, from a check-in. Optional: it adds to what the watch saw and never replaces it.
 /// <paramref name="Pain"/> means it hurt enough to change the run or stop.
 /// </summary>
-public sealed record PersonalFeedback(DateOnly Date, int? Effort, bool Pain);
+public sealed record PersonalFeedback(DateOnly Date, int? Effort, bool Pain, SessionType? SessionType = null);
 
 public enum CoachChangeKind
 {
@@ -163,7 +163,7 @@ public static class PersonalCoach
     /// <summary>A check-in this many RPE points above or below the session's target counts as harder or easier.</summary>
     public const int EffortMargin = 2;
 
-    /// <summary>"Felt harder" on at least this many days (with the watch agreeing) is a reason to ease.</summary>
+    /// <summary>"Felt harder" on at least this many days is a reason to ease; a single day holds progression.</summary>
     public const int HarderDays = 2;
 
     private static readonly SessionType[] EasyTypes =
@@ -275,23 +275,22 @@ public static class PersonalCoach
         if (sleep < ShortSleepHours) ease.Add(string.Create(CultureInfo.InvariantCulture, $"Sleep averaged {sleep:0.0} hours."));
         if (qualityFailed > 0) ease.Add(qualityFailed == 1 ? "A quality session fell short of its pace." : $"{qualityFailed} quality sessions fell short of their pace.");
 
-        // The runner's own word. Pain always counts. "Felt harder" counts only where the watch saw it too (HR above the
-        // easy guide, or work under pace), because people over- and under-state effort. "Felt easy" on on-pace work helps progress.
-        var feedback = input.Feedback.Where(f => f.Date >= input.WeekStart && f.Date <= weekEnd).ToList();
+        // Pace achieved and effort required are separate observations. A hard rating must not need a failed pace
+        // comparison to be heard. It holds progression on its own; easing still needs the existing pattern/recovery rules.
+        var feedback = input.Feedback.Where(f => f.Date >= input.WeekStart && f.Date <= weekEnd && f.SessionType != SessionType.Strength).ToList();
         var pain = feedback.Where(f => f.Pain).Select(f => f.Date).Distinct().Order().ToList();
         if (pain.Count > 0)
             ease.Add($"Pain reported on {string.Join(", ", pain.Select(d => d.ToString("ddd d MMM", CultureInfo.InvariantCulture)))}.");
         var harder = new HashSet<DateOnly>();
         var feltEasyOnPace = false;
-        foreach (var f in feedback.Where(f => f.Effort is not null))
+        foreach (var f in feedback.Where(f => f.Effort is >= 1 and <= 10))
         {
-            var session = planned.FirstOrDefault(s => s.Date == f.Date);
+            var session = planned.FirstOrDefault(s => MatchesFeedback(s, f));
             var outcome = outcomes.FirstOrDefault(o => o.Date == f.Date);
             if (session is null || outcome is null) continue;
-            var watchHard = outcome.ShareAboveCap > EasyShareAboveCapAllowed
-                || (outcome is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } low } && low < WorkShareFailed * outcome.WorkMinutesPlanned.Value);
             var onPace = outcome is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } held } && held >= WorkShareHeld * outcome.WorkMinutesPlanned.Value;
-            if (f.Effort >= session.TargetRpe + EffortMargin && watchHard) harder.Add(f.Date);
+            if (AbovePlannedEffort(session, f) && harder.Add(f.Date))
+                flags.Add(string.Create(CultureInfo.InvariantCulture, $"Effort on {session.Date:ddd d MMM}: {HistoricalLabel(session.Title)} felt {f.Effort}/10 against {session.TargetRpe}/10 planned. Keep the current work paces."));
             if (f.Effort <= session.TargetRpe - EffortMargin && onPace)
             {
                 feltEasyOnPace = true;
@@ -300,7 +299,7 @@ public static class PersonalCoach
         }
 
         if (harder.Count >= HarderDays)
-            ease.Add($"Effort: {harder.Count} runs felt harder than planned, and the watch agreed.");
+            ease.Add($"Effort: {harder.Count} runs felt harder than planned.");
 
         var compliance = planned.Count > 0 ? (double)done / planned.Count : 0;
         var repeated = input.Previous is { } previous && ease.Any(e => previous.EaseSignals.Any(p => SameKind(p, e)));
@@ -316,7 +315,7 @@ public static class PersonalCoach
         var onPaceWork = outcomes.Any(o => o is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } held } && held >= WorkShareHeld * o.WorkMinutesPlanned.Value);
         var progress = verdict == PersonalVerdict.Progress && onPaceWork && harder.Count == 0
             && (feltEasyOnPace || (input.Previous is { Verdict: PersonalVerdict.Progress } previousGood && previousGood.Change.Kind != CoachChangeKind.Paces));
-        var change = Decide(input, verdict, ease, timeTrial, progress);
+        var change = Decide(input, verdict, ease, timeTrial, progress, harder.Count > 0 || pain.Count > 0 || verdict == PersonalVerdict.Ease);
         return ForDisplay(new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial)
         {
             Suggestion = change.Kind == CoachChangeKind.None ? CoachSuggestionStatus.None : CoachSuggestionStatus.Pending,
@@ -371,11 +370,23 @@ public static class PersonalCoach
         return text.Replace("Easy should stay under.", "Treat this as an estimated effort guide.", StringComparison.Ordinal);
     }
 
+    /// <summary>Fresh owner feedback can invalidate an older faster-pace suggestion without changing any plan.</summary>
+    public static bool FeedbackBlocksProgression(PrivatePrescription plan, IEnumerable<PersonalFeedback> feedback) =>
+        feedback.Where(f => f.SessionType != SessionType.Strength).Any(f => f.Pain
+            || plan.Sessions.Any(s => MatchesFeedback(s, f) && AbovePlannedEffort(s, f)));
+
+    private static bool MatchesFeedback(PrivateSession session, PersonalFeedback feedback) =>
+        session.Type != SessionType.Strength && session.Date == feedback.Date
+            && (feedback.SessionType is null || session.Type == feedback.SessionType);
+
+    private static bool AbovePlannedEffort(PrivateSession session, PersonalFeedback feedback) =>
+        feedback.Effort is >= 1 and <= 10 && feedback.Effort >= session.TargetRpe + EffortMargin;
+
     /// <summary>
     /// At most one suggestion, and a small one, for the week after the one reviewed. Nothing for a week inside the taper;
     /// a time trial moves paces part-way at most; repeated on-pace work earns a small pace step.
     /// </summary>
-    private static CoachChange Decide(PersonalWeekInput input, PersonalVerdict verdict, List<string> ease, TimeTrialResult? timeTrial, bool progress)
+    private static CoachChange Decide(PersonalWeekInput input, PersonalVerdict verdict, List<string> ease, TimeTrialResult? timeTrial, bool progress, bool blockQuickerPaces)
     {
         var taperFrom = input.RaceDate.AddDays(-TaperDays);
         var target = input.TargetWeek;
@@ -385,7 +396,7 @@ public static class PersonalCoach
             var goal = Daniels.SecondsPerKm(timeTrial.Vdot, 0.87);
             var current = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
             var shift = (int)Math.Round(Math.Clamp(current - goal, -MaxPaceShiftAfterTimeTrial, MaxPaceShiftAfterTimeTrial));
-            if (shift != 0)
+            if (shift != 0 && (shift < 0 || !blockQuickerPaces))
                 return new CoachChange(CoachChangeKind.Paces, target, PaceShiftSeconds: shift, Summary: shift > 0
                     ? $"Your time trial says you're fitter: make threshold, interval and race paces {shift} s/km quicker from Monday."
                     : $"Your time trial came in slower than the plan's paces: make threshold, interval and race paces {-shift} s/km easier from Monday.");
@@ -393,7 +404,7 @@ public static class PersonalCoach
 
         if (progress && verdict == PersonalVerdict.Progress)
             return new CoachChange(CoachChangeKind.Paces, target, PaceShiftSeconds: ProgressPaceStep,
-                Summary: $"The work has been on pace and under control: make threshold, interval and race paces {ProgressPaceStep} s/km quicker from Monday. Distances stay as written.");
+                Summary: $"The work has been on pace: try threshold, interval and race paces {ProgressPaceStep} s/km quicker from Monday. Distances stay as written.");
 
         if (verdict != PersonalVerdict.Ease) return CoachChange.None;
         var future = input.Plan.Sessions.Where(s => s.Date > input.Today && s.Date >= target && s.Date < target.AddDays(7) && s.Date < taperFrom

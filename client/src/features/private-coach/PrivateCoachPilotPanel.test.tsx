@@ -21,35 +21,27 @@ async function open(today = '2026-10-18', data = privateCoachFixture()) {
   return { user, data }
 }
 
-it('saves weekly easing independently and preserves it when assistant access is withdrawn', async () => {
+it('keeps reviews suggestion-only even with legacy automatic consent and saves assistant access independently', async () => {
+  const legacy = privateCoachFixture()
+  legacy.consent.autoEase = true
   const save = vi.spyOn(api.me.privateCoachPilot, 'consent')
-  const { user, data } = await open()
+  const apply = vi.spyOn(api.me.privateCoachPilot, 'apply')
+  const { user, data } = await open('2026-10-18', legacy)
   const access = screen.getByRole('checkbox', { name: /Allow assistant access/ })
-  const automatic = screen.getByRole('checkbox', { name: /Allow bounded weekly/ })
-  expect(automatic).toBeEnabled()
-  save.mockResolvedValue({ ...data, consent: { assistantAccess: false, autoEase: true } })
-  await user.click(automatic)
-  await waitFor(() => expect(automatic).toBeEnabled())
-  expect(automatic).toBeChecked()
-  expect(access).not.toBeChecked()
-  expect(save).toHaveBeenLastCalledWith('synthetic-token', { assistantAccess: false, autoEase: true }, expect.any(AbortSignal))
-  save.mockResolvedValue({ ...data, consent: { assistantAccess: true, autoEase: true } })
+  expect(screen.queryByRole('checkbox', { name: /Allow bounded weekly/ })).not.toBeInTheDocument()
+  expect(screen.getByText(/Every change to your paces, sessions or distance needs your acceptance/)).toBeVisible()
+  save.mockResolvedValue({ ...data, consent: { assistantAccess: true, autoEase: false } })
   await user.click(access)
   await waitFor(() => expect(access).toBeEnabled())
   expect(access).toBeChecked()
-  // The confirmation sits right under the permissions and names what changed.
+  expect(save).toHaveBeenLastCalledWith('synthetic-token', { assistantAccess: true, autoEase: false }, expect.any(AbortSignal))
   expect(screen.getByRole('status')).toHaveTextContent('Saved. Assistant access is on.')
-  expect(access.closest('fieldset')!.nextElementSibling).toBe(screen.getByRole('status'))
-  save.mockResolvedValue({ ...data, consent: { assistantAccess: false, autoEase: true } })
+  save.mockResolvedValue({ ...data, consent: { assistantAccess: false, autoEase: false } })
   await user.click(access)
   await waitFor(() => expect(access).toBeEnabled())
   expect(access).not.toBeChecked()
-  expect(automatic).toBeChecked()
-  expect(save).toHaveBeenLastCalledWith('synthetic-token', { assistantAccess: false, autoEase: true }, expect.any(AbortSignal))
-  save.mockResolvedValue(data)
-  await user.click(automatic)
-  await waitFor(() => expect(automatic).toBeEnabled())
-  expect(automatic).not.toBeChecked()
+  expect(save).toHaveBeenLastCalledWith('synthetic-token', { assistantAccess: false, autoEase: false }, expect.any(AbortSignal))
+  expect(apply).not.toHaveBeenCalled()
 })
 
 it('offers only current or next week and future quality sessions within the two-week horizon', async () => {
@@ -130,7 +122,7 @@ it('holds the requested permission visibly while saving and rolls back when that
   expect(await screen.findByRole('alert')).toHaveTextContent('Permission could not be saved.')
   expect(access).not.toBeChecked()
   expect(access).toBeEnabled()
-  expect(screen.getByRole('checkbox', { name: /Allow bounded weekly/ })).toBeEnabled()
+  expect(screen.queryByRole('checkbox', { name: /Allow bounded weekly/ })).not.toBeInTheDocument()
   save.mockResolvedValueOnce({ ...data, consent: { assistantAccess: true, autoEase: false } })
   await user.click(access)
   await waitFor(() => expect(access).toBeEnabled())

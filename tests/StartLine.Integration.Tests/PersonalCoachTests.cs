@@ -110,6 +110,105 @@ public class PersonalCoachTests
     }
 
     [Fact]
+    public async Task A_high_effort_check_in_holds_a_well_recovered_week_without_editing_the_private_plan()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Data.WellRecovered = true;
+        factory.Time.SetUtcNow(MondayMorning);
+        string before;
+        await using (var scope = factory.Services.CreateAsyncScope())
+            before = JsonSerializer.Serialize((await scope.ServiceProvider.GetRequiredService<StartLineDbContext>().SavedPlans.AsNoTracking().SingleAsync(p => p.Id == planId)).Prescription);
+        (await owner.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/check-ins/2026-10-15/Easy"), new { status = "Done", effort = 8 })).EnsureSuccessStatusCode();
+
+        (await RunDue(factory)).ShouldBeTrue();
+        var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("latest").GetProperty("verdict").GetString().ShouldBe("Hold");
+        coach.GetProperty("latest").GetProperty("flags").EnumerateArray().ShouldContain(f => f.GetString()!.StartsWith("Effort on", StringComparison.Ordinal));
+        coach.GetProperty("latest").GetProperty("change").GetProperty("kind").GetString().ShouldBe("None");
+        coach.GetProperty("suggestion").ValueKind.ShouldBe(JsonValueKind.Null);
+        await using var check = factory.Services.CreateAsyncScope();
+        var saved = await check.ServiceProvider.GetRequiredService<StartLineDbContext>().SavedPlans.AsNoTracking().SingleAsync(p => p.Id == planId);
+        JsonSerializer.Serialize(saved.Prescription).ShouldBe(before);
+        saved.PrescriptionChanges.ShouldBeEmpty();
+        saved.PilotRevisions.ShouldBeEmpty();
+    }
+
+    private static async Task SeedFasterSuggestion(PersonalCoachFactory factory, Guid ownerId, Guid planId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        var week = new DateOnly(2026, 10, 12);
+        var row = PersonalCoachWeek.Claim(ownerId, week, factory.Time.GetUtcNow());
+        row.Complete(planId, new PersonalWeekReview(week, PersonalVerdict.Progress, [], [], ["Synthetic work pace achieved."],
+            new(18, 18, 3, 3, 200, 200, 1, 0, 0, 7, null, null), [],
+            new(CoachChangeKind.Paces, week.AddDays(7), PaceShiftSeconds: 3, Summary: "Try work paces 3 s/km quicker."), null)
+        { Suggestion = CoachSuggestionStatus.Pending }, factory.Time.GetUtcNow());
+        db.PersonalCoachWeeks.Add(row);
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_effort_or_pain_feedback_invalidates_an_older_faster_suggestion_but_the_owner_can_keep_the_plan(bool pain)
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        await SeedFasterSuggestion(factory, ownerId, planId);
+        var before = await Km(owner, planId, "2026-10-20");
+        var pending = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        pending.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");
+        (await owner.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/check-ins/2026-10-15/Easy"),
+            new { status = "Done", effort = pain ? (int?)null : 8, pain = pain ? "ChangedRunning" : "None" })).EnsureSuccessStatusCode();
+
+        var rejected = await owner.PostAsync(Url("/api/v1/me/personal-coach/suggestions/2026-10-12/accept"), null);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await rejected.Content.ReadAsStringAsync()).ShouldContain("suggestion_feedback_changed");
+        var current = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        current.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("NeedsReview");
+        current.GetProperty("latest").GetProperty("verdict").GetString().ShouldBe("Hold");
+        current.GetProperty("latest").GetProperty("change").GetProperty("kind").GetString().ShouldBe("None");
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(before);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var stored = await db.PersonalCoachWeeks.AsNoTracking().SingleAsync(w => w.RunnerId == ownerId);
+            stored.Review!.Suggestion.ShouldBe(CoachSuggestionStatus.Pending);
+            stored.Review.Change.PaceShiftSeconds.ShouldBe(3); // display projection never rewrites the saved review
+            (await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == planId)).PrescriptionChanges.ShouldBeEmpty();
+        }
+        var kept = await Json(await owner.PostAsync(Url("/api/v1/me/personal-coach/suggestions/2026-10-12/decline"), null));
+        kept.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Declined");
+        (await Km(owner, planId, "2026-10-20")).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Correcting_an_effort_rating_rechecks_the_suggestion_and_only_acceptance_changes_paces()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        await SeedFasterSuggestion(factory, ownerId, planId);
+        var endpoint = Url($"/api/v1/me/plans/{planId}/check-ins/2026-10-15/Easy");
+        (await owner.PutAsJsonAsync(endpoint, new { status = "Done", effort = 8 })).EnsureSuccessStatusCode();
+        var held = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        held.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("NeedsReview");
+        (await owner.PutAsJsonAsync(endpoint, new { status = "Done", effort = 3 })).EnsureSuccessStatusCode();
+        var pending = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        pending.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");
+        pending.GetProperty("changes").GetArrayLength().ShouldBe(0);
+        var accepted = await Json(await owner.PostAsync(Url("/api/v1/me/personal-coach/suggestions/2026-10-12/accept"), null));
+        accepted.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Accepted");
+        accepted.GetProperty("changes").GetArrayLength().ShouldBe(1);
+        (await owner.PostAsync(Url("/api/v1/me/personal-coach/suggestions/2026-10-12/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task Sunday_evening_waits_for_the_last_run_to_sync_and_a_declined_suggestion_keeps_the_plan()
     {
         await using var factory = new PersonalCoachFactory();
@@ -496,6 +595,8 @@ public sealed class FakePersonalCoachSettings : IPersonalCoachSettings
 /// <summary>A made-up watch account: four easy weeks, then a week with three times the load and five-hour nights.</summary>
 public sealed class FakePersonalTrainingData : IPersonalTrainingData
 {
+    public bool WellRecovered { get; set; }
+
     public bool Down { get; set; }
 
     public Func<Task>? BeforeRead { get; set; }
@@ -512,11 +613,11 @@ public sealed class FakePersonalTrainingData : IPersonalTrainingData
         for (var day = first; day <= last; day = day.AddDays(1))
         {
             if (day.DayOfWeek is not (DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Sunday) || day == Missing) continue;
-            runs.Add(new PersonalRun(day, 6, day >= reviewed ? 300 : 70, Easy(6)));
+            runs.Add(new PersonalRun(day, 6, day >= reviewed && !WellRecovered ? 300 : 70, Easy(6)));
         }
 
         var recovery = Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(i => first.AddDays(i))
-            .Select(d => new PersonalRecovery(d, 54, true, d >= reviewed ? 5 : 7)).ToList();
+            .Select(d => new PersonalRecovery(d, 54, true, d >= reviewed && !WellRecovered ? 5 : 7)).ToList();
         return new PersonalTrainingData(runs, recovery);
     }
 

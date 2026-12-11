@@ -70,17 +70,15 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     finally { if (pilot.isCurrent()) setBusy(false) }
   }
   const editChange = (next: Partial<PrivatePilotChange>) => { setChange(value => ({ ...value, ...next })); setPreview(null); setNotice(null) }
-  const consent = (assistantAccess: boolean, autoEase: boolean) => {
+  const consent = (assistantAccess: boolean) => {
     if (busy) return
-    const requested = { assistantAccess, autoEase }
+    const requested = { assistantAccess, autoEase: false }
     setPreview(null); setPendingConsent(requested)
     void perform(async () => {
       try {
         const next = await pilot.run((token, signal) => api.me.privateCoachPilot.consent(token, requested, signal))
         accept(next)
-        const changed = requested.assistantAccess !== data.consent.assistantAccess
-          ? `Assistant access is ${requested.assistantAccess ? 'on' : 'off'}.`
-          : `Weekly easing is ${requested.autoEase ? 'on' : 'off'}.`
+        const changed = `Assistant access is ${requested.assistantAccess ? 'on' : 'off'}.`
         setNotice({ text: `Saved. ${changed}`, at: 'permissions' })
       } finally { if (pilot.isCurrent()) setPendingConsent(null) }
     })
@@ -113,9 +111,8 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     <summary>Private coach controls</summary>
     <p className="field-help">A private pilot for your current plan. The outlook uses your recorded timed results. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
-      <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked, permissions.autoEase)} /> Allow assistant access to this private coaching context</label>
-      <label><input type="checkbox" checked={permissions.autoEase} onChange={event => consent(permissions.assistantAccess, event.target.checked)} /> Allow bounded weekly easing</label>
-      <p className="field-help">Assistant access is read and preview only. The weekly coach can ease future training within limits when you allow it, and only when your watch data agrees with how runs felt. Pace calibration always needs your review and Apply here. You can withdraw either permission at any time.</p>
+      <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked)} /> Allow assistant access to this private coaching context</label>
+      <p className="field-help">Reviews run automatically. Every change to your paces, sessions or distance needs your acceptance. Assistant access is read and preview only, and you can withdraw it at any time.</p>
     </fieldset>
     {saved('permissions')}
     <details className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
@@ -146,7 +143,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
         </fieldset>
       </form>
       {saved('change')}
-      {preview && <section className="private-pilot-preview" aria-label="Plan change preview"><h3>Review before applying</h3><p>{preview.summary}</p><p><strong>Reason:</strong> {preview.reason}</p>{preview.reviewRequired && <p>Your approval is required for this pace calibration.</p>}<PlanDifference before={preview.before} proposed={preview.proposed} units={units} /><button type="button" className="button" disabled={busy} onClick={apply}>Apply reviewed change</button><button type="button" className="button button-quiet" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button></section>}
+      {preview && <section className="private-pilot-preview" aria-label="Plan change preview"><h3>Review before applying</h3><p>{preview.summary}</p><p><strong>Reason:</strong> {preview.reason}</p>{preview.reviewRequired && <p>Your approval is required for every plan change.</p>}<PlanDifference before={preview.before} proposed={preview.proposed} units={units} /><button type="button" className="button" disabled={busy} onClick={apply}>Apply reviewed change</button><button type="button" className="button button-quiet" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button></section>}
     </details>
     {data.revisions.length > 0 && <details className="private-pilot-section"><summary>Coach change history ({data.revisions.length})</summary>
       <ol className="private-pilot-history">{data.revisions.slice(0, 50).map(item => <li key={item.id}>

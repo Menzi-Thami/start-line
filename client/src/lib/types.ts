@@ -133,7 +133,7 @@ export interface PersonalCoachSuggestion {
   forWeek: string
   kind: 'LighterWeek' | 'EasyInstead' | 'Paces'
   summary: string
-  status: 'Pending' | 'Accepted' | 'Declined' | 'Expired'
+  status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
 }
 
 export interface PersonalCoach {
@@ -167,6 +167,7 @@ export interface PrivateTrainingOutlook {
 }
 
 export type PrivatePilotChangeKind = 'EaseWeek' | 'EaseSession' | 'CalibratePaces'
+/** autoEase is a legacy field: current responses return false and the pilot requires owner acceptance. */
 export interface PrivatePilotConsent { assistantAccess: boolean; autoEase: boolean }
 export interface PrivatePilotRevision {
   id: string

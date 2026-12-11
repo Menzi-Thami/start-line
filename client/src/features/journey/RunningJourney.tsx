@@ -114,6 +114,7 @@ export function RunningJourney({ units, today, onArchived, onOpenRecovery }: { u
             ...(raceClock ? [{ value: raceClock, label: 'Finish time' }] : []),
             ...(replay.chapter.raceResult?.distanceKm != null ? [{ value: formatDistance(replay.chapter.raceResult.distanceKm, units), label: 'Distance' }] : []),
           ] : [{ value: String(replay.chapter.training.confirmedRuns), label: 'Training runs confirmed' }, { value: String(replay.chapter.training.weeks), label: 'Weeks' }]}
+          distanceKm={replay.chapter.distanceKm} weeks={replay.chapter.training.weeks}
           primaryLabel="Back to my journey" onPrimary={closeFilm} onClose={closeFilm}
           returnFocus={() => replay.trigger?.isConnected ? replay.trigger : journeyRef.current} />
       )}

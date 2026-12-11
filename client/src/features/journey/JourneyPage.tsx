@@ -84,6 +84,6 @@ export function JourneyPage({ today, units, onArchived, onOpenRecovery, journey:
     {celebrate && <FinishLineFilm variant="race" heading="RACE FINISHED." raceName={celebrate.eventName} lede={`You crossed the finish line of ${celebrate.eventName}. This one stays with you.`}
       metrics={[...(celebrate.result.finishTime ? [{ value: formatClock(celebrate.result.finishTime) ?? '', label: celebrate.result.timeKind === 'OfficialChip' ? 'Official chip time' : celebrate.result.timeKind === 'RecordedElapsed' ? 'Recording elapsed time' : 'Finish time' }] : []),
         ...(celebrate.eventDistanceKm != null ? [{ value: formatDistance(celebrate.eventDistanceKm, units), label: 'Event distance' }] : [])]}
-      primaryLabel="Back to my journey" onPrimary={closeFilm} onClose={closeFilm} returnFocus={() => title.current} />}
+      distanceKm={celebrate.eventDistanceKm} primaryLabel="Back to my journey" onPrimary={closeFilm} onClose={closeFilm} returnFocus={() => title.current} />}
   </div>
 }

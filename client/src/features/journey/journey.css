@@ -162,6 +162,53 @@
 @keyframes finish-film-fall { 0% { opacity: 0; transform: translateY(0) rotate(0); } 10% { opacity: 1; } 100% { opacity: 0; transform: translateY(160px) rotate(220deg); } }
 @keyframes finish-film-reveal { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 
+/* Tiers (FinishLineFilm's TIERS): the longer the race, the more plays before the runner comes in. --lead is how long. */
+.finish-film { --lead: 0s; }
+.finish-film.is-tier-half .finish-film-course,
+.finish-film.is-tier-marathon .finish-film-course { height: 196px; }
+.finish-film-route { position: absolute; left: 6%; right: 6%; top: 6px; height: 40px; }
+.finish-film-route svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.finish-film-route path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+.finish-film-marker,
+.finish-film-flag { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; }
+.finish-film-marker { background: var(--paper); border: 2px solid var(--accent); }
+.finish-film-flag { left: 100%; background: var(--ink); }
+.finish-film-arch { position: absolute; left: calc(50% - 92px); width: 184px; bottom: 102px; height: 46px; border: 4px solid var(--ink); border-bottom: 0; border-radius: 92px 92px 0 0; }
+/* The marathon medal hangs inside the arch, clear of the right post. */
+.finish-film.is-tier-half .finish-film-medal { top: 52px; }
+.finish-film.is-tier-marathon .finish-film-medal { top: 54px; left: calc(50% + 44px); scale: .85; }
+.finish-film-bib { position: absolute; left: calc(50% - 86px); bottom: 30px; min-width: 34px; padding: 4px 5px; border: 2px solid var(--ink); border-radius: 4px; background: var(--paper); color: var(--ink); font-size: .7rem; font-weight: 800; line-height: 1; rotate: -8deg; }
+.finish-film-weeks { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 22rem; margin: .25rem auto .9rem; padding: 0; list-style: none; }
+.finish-film-weeks li { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Everything that was already there waits for the tier's extra beats. */
+  .finish-film.is-training .finish-film-runner { animation-delay: var(--lead); }
+  .finish-film.is-training .finish-film-tape.is-left,
+  .finish-film.is-training .finish-film-tape.is-right { animation-delay: calc(var(--lead) + .95s); }
+  .finish-film.is-race .finish-film-medal { animation-delay: calc(var(--lead) + .2s); }
+  .finish-film.is-race .finish-film-runner { animation-delay: calc(var(--lead) + .15s); }
+  .finish-film.is-training .finish-film-medal { animation: finish-film-medal 1.4s var(--ease-spring) both; animation-delay: calc(var(--lead) + 1.2s); }
+  .finish-film-title { animation-delay: calc(var(--lead) + 1.05s); }
+  .finish-film-lede, .finish-film-race { animation-delay: calc(var(--lead) + 1.3s); }
+  .finish-film-metrics div { animation-delay: calc(var(--lead) + 1.5s); }
+  .finish-film-metrics div:nth-child(2) { animation-delay: calc(var(--lead) + 1.62s); }
+  .finish-film-metrics div:nth-child(3) { animation-delay: calc(var(--lead) + 1.74s); }
+  .finish-film-actions { animation-delay: calc(var(--lead) + 1.85s); }
+
+  .finish-film-route path { stroke-dasharray: 1; animation: finish-film-draw 1s var(--ease-out) both; animation-duration: calc(var(--lead) * .95); }
+  .finish-film-marker { animation: finish-film-pop .35s var(--ease-spring) both; }
+  .finish-film-flag { animation: finish-film-pop .4s var(--ease-spring) both; animation-delay: calc(var(--lead) * .9); }
+  .finish-film-weeks li { animation: finish-film-fill .3s var(--ease-out) both; }
+  .finish-film-arch { animation: finish-film-rise .7s var(--ease-out) both; animation-delay: calc(var(--lead) * .45); }
+  .finish-film-bib { animation: finish-film-bib .6s var(--ease-spring) both; animation-delay: max(0s, calc(var(--lead) - .3s)); }
+}
+@keyframes finish-film-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes finish-film-pop { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: none; } }
+@keyframes finish-film-fill { from { opacity: .35; transform: scale(.4); background: var(--line-strong); } to { opacity: 1; transform: none; background: var(--accent); } }
+@keyframes finish-film-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes finish-film-bib { from { opacity: 0; transform: translateY(-40px); } to { opacity: 1; transform: none; } }
+
 /* ---------- Plan page journey section ---------- */
 .journey-panel { margin: var(--space-5) 0; }
 .recovery-plan-page { width: min(100%, 760px); margin: 0 auto; padding-bottom: var(--space-6); }

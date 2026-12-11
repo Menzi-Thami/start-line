@@ -137,6 +137,8 @@ export function JourneyPanel({ plan, today, units, planId, journey, local, runs,
             : today < plan.race.date ? 'The training is done. Race day is next.' : 'Every planned training run, confirmed.'}
           raceName={plan.race.name}
           metrics={metrics}
+          distanceKm={plan.race.distanceKm}
+          weeks={plan.weeks.length}
           primaryLabel={film.kind === 'race' ? 'Review my race' : 'See my training story'}
           onPrimary={toStory}
           onClose={closeFilm}

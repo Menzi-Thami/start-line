@@ -73,9 +73,18 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
             }
 
             if (message is null) continue;
+            PushAddress address;
+            try { address = new(protector.Unprotect(device.Endpoint), protector.Unprotect(device.P256dh), protector.Unprotect(device.Auth)); }
+            catch (CryptographicException)
+            {
+                // Keep the registration for the existing explicit repair flow. One unreadable device must not stop
+                // the other queued deliveries; this claimed attempt is not automatically replayed.
+                LogAddressUnavailable(logger);
+                continue;
+            }
+
             try
             {
-                var address = new PushAddress(protector.Unprotect(device.Endpoint), protector.Unprotect(device.P256dh), protector.Unprotect(device.Auth));
                 if (!await sender.SendAsync(address, message, cancellationToken))
                 {
                     db.PushSubscriptions.Remove(device);
@@ -187,6 +196,9 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notification was not accepted by its push service; its claimed event will not be repeated")]
     private static partial void LogUnavailable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A device's encrypted notification connection could not be read; repair is required. Other queued devices will still be processed")]
+    private static partial void LogAddressUnavailable(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workout summary for coach review {PlanId} unavailable; the review notification remains available")]
     private static partial void LogCoachSummaryUnavailable(ILogger logger, Guid planId, Exception exception);

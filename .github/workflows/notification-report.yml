@@ -1,0 +1,77 @@
+name: Ops - Read notification delivery report
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notification-delivery-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install .NET
+        run: |
+          curl -fsSL --retry 3 https://builds.dotnet.microsoft.com/dotnet/scripts/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          version=$(curl -fsSL --retry 3 https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json | jq -r '."latest-sdk"')
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version "$version" --install-dir "$HOME/.dotnet"
+          echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
+          echo "$HOME/.dotnet" >> "$GITHUB_PATH"
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Read aggregate notification and sync state
+        env:
+          SQL_SERVER: ${{ vars.SQL_SERVER }}
+          SQL_DATABASE: ${{ vars.SQL_DATABASE }}
+        run: dotnet run --project tools/StartLine.PushDiagnostics -c Release -- --report
+      - name: Read aggregate push and webhook telemetry
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          az extension add --name application-insights --only-show-errors >/dev/null 2>"$RUNNER_TEMP/notification-telemetry-error"
+          query=$(cat <<'KQL'
+          union
+          (dependencies
+            | where timestamp > ago(2d)
+            | where target has_any ("fcm.googleapis.com", "push.apple.com", "notify.windows.com", "push.services.mozilla.com")
+            | extend category = case(target has "push.apple.com", "Apple", target has "fcm.googleapis.com", "Google", target has "notify.windows.com", "Windows", "Mozilla")
+            | summarize Count=count() by Category=category, Result=tostring(toint(resultCode))
+            | extend Signal="Push provider HTTP status"),
+          (requests
+            | where timestamp > ago(2d) and name has "strava" and name has "webhook"
+            | summarize Count=count() by Result=tostring(toint(resultCode))
+            | extend Signal="Strava webhook HTTP status", Category="Webhook"),
+          (traces
+            | where timestamp > ago(2d)
+            | extend category=tostring(customDimensions.CategoryName)
+            | where category startswith "StartLine.Infrastructure.Push." or category startswith "StartLine.Application.Features.Notifications."
+                or category == "StartLine.Infrastructure.Sync.StravaSyncWorker"
+            | summarize Count=count() by Category=category, Result=tostring(severityLevel)
+            | extend Signal="Worker log severity"),
+          (exceptions
+            | where timestamp > ago(2d)
+            | summarize Count=count() by Category=type
+            | extend Signal="Exception type", Result="")
+          | project Signal, Category, Result, Count
+          | order by Signal asc, Category asc, Result asc
+          KQL
+          )
+          if ! az monitor app-insights query -g rg-taperday -a appi-taperday-3ghg5t \
+            --analytics-query "$query" --output json 2>"$RUNNER_TEMP/notification-telemetry-error"; then
+            echo 'Read-only telemetry unavailable. Check Application Insights query access; no pushes or settings changes were made.' >&2
+            exit 1
+          fi

@@ -6,7 +6,7 @@ Morning reminders identify the day's run. Private plans use a short title such a
 
 Weekly personal-coach notifications also begin with the current local day's workout kind and distance, followed by the invitation to open the review. The day and units are resolved when the queued notification is delivered, including after quiet hours. The coaching verdict, recovery signals, recorded run metrics and private workout text remain inside the app. Existing ownership, active-plan, delivery-window and per-device deduplication checks still apply.
 
-Recent Strava activities receive one **Nice work — run finished!** notification per actual run, including rest-day runs and substitutions. Tapping opens the actual run. It never completes the prescribed workout automatically. The sender atomically claims an activity before sending, preventing repeated webhook/update/refresh notifications and concurrent duplicates. Each different run can be congratulated. Runs over two days old and future-dated activities are quiet. The marker belongs to the cached activity and disappears with it. Default messages contain no run metrics; the existing `Push__IncludeRunData` boundary remains in force.
+Recent Strava activities receive one **Nice work — run finished!** notification per actual run, including rest-day runs and substitutions. Tapping opens the actual run. It never completes the prescribed workout automatically. Every opted-in device's unique event is persisted before the activity is marked as offered, so a failed queue write can be recovered on a later offer. Per-device delivery claims prevent repeated webhook/update/refresh notifications and concurrent duplicate sends. An unreadable device connection is retained for explicit repair and does not stop other queued devices. Already claimed sends are not replayed. Each different run can be congratulated. Runs over two days old and future-dated activities are quiet. The marker belongs to the cached activity and disappears with it. Default messages contain no run metrics; the existing `Push__IncludeRunData` boundary remains in force.
 
 ## Choose updates and quiet hours
 
@@ -39,6 +39,10 @@ New notifications open the actual run instead of offering a quick Tick it action
 Tests use fake push/Strava services and disposable SQL only. Production VAPID settings and physical iPhone/Android delivery still require deployment/device verification. No test sends a real notification or calls real Strava.
 
 After the signed-in profile loads, the app offers an Enable notifications button on supported devices that are not registered for that runner. Permission is requested only when the runner taps it, before token acquisition, to preserve the browser's user-activation requirement. Not now dismisses the offer; Account → Notifications remains available. An iPhone browser tab instead explains how to install the PWA. Blocked permissions and unavailable server configuration do not trigger permission requests.
+
+## Read-only delivery report
+
+The manually dispatched **Ops - Read notification delivery report** workflow is a read-only incident report: no email is needed, no pushes are sent and no settings, delivery claims, registrations or sync work are changed. It reads only aggregate counts from SQL and the last two days of push-provider HTTP statuses, Strava webhook statuses, worker severity and exception types from Application Insights. It does not select runner identities, activity measurements, endpoint/key values, event keys, tokens or free-form error text. Counts distinguish opted-out congratulations, quiet hours, recent imports, pending sync work and claimed/deferred/expired delivery windows. A claim means an attempt was reserved, not provider acceptance or phone display. Missing telemetry is an evidence gap. Production's environment policy permits only `main`; the workflow must be reviewed and available there before it can read live evidence.
 
 ## Two-hour delivery diagnostic
 

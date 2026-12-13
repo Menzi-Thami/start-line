@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\StartLine.API\StartLine.API.csproj" />
+    <ProjectReference Include="..\..\tools\StartLine.PushDiagnostics\StartLine.PushDiagnostics.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

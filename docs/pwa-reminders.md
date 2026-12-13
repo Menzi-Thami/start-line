@@ -40,6 +40,10 @@ Tests use fake push/Strava services and disposable SQL only. Production VAPID se
 
 After the signed-in profile loads, the app offers an Enable notifications button on supported devices that are not registered for that runner. Permission is requested only when the runner taps it, before token acquisition, to preserve the browser's user-activation requirement. Not now dismisses the offer; Account → Notifications remains available. An iPhone browser tab instead explains how to install the PWA. Blocked permissions and unavailable server configuration do not trigger permission requests.
 
+## Read-only delivery report
+
+The manually dispatched **Ops - Read notification delivery report** workflow is a read-only incident report: no email is needed, no pushes are sent and no settings, delivery claims, registrations or sync work are changed. It reads only aggregate counts from SQL and the last two days of push-provider HTTP statuses, Strava webhook statuses, worker severity and exception types from Application Insights. It does not select runner identities, activity measurements, endpoint/key values, event keys, tokens or free-form error text. Counts distinguish opted-out congratulations, quiet hours, recent imports, pending sync work and claimed/deferred/expired delivery windows. A claim means an attempt was reserved, not provider acceptance or phone display. Missing telemetry is an evidence gap. Production's environment policy permits only `main`; the workflow must be reviewed and available there before it can read live evidence.
+
 ## Two-hour delivery diagnostic
 
 The manually dispatched **Two-hour PWA push test** production workflow accepts the consenting runner's exact sign-in email. It first reads only account/device metadata from production SQL, refuses ambiguous accounts or accounts with no opted-in devices, then configures absolute `PushTest__FirstAt` and `PushTest__TargetEmail` App Service settings. This is an operator action, not an automated test against production. No account email, device address, or key is committed to source.

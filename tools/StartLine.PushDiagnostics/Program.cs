@@ -3,6 +3,33 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using StartLine.Infrastructure.Persistence;
+using StartLine.PushDiagnostics;
+
+if (args is ["--report"])
+{
+    // An operator's read-only incident report: no test push, configuration write or application startup.
+    try
+    {
+        await using var reportDb = new StartLineDbContext(new DbContextOptionsBuilder<StartLineDbContext>()
+            .UseSqlServer($"Server=tcp:{Required("SQL_SERVER")},1433;Database={Required("SQL_DATABASE")};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=120;",
+                sql => sql.EnableRetryOnFailure()).Options);
+        var report = await NotificationReport.ReadAsync(reportDb, TimeProvider.System.GetUtcNow());
+        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+    catch (Exception error) when (error is not OperationCanceledException)
+    {
+        // Provider errors can contain account/server metadata. Keep the public operator log free of it.
+        Console.Error.WriteLine($"Read-only notification report unavailable ({error.GetType().Name}). Check SQL access and the configured database; no settings were changed or pushes sent.");
+        return 1;
+    }
+}
+
+if (args.Length != 0)
+{
+    Console.Error.WriteLine("Unknown mode. Use --report for a read-only report, or no arguments for the existing two-slot push test.");
+    return 1;
+}
 
 // Operator-only CLI. Reads account/device metadata; never reads encrypted addresses or protection keys.
 var target = Required("PUSH_TEST_TARGET_EMAIL");

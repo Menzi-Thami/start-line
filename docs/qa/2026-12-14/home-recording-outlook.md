@@ -26,7 +26,7 @@ not explain the race-distance requirement or offer a direct way into Plan's evid
 
 ## Verification
 
-Pending final execution; record the tested commit, counts and any failures before merge.
+See PR #379 for the final tested commit, full-check results and deployment status. The initial full run caught eight unpinned sign-in fixture assertions after their fixed race date passed; those active-training tests now pin Date to their intended training day.
 
 ## Limits
 

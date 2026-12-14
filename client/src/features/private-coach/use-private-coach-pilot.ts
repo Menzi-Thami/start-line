@@ -7,23 +7,26 @@ export const PRIVATE_PILOT_CHANGED = 'taperday:private-pilot-changed'
 
 type State = { kind: 'loading' | 'hidden' } | { kind: 'error'; message: string } | { kind: 'ready'; data: PrivateCoachPilot }
 
-/** No device cache: every outlook belongs to one verified session and one current private plan. */
-export function usePrivateCoachPilot(planId: string | null) {
+/** Memory only: imported evidence belongs to one owner, source snapshot and current private plan. */
+export function usePrivateCoachPilot(planId: string | null, evidenceKey = '') {
   const auth = useAuth()
   const enabled = !!planId && !!auth.account && auth.sessionReady !== false
-  const [loaded, setLoaded] = useState<{ owner: typeof auth; planId: string | null; refresh: number; state: State } | null>(null)
+  const [loaded, setLoaded] = useState<{ owner: typeof auth; planId: string | null; evidenceKey: string; state: State } | null>(null)
   const [refresh, setRefresh] = useState(0)
-  const scope = useRef({ auth, planId, enabled })
+  const [clock, setClock] = useState(Date.now)
+  const generation = useRef(0)
+  const scope = useRef({ auth, planId, evidenceKey, enabled })
   useLayoutEffect(() => {
-    scope.current = { auth, planId, enabled }
+    scope.current = { auth, planId, evidenceKey, enabled }
     return () => { scope.current.enabled = false }
-  }, [auth, planId, enabled])
+  }, [auth, planId, evidenceKey, enabled])
   const requests = useRef(new Set<AbortController>())
-  const isCurrent = useCallback(() => scope.current.auth === auth && scope.current.planId === planId && scope.current.enabled, [auth, planId])
+  const isCurrent = useCallback(() => scope.current.auth === auth && scope.current.planId === planId && scope.current.evidenceKey === evidenceKey && scope.current.enabled, [auth, planId, evidenceKey])
 
   useEffect(() => {
     if (!enabled) return
     let live = true
+    const version = generation.current
     const controller = new AbortController()
     requests.current.add(controller)
     void (async () => {
@@ -32,28 +35,54 @@ export function usePrivateCoachPilot(planId: string | null) {
         if (!token) throw new Error('Sign in again to see your training outlook.')
         if (!live || !isCurrent()) return
         const data = await api.me.privateCoachPilot.get(token, controller.signal)
-        if (live && isCurrent()) setLoaded({ owner: auth, planId, refresh, state: data.planId === planId ? { kind: 'ready', data } : { kind: 'hidden' } })
+        if (live && isCurrent() && generation.current === version) setLoaded({ owner: auth, planId, evidenceKey, state: data.planId === planId ? { kind: 'ready', data } : { kind: 'hidden' } })
       } catch (reason) {
-        if (!live || !isCurrent() || controller.signal.aborted) return
-        setLoaded({ owner: auth, planId, refresh, state: reason instanceof ApiError && reason.status === 404 ? { kind: 'hidden' } : { kind: 'error', message: reason instanceof Error ? reason.message : 'Your training outlook could not load.' } })
+        if (!live || !isCurrent() || controller.signal.aborted || generation.current !== version) return
+        setLoaded({ owner: auth, planId, evidenceKey, state: reason instanceof ApiError && reason.status === 404 ? { kind: 'hidden' } : { kind: 'error', message: reason instanceof Error ? reason.message : 'Your training outlook could not load.' } })
       } finally { requests.current.delete(controller) }
     })()
     return () => { live = false; controller.abort() }
-  }, [enabled, auth, planId, refresh, isCurrent])
+  }, [enabled, auth, planId, evidenceKey, refresh, isCurrent])
 
   useEffect(() => {
     const active = requests.current
     return () => { active.forEach(controller => controller.abort()); active.clear() }
-  }, [auth, planId])
+  }, [auth, planId, evidenceKey])
 
   useEffect(() => {
-    const changed = () => setRefresh(value => value + 1)
+    if (!enabled) return
+    const refreshVisible = () => {
+      if (document.visibilityState === 'hidden') return
+      setClock(Date.now()); setRefresh(value => value + 1)
+    }
+    const changed = () => { generation.current++; setLoaded(null); refreshVisible() }
     window.addEventListener(PRIVATE_PILOT_CHANGED, changed)
-    return () => window.removeEventListener(PRIVATE_PILOT_CHANGED, changed)
-  }, [])
+    window.addEventListener('focus', refreshVisible)
+    document.addEventListener('visibilitychange', refreshVisible)
+    const timer = window.setInterval(refreshVisible, 60_000)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener(PRIVATE_PILOT_CHANGED, changed)
+      window.removeEventListener('focus', refreshVisible)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
+  }, [enabled])
+
+  const scoped = loaded?.owner === auth && loaded.planId === planId && loaded.evidenceKey === evidenceKey ? loaded.state : null
+  const expires = scoped?.kind === 'ready' ? scoped.data.importedTraining?.expiresAt : null
+  const expiresAt = expires ? Date.parse(expires) : null
+  useEffect(() => {
+    if (expiresAt == null || !Number.isFinite(expiresAt)) return
+    const timer = window.setTimeout(() => {
+      // Hide the old projection immediately, including when the refresh fails or the tab was backgrounded.
+      setClock(Date.now()); setLoaded(null); setRefresh(value => value + 1)
+    }, Math.max(0, Math.min(expiresAt - Date.now(), 2_147_483_647)))
+    return () => window.clearTimeout(timer)
+  }, [expiresAt])
 
   const run = useCallback(async <T,>(work: (token: string, signal: AbortSignal) => Promise<T>): Promise<T> => {
     if (!isCurrent()) throw new DOMException('The signed-in runner or plan changed.', 'AbortError')
+    generation.current++
     const controller = new AbortController()
     requests.current.add(controller)
     try {
@@ -62,15 +91,18 @@ export function usePrivateCoachPilot(planId: string | null) {
       if (!isCurrent() || controller.signal.aborted) throw new DOMException('The signed-in runner or plan changed.', 'AbortError')
       const result = await work(token, controller.signal)
       if (!isCurrent() || controller.signal.aborted) throw new DOMException('The signed-in runner or plan changed.', 'AbortError')
+      generation.current++
       return result
     } finally { requests.current.delete(controller) }
   }, [auth, isCurrent])
 
   const replace = (data: PrivateCoachPilot) => {
     if (!isCurrent() || data.planId !== planId) return false
-    setLoaded({ owner: auth, planId, refresh, state: { kind: 'ready', data } })
+    generation.current++
+    setLoaded({ owner: auth, planId, evidenceKey, state: { kind: 'ready', data } })
     return true
   }
-  const state: State = !enabled ? { kind: 'hidden' } : loaded?.owner === auth && loaded.planId === planId && loaded.refresh === refresh ? loaded.state : { kind: 'loading' }
-  return { state, run, replace, retry: () => setRefresh(value => value + 1), isCurrent }
+  const expired = expiresAt != null && expiresAt <= clock
+  const state: State = !enabled ? { kind: 'hidden' } : scoped && !expired ? scoped : { kind: 'loading' }
+  return { state, run, replace, retry: () => { setLoaded(null); setRefresh(value => value + 1) }, isCurrent }
 }

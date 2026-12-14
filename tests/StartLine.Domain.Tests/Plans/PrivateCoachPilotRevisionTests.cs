@@ -30,6 +30,21 @@ public class PrivateCoachPilotRevisionTests
             DayOfWeek.Sunday, 25, Experience.Regular, [], Today, GeneratorVersion: 3, StartOn: Today), prescription ?? Prescription());
 
     [Fact]
+    public void Recording_classification_replaces_only_own_judgement_without_changing_the_plan()
+    {
+        var plan = Plan(); var before = plan.Prescription; var activityId = Guid.NewGuid();
+        plan.SetPilotRecordingFeedback(new(activityId, true, 9));
+        plan.SetPilotRecordingFeedback(new(activityId, false, null));
+        plan.PilotRecordingFeedback.ShouldBe([new PrivateRecordingFeedback(activityId, false, null)]);
+        plan.Prescription.ShouldBeSameAs(before);
+        plan.PilotBenchmarks.ShouldBeEmpty(); plan.PilotRevisions.ShouldBeEmpty();
+        foreach (var invalid in new PrivateRecordingFeedback[] { new(Guid.Empty, true, 9), new(activityId, true, null), new(activityId, true, 7), new(activityId, true, 11), new(activityId, false, 9) })
+            Should.Throw<DomainException>(() => plan.SetPilotRecordingFeedback(invalid));
+        plan.DeletePilotRecordingFeedback(activityId);
+        plan.PilotRecordingFeedback.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Assistant_access_and_weekly_easing_start_off_and_can_be_revoked_independently()
     {
         var plan = Plan();

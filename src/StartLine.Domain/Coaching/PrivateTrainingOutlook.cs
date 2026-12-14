@@ -22,6 +22,7 @@ public sealed record PrivateTrainingOutlook(
 {
     /// <summary>Race-specific evidence guidance; it never changes a workout or the estimate's eligibility rules.</summary>
     public string EvidenceRequirement { get; init; } = "";
+    public bool ProjectionOnly { get; init; }
 
     public const int EvidenceWindowDays = 42;
     public const int MinimumHardEffort = 8;
@@ -29,7 +30,8 @@ public sealed record PrivateTrainingOutlook(
     public const double MinimumResultKm = 3;
     public const double MinimumRaceKm = 5;
     public const double MaximumRaceKm = 42.195;
-    public const double MaximumDistanceRatio = 4.25;
+    public const double MaximumDistanceRatio = 8.5;
+    public const double DistanceMarginScaleRatio = 4.25;
     public const double MinimumSecondsPerKm = 120;
     public const double MaximumSecondsPerKm = 1200;
     public const int MaximumForecastSeconds = 24 * 60 * 60;
@@ -44,14 +46,21 @@ public sealed record PrivateTrainingOutlook(
     public const double MaximumRelativeMargin = 0.5;
     public const double ObservationMargin = 0.03;
 
-    private const string EvidenceRule = "Only your explicitly recorded elapsed times for hard races or benchmarks count; goals, easy runs and provider moving-time summaries are not evidence.";
+    private const string EvidenceRule = "Elapsed times from declared races or confirmed hard results inform speed; goals, easy-run pace and provider moving-time averages do not establish race fitness.";
     private const string RangeRule = "This is a heuristic range, not a statistical confidence interval or a promise of race-day performance. Conditions, course and endurance can change the outcome.";
 
     public static PrivateTrainingOutlook Assess(double raceKm, int goalSeconds, DateOnly today,
         IReadOnlyList<PrivateBenchmarkResult> results)
     {
         ArgumentNullException.ThrowIfNull(results);
+        return AssessObservations(raceKm, goalSeconds, today, results.Select(result => result is null ? null! :
+            new PrivateOutlookObservation(result.Id, result.Date, result.DistanceKm, result.ElapsedSeconds, result.Effort, result.Kind)).ToList());
+    }
 
+    public static PrivateTrainingOutlook AssessObservations(double raceKm, int goalSeconds, DateOnly today,
+        IReadOnlyList<PrivateOutlookObservation> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
         if (!double.IsFinite(raceKm) || raceKm < MinimumRaceKm || raceKm > MaximumRaceKm)
         {
             return Insufficient(goalSeconds,
@@ -59,7 +68,7 @@ public sealed record PrivateTrainingOutlook(
         }
 
         var minimumKm = Math.Ceiling(Math.Max(MinimumResultKm, raceKm / MaximumDistanceRatio) * 10) / 10;
-        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, at effort 8–10/10. Easy runs and individual interval repetitions do not qualify.");
+        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, from a declared race or an effort rated 8–10/10. Synced evidence is checked automatically; confirm an uncertain effort rather than retyping its measurements. Easy runs and individual interval repetitions are not race results.");
         var race = Distance.FromKilometres(raceKm);
         var predictions = new List<Prediction>();
         var rejectedReasons = new HashSet<string>(StringComparer.Ordinal);
@@ -91,7 +100,8 @@ public sealed record PrivateTrainingOutlook(
             }
 
             predictions.Add(new Prediction(result.Date, seconds,
-                Math.Max(raceKm / result.DistanceKm, result.DistanceKm / raceKm)));
+                Math.Max(raceKm / result.DistanceKm, result.DistanceKm / raceKm),
+                today.DayNumber - result.Date.DayNumber <= RecentDays ? 3 : today.DayNumber - result.Date.DayNumber <= RecentDays * 2 ? 2 : 1));
         }
 
         if (predictions.Count == 0)
@@ -101,17 +111,27 @@ public sealed record PrivateTrainingOutlook(
         }
 
         var ordered = predictions.Select(p => p.Seconds).Order().ToArray();
-        var middle = ordered.Length / 2;
-        var central = ordered.Length % 2 == 0 ? (ordered[middle - 1] + ordered[middle]) / 2 : ordered[middle];
+        var weighted = predictions.OrderBy(p => p.Seconds).ToArray();
+        var halfWeight = weighted.Sum(p => p.Weight) / 2d;
+        var cumulative = 0;
+        var central = weighted[^1].Seconds;
+        for (var i = 0; i < weighted.Length; i++)
+        {
+            cumulative += weighted[i].Weight;
+            if (cumulative < halfWeight) continue;
+            central = cumulative == halfWeight && i + 1 < weighted.Length
+                ? (weighted[i].Seconds + weighted[i + 1].Seconds) / 2 : weighted[i].Seconds;
+            break;
+        }
         var latest = predictions.Max(p => p.Date);
-        var averageAge = predictions.Average(p => today.DayNumber - p.Date.DayNumber);
+        var averageAge = predictions.Sum(p => (today.DayNumber - p.Date.DayNumber) * p.Weight) / (double)predictions.Sum(p => p.Weight);
         var largestDistanceRatio = predictions.Max(p => p.DistanceRatio);
         var spread = (ordered[^1] - ordered[0]) / central;
         var conflicting = spread > ConflictingPredictionShare;
         var margin = Math.Min(MaximumRelativeMargin,
             (predictions.Count == 1 ? SingleResultMargin : MultipleResultMargin)
             + MaximumAgeMargin * averageAge / EvidenceWindowDays
-            + MaximumDistanceMargin * (largestDistanceRatio - 1) / (MaximumDistanceRatio - 1)
+            + MaximumDistanceMargin * (largestDistanceRatio - 1) / (DistanceMarginScaleRatio - 1)
             + Math.Min(MaximumConflictMargin, spread / 2));
 
         // Include every accepted prediction as well as the median's uncertainty, so a slower result is not hidden.
@@ -131,7 +151,7 @@ public sealed record PrivateTrainingOutlook(
         var reasons = new List<string>
         {
             EvidenceRule,
-            $"The estimate uses {predictions.Count} recent timed result{(predictions.Count == 1 ? "" : "s")}; its centre is the median of their distance-adjusted times.",
+            $"The estimate uses {predictions.Count} recent timed result{(predictions.Count == 1 ? "" : "s")}; its centre is a median of their distance-adjusted times, weighted toward more recent results.",
             RangeRule,
             "A result's age widens uncertainty; it does not automatically make your estimated fitness slower."
         };
@@ -161,15 +181,16 @@ public sealed record PrivateTrainingOutlook(
             moderate ? "Moderate" : "Low", predictions.Count, latest,
             "Your recent hard results suggest this range for current race fitness. Your goal is a comparison, not an input to the estimate.",
             reasons.AsReadOnly())
-        { EvidenceRequirement = requirement };
+        { EvidenceRequirement = requirement, ProjectionOnly = largestDistanceRatio > DistanceMarginScaleRatio };
     }
 
-    private static string? RejectionReason(PrivateBenchmarkResult? result, double raceKm, DateOnly today)
+    private static string? RejectionReason(PrivateOutlookObservation? result, double raceKm, DateOnly today)
     {
         if (result is null || !Enum.IsDefined(result.Kind)
             || !double.IsFinite(result.DistanceKm) || result.DistanceKm < MinimumResultKm
             || result.DistanceKm > MaximumRaceKm || result.ElapsedSeconds <= 0
-            || result.Effort < MinimumHardEffort || result.Effort > MaximumEffort)
+            || !(result.Effort is >= MinimumHardEffort and <= MaximumEffort
+                || result.Effort is null && result.DeclaredRace && result.Kind == PrivateBenchmarkKind.Race))
         {
             return "Invalid, easy or unmeasured results were ignored; a hard elapsed-time measurement is required.";
         }
@@ -188,7 +209,7 @@ public sealed record PrivateTrainingOutlook(
 
         var ratio = Math.Max(raceKm / result.DistanceKm, result.DistanceKm / raceKm);
         return ratio > MaximumDistanceRatio
-            ? "Results too far from the race distance were ignored; a half marathon needs roughly 5 km or longer and a marathon roughly 10 km or longer."
+            ? "Results too far from the race distance were ignored; a marathon needs roughly 5 km or longer even for a low-confidence speed projection."
             : null;
     }
 
@@ -204,5 +225,5 @@ public sealed record PrivateTrainingOutlook(
             "No current race-time estimate yet.", reasons)
         { EvidenceRequirement = requirement };
 
-    private sealed record Prediction(DateOnly Date, double Seconds, double DistanceRatio);
+    private sealed record Prediction(DateOnly Date, double Seconds, double DistanceRatio, int Weight);
 }

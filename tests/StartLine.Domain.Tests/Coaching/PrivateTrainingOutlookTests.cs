@@ -33,14 +33,16 @@ public sealed class PrivateTrainingOutlookTests
     }
 
     [Fact]
-    public void A_marathon_requires_longer_evidence_and_never_uses_easy_or_short_interval_results()
+    public void A_marathon_can_project_from_five_kilometres_but_never_from_easy_or_short_interval_results()
     {
         var empty = PrivateTrainingOutlook.Assess(42.195, 15000, Today, []);
-        empty.EvidenceRequirement.ShouldContain("at least 10 km");
+        empty.EvidenceRequirement.ShouldContain("at least 5 km");
         empty.EvidenceRequirement.ShouldContain("42 days");
         empty.EvidenceRequirement.ShouldContain("8–10/10");
         var shortResult = PrivateTrainingOutlook.Assess(42.195, 15000, Today, [Result(km: 5, seconds: 1600)]);
-        shortResult.Status.ShouldBe("InsufficientEvidence");
+        shortResult.Status.ShouldBe("Estimate");
+        shortResult.ProjectionOnly.ShouldBeTrue();
+        shortResult.Confidence.ShouldBe("Low");
         shortResult.EvidenceRequirement.ShouldBe(empty.EvidenceRequirement);
         var valid = PrivateTrainingOutlook.Assess(42.195, 15000, Today, [Result()]);
         valid.Status.ShouldBe("Estimate");
@@ -157,18 +159,33 @@ public sealed class PrivateTrainingOutlookTests
         var fullElapsed = Result(seconds: 3300);
         var outlook = PrivateTrainingOutlook.Assess(10, 3000, Today, [fullElapsed]);
         outlook.CentralSeconds.ShouldBe(3300);
-        outlook.Reasons.ShouldContain(r => r.Contains("moving-time summaries are not evidence", StringComparison.Ordinal));
+        outlook.Reasons.ShouldContain(r => r.Contains("moving-time averages do not establish race fitness", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_half_requires_roughly_five_kilometres_and_a_marathon_roughly_ten()
+    public void Short_results_only_project_where_the_distance_ratio_is_supported()
     {
-        Assess(Result(km: 3, seconds: 900)).Status.ShouldBe("InsufficientEvidence");
-        Assess(Result(km: 4.9, seconds: 1470)).Status.ShouldBe("InsufficientEvidence");
-        Assess(Result(km: 5, seconds: 1500)).Status.ShouldBe("Estimate");
-        PrivateTrainingOutlook.Assess(42.195, 14400, Today, [Result(km: 5, seconds: 1500)])
-            .Status.ShouldBe("InsufficientEvidence");
-        PrivateTrainingOutlook.Assess(42.195, 14400, Today, [Result()]).Status.ShouldBe("Estimate");
+        Assess(Result(km: 3, seconds: 900)).Status.ShouldBe("Estimate");
+        Assess(Result(km: 3, seconds: 900)).ProjectionOnly.ShouldBeTrue();
+        PrivateTrainingOutlook.Assess(42.195, 14400, Today, [Result(km: 4.9, seconds: 1470)]).Status.ShouldBe("InsufficientEvidence");
+        var shortProjection = PrivateTrainingOutlook.Assess(42.195, 14400, Today, [Result(km: 5, seconds: 1500)]);
+        var longerProjection = PrivateTrainingOutlook.Assess(42.195, 14400, Today, [Result()]);
+        shortProjection.ProjectionOnly.ShouldBeTrue();
+        longerProjection.ProjectionOnly.ShouldBeFalse();
+        (shortProjection.UpperSeconds!.Value - shortProjection.LowerSeconds!.Value)
+            .ShouldBeGreaterThan(longerProjection.UpperSeconds!.Value - longerProjection.LowerSeconds!.Value);
+    }
+
+    [Fact]
+    public void Recent_results_have_more_weight_but_older_disagreement_remains_in_the_range()
+    {
+        var recent = Result(seconds: 3000);
+        var older = Result(seconds: 3600, daysAgo: 35);
+        var combined = PrivateTrainingOutlook.Assess(10, 3000, Today, [recent, older]);
+        combined.CentralSeconds.ShouldBe(3000);
+        combined.EvidenceCount.ShouldBe(2);
+        combined.UpperSeconds.ShouldNotBeNull().ShouldBeGreaterThan(3600);
+        combined.Confidence.ShouldBe("Low");
     }
 
     [Fact]
@@ -319,7 +336,7 @@ public sealed class PrivateTrainingOutlookTests
         var valid = Result();
         var expected = Assess(valid);
         var mixed = Assess(Result(km: double.NaN), Result(effort: 3), Result(daysAgo: -1),
-            Result(daysAgo: 43), Result(km: 3, seconds: 900), null!, valid);
+            Result(daysAgo: 43), Result(km: 2.9, seconds: 900), null!, valid);
 
         mixed.EvidenceCount.ShouldBe(1);
         mixed.CentralSeconds.ShouldBe(expected.CentralSeconds);

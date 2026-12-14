@@ -81,6 +81,21 @@ public sealed class StravaSyncTests(StravaApiFactory factory) : IClassFixture<St
         });
 
     [Fact]
+    public async Task A_synced_race_retains_its_provider_label_only_with_the_cached_recording()
+    {
+        var (client, athlete) = await Connected();
+        var id = factory.Strava.AddRun(athlete, Now.AddDays(-1), workoutType: 1);
+        await Push(athlete, "activity", id, "create");
+        await factory.SyncAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        var recorded = await db.Activities.AsNoTracking().SingleAsync(a => a.ExternalId == id.ToString(CultureInfo.InvariantCulture));
+        recorded.ProviderRace.ShouldBeTrue();
+        recorded.CachedUntil.ShouldBe(Now.AddDays(7));
+        (await Runs(client)).GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Connecting_backfills_six_weeks_of_runs_and_skips_older_runs_and_rides()
     {
         var client = await SignedUp();

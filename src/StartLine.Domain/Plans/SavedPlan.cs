@@ -115,6 +115,21 @@ public sealed class SavedPlan
 
     public PrivateCoachPilotConsent PilotConsent { get; private set; } = new();
 
+    /// <summary>Only the owner's classification and effort; no imported date, distance or time is copied.</summary>
+    public IReadOnlyList<PrivateRecordingFeedback> PilotRecordingFeedback { get; private set; } = [];
+
+    public void SetPilotRecordingFeedback(PrivateRecordingFeedback feedback)
+    {
+        if (feedback.ActivityId == Guid.Empty || (feedback.HardEffort ? feedback.Effort is not (>= 8 and <= 10) : feedback.Effort is not null))
+            throw new DomainException("Confirm a hard elapsed-time effort of 8–10, or mark the recording as training only.");
+        if (PilotRecordingFeedback.Count >= 1000 && !PilotRecordingFeedback.Any(f => f.ActivityId == feedback.ActivityId))
+            throw new DomainException("Remove an older recording confirmation before adding another.");
+        PilotRecordingFeedback = [.. PilotRecordingFeedback.Where(f => f.ActivityId != feedback.ActivityId), feedback];
+    }
+
+    public void DeletePilotRecordingFeedback(Guid activityId) =>
+        PilotRecordingFeedback = [.. PilotRecordingFeedback.Where(f => f.ActivityId != activityId)];
+
     public IReadOnlyList<PrivateBenchmarkResult> PilotBenchmarks { get; private set; } = [];
 
     public IReadOnlyList<PrivateCoachPilotRevision> PilotRevisions { get; private set; } = [];

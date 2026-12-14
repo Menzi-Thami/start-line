@@ -19,3 +19,19 @@ export function privateCoachFixture(): PrivateCoachPilot {
     },
   }
 }
+
+/** Available-source snapshot only; never a real Strava activity or account. */
+export function privateTrainingFixture(): NonNullable<PrivateCoachPilot['importedTraining']> {
+  const cachedUntil = new Date(Date.now() + 86_400_000).toISOString()
+  return {
+    from: '2026-09-06', through: '2026-10-18', runs: 12, stravaRuns: 11, uploads: 1,
+    distanceKm: 92, longestRunKm: 18, typicalWeeklyKm: 24, completeWeeks: 5, longRuns: 2,
+    qualityRuns: 2, ratedRuns: 2, heartRateRuns: 8, medianEasyDriftPercent: null,
+    advice: 'HoldIntensity', reasons: ['A recent session felt harder than its target. Meeting pace alone does not mean it was comfortable.'],
+    weeks: [{ start: '2026-10-05', distanceKm: 24, runs: 3, complete: true }],
+    recordings: [{ activityId: 'synthetic-recording', date: '2026-10-17', distanceKm: 5, elapsedSeconds: 1500,
+      source: 'Strava', cachedUntil, recordedOnGarmin: true, viewUrl: 'https://www.strava.com/activities/1', used: false, trainingOnly: false, canConfirm: true, hasFeedback: false,
+      effort: null, reason: 'Effort is unknown. Confirm only if this whole recording was a hard continuous effort.' }],
+    expiresAt: cachedUntil, stravaStatus: 'Active',
+  }
+}

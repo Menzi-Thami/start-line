@@ -110,6 +110,18 @@ public sealed class HttpStravaApiTests
         (await tokenApi.ExchangeCodeAsync("code", CancellationToken.None)).AthleteId.ShouldBe(id);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(null)]
+    public async Task Provider_workout_type_is_read_without_guessing_an_effort(int? workoutType)
+    {
+        var value = workoutType?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null";
+        var (api, _, _) = Api(_ => Ok($$$"""{"id":42,"athlete":{"id":7},"sport_type":"Run","start_date":"2026-10-18T04:30:00Z","workout_type":{{{value}}}}"""));
+        (await api.GetActivityAsync("token", 42, CancellationToken.None))!.WorkoutType.ShouldBe(workoutType);
+    }
+
     [Fact]
     public async Task A_run_strava_no_longer_has_reads_as_null()
     {

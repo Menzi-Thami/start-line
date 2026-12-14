@@ -14,16 +14,34 @@ Home and Plan show the private plan's **current training outlook**, with the sav
 screen has a disclosure for pilot consent, timed results, a before/after preview and revision history. Routine changes
 keep the saved plan and session IDs: there is no need to replace the plan with a new JSON import.
 
-The outlook uses only hard races or benchmarks explicitly recorded in the pilot, measured by **elapsed time** at
-reported effort 8–10. Results must be from the last 42 days, at least 3 km, and close enough to the target distance
-(a half marathon needs roughly 5 km or longer; a marathon roughly 10 km or longer). Estimates currently support races
-from 5 km to the marathon. Easy runs, Strava moving-time averages and the target goal do not establish current fitness.
+The owner app reviews currently available recordings from the last 42 days automatically. A Strava race label,
+or the owner's all-out rating on a continuous recording, supplies elapsed-time speed evidence without a new form.
+Other plausible continuous efforts show their existing date, distance and elapsed time and ask only for the missing
+hard-effort judgement. Easy, paused and mixed workouts still inform training coverage; they are not race benchmarks.
+Explicit easy, incomplete or training-only feedback overrides an old hard-effort confirmation or provider race label.
 
-The estimate uses the median of distance-adjusted result times with a heuristic range that widens with sparse, older,
-more distant or conflicting evidence. It is not a statistical confidence interval or a guaranteed finishing time.
-Confidence is low unless several recent, sufficiently comparable results agree. With insufficient evidence the banner
-asks for a recent timed result and shows no invented forecast. Deleting a result recalculates the outlook. The outlook
-never rewrites the goal, race pace or plan by itself.
+A roughly 5 km result can support a **provisional marathon speed projection**, with wider uncertainty than longer
+results. The minimum measured result is 3 km, subject to a maximum distance ratio of 8.5; projections beyond 4.25
+are explicitly provisional. These are named heuristics, not physiological qualification standards. The estimate uses
+a recency-weighted median of distance-adjusted elapsed times. Older conflicting results remain in the range.
+Goals never change the estimate. A short result does not prove marathon durability.
+
+The read-only training context includes complete-week recorded distance, long runs, assessed work, the owner's
+RPE/pain and available heart-rate coverage/drift. Missing recordings never become missed workouts. Thin coverage
+widens the slower end and withholds race-readiness claims, without changing the speed estimate. Two recent quality
+sessions that meet their pace guide and feel easier than their prescribed effort may support reviewing progression;
+high effort or pain takes precedence. There is no automatic intensity or plan update.
+
+The manual timed-result form remains an optional fallback. Source confirmation stores only an internal activity ID,
+the owner's classification and optional effort, never copied Strava date/distance/time. Imported measurements and
+conclusions are computed on read, are not stored in durable history, and disappear from the assessment after expiry,
+deletion or disconnect. Home/Plan refetch on source/check-in changes, foreground and while visible; they invalidate
+the projection immediately at the earliest source expiry. No imported snapshot is cached on the device. The owner
+can clear their classification. Their own judgement is included in account export, without provider measurements.
+
+The external MCP context continues to use only direct uploads and explicit manual pilot inputs. It excludes the new
+imported training context, source classifications, synced measurements and any forecast derived from those sources.
+The owner's Strava permission does not grant external assistant access to Strava data.
 
 ## Changes and limits
 
@@ -161,8 +179,8 @@ No external client registration, production consent or authenticated live connec
    history, calendar/workout parity, undo and consent revocation. Check phone and desktop layouts and both themes.
 3. Complete the real MCP client checks above if enabling the transport. Record that separately from protocol tests.
 4. Use [how-we-ship.md](how-we-ship.md) for exact-SHA staging acceptance and production release. Once the build is
-   accepted, configure only the intended production owner, let them opt in and enter an explicit recent hard result.
-   Do not silently copy Strava moving-time history into the forecast or auto-enable assistant access.
+   accepted, configure only the intended production owner and verify the available-recording assessment.
+   Confirm ambiguous hard efforts only when needed; do not copy cached measurements into manual results or auto-enable assistant access.
 5. To pause the pilot, set `PrivateCoachPilot__Enabled=false` and `PrivateCoachPilot__Mcp__Enabled=false` and restart
    the API. Existing plan revisions remain, but the pilot UI/API stop. To pause external access
    only, disable MCP; owner UI and the separately configured suggestion-only weekly coach remain available.
@@ -173,11 +191,8 @@ race prediction. Record these limits with the release evidence.
 
 ### Empty outlook guidance
 
-The banner exposes the existing evidence rule for the current race, rather than only asking for an unspecified recent
-result. A marathon requires roughly 10 km or longer, a half roughly 5 km or longer, within 42 days, explicitly hard
-(effort 8–10) and measured by elapsed time. Easy runs and individual interval repetitions do not qualify. This change
-leaves eligibility, projection math, goal and training unchanged. Plan's Add a timed result action opens and focuses
-the existing evidence form; Home links to Plan. Saving an ineligible result says that more evidence is needed instead
-of claiming it established an outlook. The pilot still uses explicitly recorded pilot benchmarks; ordinary Strava
-imports are not silently promoted to hard benchmarks. Automatic reviews make suggestions only; enabling assistant
-access cannot apply a change, and every adjustment still needs the owner's Apply.
+Home links to Plan's recent recorded efforts. Plan opens that disclosure and focuses its heading; when source review
+is unavailable, it opens the manual fallback. No eligible hard evidence means no invented forecast. The rule text
+explains distance, recency, elapsed time and intent. Automatic reviews remain suggestions, and every plan adjustment
+still needs the owner's Apply. The six-week window and projection/range thresholds are transparent heuristics;
+future changes need separate evidence and tests, rather than being described as guarantees.

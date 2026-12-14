@@ -234,3 +234,12 @@ Open actions are in `security-posture.md` → To do.
 
 - 4 Jan 2027: base URL `api-v3.strava.com` (`Strava__ApiBaseUrl`).
 - 1 Jun 2027: tokens in headers only, and `/oauth/deauthorize` becomes `/oauth/revoke` (`Strava__DeauthorizePath`).
+
+### A saved rating beside a held recording
+
+The computed completion endpoint can return `Recorded` after a plain Done. This is a read-only association with the same
+unique, meaningful Strava match; it is not another completed session. Home displays its currently available measurements
+beside the runner's feedback. Rating still saves only the runner's answers, with no activity ID or imported metrics.
+Own manual measurements, explicit links and changed outcomes remain authoritative. An expired/disconnected or ambiguous
+source removes the live figures while retaining the runner's Done and rating. `Completed` alone contributes provider
+completion to adherence; `Recorded` never adds another count. Associations are scoped to the authenticated account and plan.

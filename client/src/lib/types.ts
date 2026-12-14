@@ -153,6 +153,7 @@ export interface PrivateBenchmarkResult {
 }
 
 export interface PrivateTrainingOutlook {
+  evidenceRequirement?: string
   status: 'Estimate' | 'InsufficientEvidence'
   goalVerdict: GoalVerdict
   goalSeconds: number

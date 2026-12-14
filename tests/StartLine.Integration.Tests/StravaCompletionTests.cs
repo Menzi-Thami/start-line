@@ -148,7 +148,7 @@ public sealed class StravaCompletionTests
         (await runner.AdherenceDone()).ShouldBe(0);
 
         await Json(await runner.CheckIn("2026-10-20", "Done"));
-        (await runner.Completions()).GetArrayLength().ShouldBe(0);
+        (await runner.Completions()).EnumerateArray().ShouldHaveSingleItem().GetProperty("state").GetString().ShouldBe("Recorded");
         (await runner.AdherenceDone()).ShouldBe(1);
 
         var type = runner.On("2026-10-20").GetProperty("type").GetString();
@@ -165,7 +165,13 @@ public sealed class StravaCompletionTests
         await runner.Synced(Morning("2026-10-20"), Metres(runner.On("2026-10-20")));
         // "Keep this tick" on Tuesday: a plain Done, the runner's own.
         await Json(await runner.CheckIn("2026-10-20", "Done"));
-        (await runner.Completions()).EnumerateArray().ShouldHaveSingleItem().GetProperty("date").GetString().ShouldBe("2026-10-19");
+        var held = (await runner.Completions()).EnumerateArray().ToArray();
+        held.Length.ShouldBe(2);
+        held.Single(c => c.GetProperty("date").GetString() == "2026-10-20").GetProperty("state").GetString().ShouldBe("Recorded");
+        var own = (await runner.CheckIns()).EnumerateArray().ShouldHaveSingleItem();
+        own.GetProperty("activityId").ValueKind.ShouldBe(JsonValueKind.Null);
+        own.GetProperty("distanceKm").ValueKind.ShouldBe(JsonValueKind.Null);
+        own.GetProperty("duration").ValueKind.ShouldBe(JsonValueKind.Null);
         (await runner.AdherenceDone()).ShouldBe(2);
 
         // Strava access is lost without Taperday hearing, so a week of refreshes fails and the copies lapse.

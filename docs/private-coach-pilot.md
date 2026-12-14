@@ -170,3 +170,14 @@ No external client registration, production consent or authenticated live connec
 Local tests establish deterministic rules, persistence, ownership and protocol behavior. They do not establish
 production identity configuration, real external-client consent, physical iPhone behavior or the accuracy of a personal
 race prediction. Record these limits with the release evidence.
+
+### Empty outlook guidance
+
+The banner exposes the existing evidence rule for the current race, rather than only asking for an unspecified recent
+result. A marathon requires roughly 10 km or longer, a half roughly 5 km or longer, within 42 days, explicitly hard
+(effort 8–10) and measured by elapsed time. Easy runs and individual interval repetitions do not qualify. This change
+leaves eligibility, projection math, goal and training unchanged. Plan's Add a timed result action opens and focuses
+the existing evidence form; Home links to Plan. Saving an ineligible result says that more evidence is needed instead
+of claiming it established an outlook. The pilot still uses explicitly recorded pilot benchmarks; ordinary Strava
+imports are not silently promoted to hard benchmarks. Automatic reviews make suggestions only; enabling assistant
+access cannot apply a change, and every adjustment still needs the owner's Apply.

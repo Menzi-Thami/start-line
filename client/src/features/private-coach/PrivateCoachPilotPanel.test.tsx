@@ -128,3 +128,27 @@ it('holds the requested permission visibly while saving and rolls back when that
   await waitFor(() => expect(access).toBeEnabled())
   expect(access).toBeChecked()
 })
+
+it('opens the evidence form from the empty outlook and explains why a saved short result is insufficient', async () => {
+  const data = privateCoachFixture()
+  data.benchmarks = []
+  data.outlook = { ...data.outlook, status: 'InsufficientEvidence', evidenceCount: 0, centralSeconds: null,
+    lowerSeconds: null, upperSeconds: null, evidenceRequirement: 'Use an elapsed-time result of at least 10 km from the last 42 days, at effort 8–10/10.' }
+  const read = vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValue(data)
+  const save = vi.spyOn(api.me.privateCoachPilot, 'addBenchmark').mockResolvedValue(data)
+  const apply = vi.spyOn(api.me.privateCoachPilot, 'apply')
+  const user = userEvent.setup()
+  render(<AuthContext.Provider value={auth}><PrivateCoachPilotPanel planId={data.planId} today="2026-10-18" units="km" controls /></AuthContext.Provider>)
+  await user.click(await screen.findByRole('button', { name: 'Add a timed result' }))
+  expect(screen.getByLabelText('Date')).toHaveFocus()
+  for (const node of screen.getAllByText(/at least 10 km/)) expect(node).toBeVisible()
+  await user.type(screen.getByLabelText('Date'), '2026-10-17')
+  await user.type(screen.getByLabelText('Distance (km)'), '5')
+  await user.type(screen.getByLabelText('Elapsed time (HH:MM:SS)'), '00:26:00')
+  await user.type(screen.getByLabelText('Hard effort (8–10)'), '9')
+  await user.click(screen.getByRole('button', { name: 'Save timed result' }))
+  expect(await screen.findByText(/Saved. More evidence is needed for an estimate/)).toBeVisible()
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(apply).not.toHaveBeenCalled()
+})

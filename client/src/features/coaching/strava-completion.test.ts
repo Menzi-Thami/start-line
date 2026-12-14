@@ -38,6 +38,13 @@ describe('the runner’s word against a Strava completion', () => {
     expect(completedViaStrava(session, undefined)).toBe(false)
   })
 
+  it('never promotes a display-only Recorded association into a provider completion', () => {
+    const held = { ...completion, state: 'Recorded' as const }
+    expect(completedViaStrava(session, coach({ status: 'Done' }, held))).toBe(false)
+    expect(syncedFor(session, coach(undefined, held))).toBeUndefined()
+    expect(completedViaStrava(session, coach(undefined, held))).toBe(false)
+  })
+
   it('counts a Strava completion in the week review once, beside the runner’s own answers', () => {
     const week = { number: 2, startDate: '2026-10-19', sessions: [session, { ...session, date: '2026-10-22', type: 'Easy' }] } as unknown as PlanWeek
     const review = reviewWeek(week, [], '2026-10-26', () => undefined, [], (s) => s.date === '2026-10-20')

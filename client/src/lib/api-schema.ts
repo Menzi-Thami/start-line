@@ -6368,6 +6368,8 @@ export interface components {
             latestResultDate: null | string;
             summary: string;
             reasons: string[];
+            /** Race-specific evidence guidance; it never changes a workout or the estimate's eligibility rules. */
+            evidenceRequirement: string;
         };
         ProblemDetails: {
             type?: null | string;
@@ -7240,7 +7242,7 @@ export interface components {
             cachedUntil: null | string;
         };
         /** @enum {unknown} */
-        SyncedCompletionState: "Completed" | "Conflict";
+        SyncedCompletionState: "Completed" | "Conflict" | "Recorded";
         /** @enum {unknown} */
         SyncedFeedback: "Near" | "Shorter" | "Longer" | "Unmeasured";
         SyncIssueDto: {

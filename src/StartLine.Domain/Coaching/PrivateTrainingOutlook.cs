@@ -20,6 +20,9 @@ public sealed record PrivateTrainingOutlook(
     string Summary,
     IReadOnlyList<string> Reasons)
 {
+    /// <summary>Race-specific evidence guidance; it never changes a workout or the estimate's eligibility rules.</summary>
+    public string EvidenceRequirement { get; init; } = "";
+
     public const int EvidenceWindowDays = 42;
     public const int MinimumHardEffort = 8;
     public const int MaximumEffort = 10;
@@ -52,9 +55,11 @@ public sealed record PrivateTrainingOutlook(
         if (!double.IsFinite(raceKm) || raceKm < MinimumRaceKm || raceKm > MaximumRaceKm)
         {
             return Insufficient(goalSeconds,
-                [EvidenceRule, "Race-time estimates currently support distances from 5 km to the marathon."]);
+                [EvidenceRule, "Race-time estimates currently support distances from 5 km to the marathon."], "Race-time estimates currently support distances from 5 km to the marathon.");
         }
 
+        var minimumKm = Math.Ceiling(Math.Max(MinimumResultKm, raceKm / MaximumDistanceRatio) * 10) / 10;
+        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, at effort 8–10/10. Easy runs and individual interval repetitions do not qualify.");
         var race = Distance.FromKilometres(raceKm);
         var predictions = new List<Prediction>();
         var rejectedReasons = new HashSet<string>(StringComparer.Ordinal);
@@ -92,7 +97,7 @@ public sealed record PrivateTrainingOutlook(
         if (predictions.Count == 0)
         {
             return Insufficient(goalSeconds, [EvidenceRule, .. rejectedReasons,
-                "Use a result from the last 42 days, at effort 8–10, over a distance long enough for this race."]);
+                requirement], requirement);
         }
 
         var ordered = predictions.Select(p => p.Seconds).Order().ToArray();
@@ -114,7 +119,7 @@ public sealed record PrivateTrainingOutlook(
         var upper = Math.Ceiling(Math.Max(central * (1 + margin), ordered[^1] * (1 + ObservationMargin)));
         if (!double.IsFinite(lower) || !double.IsFinite(upper) || lower < 1 || upper > int.MaxValue)
         {
-            return Insufficient(goalSeconds, [EvidenceRule, "The available results do not form a safely bounded race-time estimate."]);
+            return Insufficient(goalSeconds, [EvidenceRule, "The available results do not form a safely bounded race-time estimate."], requirement);
         }
 
         var centralSeconds = (int)Math.Round(central, MidpointRounding.AwayFromZero);
@@ -155,7 +160,8 @@ public sealed record PrivateTrainingOutlook(
         return new PrivateTrainingOutlook("Estimate", verdict, goalSeconds, lowerSeconds, upperSeconds, centralSeconds,
             moderate ? "Moderate" : "Low", predictions.Count, latest,
             "Your recent hard results suggest this range for current race fitness. Your goal is a comparison, not an input to the estimate.",
-            reasons.AsReadOnly());
+            reasons.AsReadOnly())
+        { EvidenceRequirement = requirement };
     }
 
     private static string? RejectionReason(PrivateBenchmarkResult? result, double raceKm, DateOnly today)
@@ -193,9 +199,10 @@ public sealed record PrivateTrainingOutlook(
         : goal <= upper ? GoalVerdict.OnTrack
         : GoalVerdict.AheadOfGoal;
 
-    private static PrivateTrainingOutlook Insufficient(int goalSeconds, IReadOnlyList<string> reasons) =>
+    private static PrivateTrainingOutlook Insufficient(int goalSeconds, IReadOnlyList<string> reasons, string requirement) =>
         new("InsufficientEvidence", GoalVerdict.NotAssessed, goalSeconds, null, null, null, "Unknown", 0, null,
-            "Add a recent timed race or hard benchmark to estimate your race time.", reasons);
+            "No current race-time estimate yet.", reasons)
+        { EvidenceRequirement = requirement };
 
     private sealed record Prediction(DateOnly Date, double Seconds, double DistanceRatio);
 }

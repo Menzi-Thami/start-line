@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../../lib/api-client'
 import { formatDate, formatDistance, formatDuration, formatPaceRange, parseTimeSpan, type Units } from '../../lib/format'
 import type { PrivateCoachPilot, PrivatePilotConsent, PrivatePilotChange, PrivatePilotPreview, TrainingPlan } from '../../lib/types'
@@ -10,10 +10,11 @@ import './private-coach-pilot.css'
 type Pilot = ReturnType<typeof usePrivateCoachPilot>
 
 /** The banner is the only extra Home content. Owner controls live in Plan's disclosure. */
-export function PrivateCoachPilotPanel({ planId, today, units, controls = false, onPlanChanged }: {
-  planId: string | null; today: string; units: Units; controls?: boolean; onPlanChanged?: (plan: TrainingPlan) => void
+export function PrivateCoachPilotPanel({ planId, today, units, controls = false, onPlanChanged, onManageEvidence }: {
+  planId: string | null; today: string; units: Units; controls?: boolean; onManageEvidence?: () => void; onPlanChanged?: (plan: TrainingPlan) => void
 }) {
   const pilot = usePrivateCoachPilot(planId)
+  const [resultsRequest, setResultsRequest] = useState(0)
   const [proposal, setProposal] = useState(pendingPilotProposal)
   const [proposalNotice, setProposalNotice] = useState<string | null>(null)
   if (pilot.state.kind === 'hidden' || pilot.state.kind === 'loading') return null
@@ -21,14 +22,23 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   if (pilot.state.kind !== 'ready') return null
   const data = pilot.state.data
   return <>
-    <TrainingOutlookBanner outlook={data.outlook} />
+    <TrainingOutlookBanner outlook={data.outlook} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
-    {controls && <PilotControls key={data.planId} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
+    {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
   </>
 }
 
-function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: PrivateCoachPilot; pilot: Pilot; today: string; units: Units; onPlanChanged?: (plan: TrainingPlan) => void }) {
+function PilotControls({ data, pilot, today, units, onPlanChanged, resultsRequest }: { resultsRequest: number; data: PrivateCoachPilot; pilot: Pilot; today: string; units: Units; onPlanChanged?: (plan: TrainingPlan) => void }) {
+  const controlsRef = useRef<HTMLDetailsElement>(null)
+  const resultsRef = useRef<HTMLDetailsElement>(null)
+  const dateRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!resultsRequest) return
+    if (controlsRef.current) controlsRef.current.open = true
+    if (resultsRef.current) resultsRef.current.open = true
+    dateRef.current?.focus()
+  }, [resultsRequest])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Each confirmation shows next to what changed, not at the foot of the controls where it scrolls out of sight.
@@ -87,7 +97,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     const elapsedSeconds = parseTimeSpan(result.elapsed)
     if (!elapsedSeconds || !result.date || !Number.isFinite(Number(result.distance)) || Number(result.distance) < 1 || Number(result.distance) > 60 || !Number.isInteger(Number(result.effort)) || Number(result.effort) < 8 || Number(result.effort) > 10) throw new Error('Enter a date, distance (1–60 km), elapsed time (HH:MM:SS) and hard effort (8–10).')
     const next = await pilot.run((token, signal) => api.me.privateCoachPilot.addBenchmark(token, { date: result.date, distanceKm: Number(result.distance), elapsedSeconds, effort: Number(result.effort), kind: result.kind }, signal))
-    accept(next); setPreview(null); setResult({ date: '', distance: '', elapsed: '', effort: '', kind: 'Benchmark' }); setNotice({ text: 'Saved. Your timed result is in the outlook.', at: 'results' })
+    accept(next); setPreview(null); setResult({ date: '', distance: '', elapsed: '', effort: '', kind: 'Benchmark' }); setNotice({ text: next.outlook.status === 'Estimate' ? 'Saved. Your outlook has been recalculated.' : 'Saved. More evidence is needed for an estimate; see the guidance above.', at: 'results' })
   })
   const loadPreview = () => void perform(async () => {
     setPreview(null)
@@ -107,7 +117,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
     } catch (reason) { if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) setPreview(null); throw reason }
   })
 
-  return <details className="disclosure private-pilot-controls">
+  return <details ref={controlsRef} className="disclosure private-pilot-controls">
     <summary>Private coach controls</summary>
     <p className="field-help">A private pilot for your current plan. The outlook uses your recorded timed results. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
@@ -115,12 +125,12 @@ function PilotControls({ data, pilot, today, units, onPlanChanged }: { data: Pri
       <p className="field-help">Reviews run automatically. Every change to your paces, sessions or distance needs your acceptance. Assistant access is read and preview only, and you can withdraw it at any time.</p>
     </fieldset>
     {saved('permissions')}
-    <details className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
-      <p className="field-help">Record the measured hard block’s elapsed time. Keep warm-up and cool-down outside that time. Use a hard effort of 8–10 out of 10; easy runs do not establish race fitness. The outlook needs a result of at least 3 km from the last 42 days.</p>
+    <details ref={resultsRef} className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
+      <p className="field-help">Record the measured hard block’s elapsed time. Keep warm-up and cool-down outside that time. Use a hard effort of 8–10 out of 10; easy runs do not establish race fitness. {data.outlook.evidenceRequirement ?? 'The outlook needs recent timed evidence appropriate to your race distance.'}</p>
       {data.benchmarks.length > 0 && <ul className="private-pilot-results">{data.benchmarks.map(item => <li key={item.id}><span>{formatDate(item.date)} · {item.kind === 'Race' ? 'Race' : 'Benchmark'} · {formatDistance(item.distanceKm, units)} · {formatDuration(item.elapsedSeconds)} elapsed · Effort {item.effort}/10</span><button type="button" className="link-button" disabled={busy} aria-label={`Remove ${item.kind.toLowerCase()} on ${formatDate(item.date)}`} onClick={() => void perform(async () => { accept(await pilot.run((token, signal) => api.me.privateCoachPilot.removeBenchmark(token, item.id, signal))); setPreview(null); setNotice({ text: 'Timed result removed.', at: 'results' }) })}>Remove</button></li>)}</ul>}
       <form onSubmit={event => { event.preventDefault(); addResult() }}>
         <fieldset disabled={busy} className="private-pilot-form"><legend>Add a timed result</legend>
-          <label>Date<input type="date" required max={today} value={result.date} onChange={event => setResult(value => ({ ...value, date: event.target.value }))} /></label>
+          <label>Date<input ref={dateRef} type="date" required max={today} value={result.date} onChange={event => setResult(value => ({ ...value, date: event.target.value }))} /></label>
           <label>Distance (km)<input type="number" required min="1" max="60" step="0.01" value={result.distance} onChange={event => setResult(value => ({ ...value, distance: event.target.value }))} /></label>
           <label>Elapsed time (HH:MM:SS)<input type="text" required inputMode="numeric" placeholder="00:00:00" value={result.elapsed} onChange={event => setResult(value => ({ ...value, elapsed: event.target.value }))} /></label>
           <label>Hard effort (8–10)<input type="number" required min="8" max="10" step="1" value={result.effort} onChange={event => setResult(value => ({ ...value, effort: event.target.value }))} /></label>

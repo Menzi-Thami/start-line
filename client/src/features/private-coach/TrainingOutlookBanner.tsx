@@ -23,7 +23,7 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-export function TrainingOutlookBanner({ outlook }: { outlook: PrivateTrainingOutlook }) {
+export function TrainingOutlookBanner({ outlook, onManageEvidence, inPlan = false }: { outlook: PrivateTrainingOutlook; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -36,7 +36,7 @@ export function TrainingOutlookBanner({ outlook }: { outlook: PrivateTrainingOut
       <div>
         <h2 id={headingId}>Your training outlook</h2>
         {hasEstimate ? <><p className="training-outlook-estimate"><span>Current estimate</span><strong>About {formatDuration(outlook.centralSeconds!)}</strong></p><p className="training-outlook-range">Planning range {range}</p></> :
-          <p className="training-outlook-empty">Add a recent timed race or hard benchmark</p>}
+          <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
         <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>
@@ -47,6 +47,8 @@ export function TrainingOutlookBanner({ outlook }: { outlook: PrivateTrainingOut
       {hasEstimate ? `${outlook.confidence === 'Unknown' ? 'Confidence unknown' : `${outlook.confidence} confidence`} · ${count(outlook.evidenceCount, 'timed result')}` : 'Not enough timed evidence for an estimate'}
       {hasEstimate && date && <> · Latest result <time dateTime={date}>{formatDate(date, 'dayMonth')} {formatDate(date, 'year')}</time></>}
     </p>
+    {!hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
+    {!hasEstimate && onManageEvidence && <button type="button" className="link-button" onClick={onManageEvidence}>{inPlan ? 'Add a timed result' : 'Review timed evidence in Plan'}</button>}
     {(outlook.summary || outlook.reasons.length > 0) && <details className="training-outlook-why">
       <summary>Why this outlook</summary>
       {outlook.summary && <p>{outlook.summary}</p>}

@@ -138,7 +138,7 @@ internal sealed class ReminderScheduleInterceptor(ReminderSignal signal) : SaveC
     {
         if (context is not null)
         {
-            pending.Remove(context);
+            pending.Remove((DbContext)context);
         }
     }
 
@@ -147,13 +147,13 @@ internal sealed class ReminderScheduleInterceptor(ReminderSignal signal) : SaveC
     {
         if (context is not null && context.ChangeTracker.Entries().Any(Matters))
         {
-            pending.AddOrUpdate(context, true);
+            pending.AddOrUpdate((DbContext)context, true);
         }
     }
 
     private void WakeIfNoted(DbContext? context)
     {
-        if (context is not null && pending.Remove(context))
+        if (context is not null && pending.Remove((DbContext)context))
         {
             signal.Wake();
         }

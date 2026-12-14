@@ -55,6 +55,9 @@ public enum SyncedCompletionState
 
     /// <summary>The runner said they skipped it, but Strava has a run that matches: shown, never overwritten.</summary>
     Conflict,
+
+    /// <summary>The runner confirmed Done. The held recording can be displayed beside their answer, not counted again.</summary>
+    Recorded,
 }
 
 /// <summary>A planned session that a Strava run Taperday holds now completes, and how the run compares with it.</summary>
@@ -130,7 +133,7 @@ public static class SyncedCompletions
             var session = day.Single();
             var run = ran[0];
             var entry = checkIns.FirstOrDefault(c => !c.IsAdditional && c.Date == session.Date && c.SessionType == session.Type);
-            if (entry is not null && entry.Status != CheckInStatus.Skipped)
+            if (entry is not null && entry.Status is not (CheckInStatus.Skipped or CheckInStatus.Done))
             {
                 continue; // The runner's own word already says it was run; theirs wins.
             }
@@ -142,7 +145,7 @@ public static class SyncedCompletions
                 : FeedbackOf(prescription.Km, actualKm);
             completions.Add(new SyncedCompletion(
                 session.Date, session.Type, run.Id,
-                entry is null ? SyncedCompletionState.Completed : SyncedCompletionState.Conflict,
+                entry is null ? SyncedCompletionState.Completed : entry.Status == CheckInStatus.Skipped ? SyncedCompletionState.Conflict : SyncedCompletionState.Recorded,
                 prescription.Measure, session.DistanceKm, actualKm, prescription.Time, run.MovingTime, feedback, run.CachedUntil));
         }
 

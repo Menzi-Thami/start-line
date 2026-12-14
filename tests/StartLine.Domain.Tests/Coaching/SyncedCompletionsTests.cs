@@ -141,12 +141,25 @@ public sealed class SyncedCompletionsTests
     }
 
     [Theory]
-    [InlineData(CheckInStatus.Done)]
     [InlineData(CheckInStatus.CutShort)]
     [InlineData(CheckInStatus.SwappedForEasy)]
     public void A_runners_own_check_in_wins_and_nothing_is_computed_over_it(CheckInStatus status)
     {
         SyncedCompletions.Of([Session()], [CheckIn(status)], [Strava(5)]).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_plain_done_keeps_a_live_recording_association_without_another_completion()
+    {
+        var run = Strava(5);
+        var entry = CheckIn(CheckInStatus.Done);
+        var match = SyncedCompletions.Of([Session()], [entry], [run]).ShouldHaveSingleItem();
+
+        match.State.ToString().ShouldBe("Recorded");
+        match.ActivityId.ShouldBe(run.Id);
+        entry.ActivityId.ShouldBeNull();
+        SyncedCompletions.Of([Session()], [entry], []).ShouldBeEmpty();
+        SyncedCompletions.Of([Session()], [entry], [run, Strava(6)]).ShouldBeEmpty();
     }
 
     [Fact]

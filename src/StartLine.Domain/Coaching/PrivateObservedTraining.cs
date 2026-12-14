@@ -48,6 +48,7 @@ public static class PrivateObservedTraining
         var results = new List<PrivateOutlookObservation>();
         var quality = 0; var rated = 0; var comfortable = 0; var hard = 0; var pain = checkIns.Any(c => c.Date >= today.AddDays(-RecentDays) && c.Date <= today && c.Pain != PainLevel.None);
         var drifts = new List<double>();
+        var signals = new List<string>();
         foreach (var run in runs)
         {
             var explicitEntries = checkIns.Where(c => c.ActivityId == run.Id).ToList();
@@ -58,7 +59,8 @@ public static class PrivateObservedTraining
                 : explicitEntries.Count == 0 && runs.Count(a => a.LocalDate == run.LocalDate) == 1 && sameDay.Count == 1 ? sameDay[0] : null;
             if (entry?.Effort != null) rated++;
             var assessment = SessionAssessment.Assess(run);
-            var work = assessment.Stages.Where(s => s.Purpose == StagePurpose.Work && s.Limit == StageLimit.None).ToList();
+            var allWork = assessment.Stages.Where(s => s.Purpose == StagePurpose.Work).ToList();
+            var work = allWork.Where(s => s.Limit == StageLimit.None).ToList();
             if (work.Count > 0) quality++;
             if (run.LocalDate >= today.AddDays(-RecentDays) && entry != null)
             {
@@ -67,9 +69,18 @@ public static class PrivateObservedTraining
                 if (entry.Pain != PainLevel.None) pain = true;
                 if (entry.Effort is { } effort && target is { } expected)
                 {
-                    if (effort >= expected + 2) hard++;
+                    if (effort >= expected + 2)
+                    {
+                        hard++;
+                        signals.Add(FormattableString.Invariant($"{run.LocalDate:dd MMM}: your effort was {effort}/10 against a target of {expected}/10; meeting pace does not override that report."));
+                    }
                     if (entry.Status == CheckInStatus.Done && effort <= expected - 1 && work.Count > 0
-                        && work.All(s => s.Observation == StageObservation.WithinGuide)) comfortable++;
+                        && assessment.Completion == SessionCompletion.PlannedVolumeRecorded
+                        && allWork.All(s => s.Limit == StageLimit.None && s.Observation == StageObservation.WithinGuide))
+                    {
+                        comfortable++;
+                        signals.Add(FormattableString.Invariant($"{run.LocalDate:dd MMM}: the prescribed volume and every assessed work part were recorded within guide, at your effort {effort}/10 against target {expected}/10."));
+                    }
                 }
             }
             if (run.PlannedSession?.SessionType is SessionType.Easy or SessionType.LongRun or SessionType.Recovery
@@ -103,6 +114,7 @@ public static class PrivateObservedTraining
             "Easy and long runs inform training consistency and endurance, not an all-out race pace. Missing recordings are not missed workouts.",
             "Advice is read-only. Your plan, paces and sessions stay as written until you accept a change."
         };
+        reasons.AddRange(signals);
         reasons.Add(advice switch
         {
             "ReviewRecovery" => "Your recent pain or repeated high effort reports support reviewing recovery before adding intensity.",

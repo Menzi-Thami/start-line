@@ -147,6 +147,24 @@ public sealed class PrivateObservedTrainingTests
     }
 
     [Fact]
+    public void Completing_only_some_repetitions_cannot_support_progression_even_when_those_reps_feel_easy()
+    {
+        var guide = new PaceRange(Pace.FromSecondsPerKilometre(290), Pace.FromSecondsPerKilometre(310));
+        var planned = new PlannedSessionMatch("Synthetic", SessionType.Tempo, "Synthetic repetitions", 8.8, 290, 310, Shape: WorkShape.Reps)
+        {
+            Steps = [new(StepKind.WarmUp, DistanceKm: 1),
+                new(StepKind.Repeat, Times: 3, Block: new SessionSteps([
+                    new(StepKind.Run, Duration: TimeSpan.FromMinutes(8), Zone: PaceZone.Tempo, Pace: guide),
+                    new(StepKind.Recover, Duration: TimeSpan.FromSeconds(90))])),
+                new(StepKind.CoolDown, DistanceKm: 1)]
+        };
+        var partial = Activity.Record(Guid.NewGuid(), new RunBuilder().Run(1000, 420)
+            .Run(1600, 300).Stand(90).Run(1600, 300).Stand(90).Build(), Today.AddDays(-2), [planned]);
+        var complete = Quality(6);
+        Assess([partial, complete], [Rating(partial, 6), Rating(complete, 6)]).Training.Advice.ShouldBe("KeepSteady");
+    }
+
+    [Fact]
     public void Provider_race_metadata_refreshes_with_its_source_and_cannot_be_forged_on_an_upload()
     {
         var run = Run(race: true);

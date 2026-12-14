@@ -29,7 +29,7 @@ Goals never change the estimate. A short result does not prove marathon durabili
 The read-only training context includes complete-week recorded distance, long runs, assessed work, the owner's
 RPE/pain and available heart-rate coverage/drift. Missing recordings never become missed workouts. Thin coverage
 widens the slower end and withholds race-readiness claims, without changing the speed estimate. Two recent quality
-sessions that meet their pace guide and feel easier than their prescribed effort may support reviewing progression;
+completed sessions whose full prescribed work meets its pace guide and feel easier than their prescribed effort may support reviewing progression;
 high effort or pain takes precedence. There is no automatic intensity or plan update.
 
 The manual timed-result form remains an optional fallback. Source confirmation stores only an internal activity ID,

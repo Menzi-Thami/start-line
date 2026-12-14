@@ -151,7 +151,7 @@ public sealed record PrivateTrainingOutlook(
         var reasons = new List<string>
         {
             EvidenceRule,
-            $"The estimate uses {predictions.Count} recent timed result{(predictions.Count == 1 ? "" : "s")}; its centre is a median of their distance-adjusted times, weighted toward more recent results.",
+            $"The estimate uses {predictions.Count} recent timed result{(predictions.Count == 1 ? "" : "s")}; its centre is a median of their distance-adjusted times, weighted towards more recent results.",
             RangeRule,
             "A result's age widens uncertainty; it does not automatically make your estimated fitness slower."
         };

@@ -20,7 +20,8 @@ No production data or live provider account was used.
 | Owner/account/plan switch | Existing hook boundary tests abort stale reads and hide prior owner/plan data |
 | Foreign/expired/mixed/invalid confirmation | Owner API rejects it; pilot-off, other-owner and anonymous gates remain enforced |
 | All work within pace guide but felt too hard | Domain holds/reviews recovery rather than progressing; pain overrides positive pace evidence |
-| Two comfortable quality sessions | Domain offers review-progression advice only; missing RPE never implies comfortable effort |
+| Two complete comfortable quality sessions | Domain offers review-progression advice only; missing RPE never implies comfortable effort |
+| Partial interval set → comfortable RPE | Regression reproduces and prevents a progression suggestion from only the completed reps |
 | Manual fallback / short benchmark | Manual form retained; 5 km marathon result is provisional, with distance/coverage uncertainty |
 | Source metadata → sync → SQL | Real sync runner with fake provider retains race label in expiring activity metadata |
 | Owner app → assistant context | SQL/service test excludes imported context, IDs, source feedback and source-derived outlook from MCP context |
@@ -29,7 +30,7 @@ No production data or live provider account was used.
 
 ## Local validation
 
-Focused checks completed: 83 domain tests, 35 API/provider tests against disposable SQL, 40 private-coach UI tests,
+Focused checks completed: 84 domain tests, 35 API/provider tests against disposable SQL, 40 private-coach UI tests,
 and 10 Chromium panel journeys. Backend formatting, TypeScript and lint passed. The final complete
 `scripts/check.sh` and PR CI results are recorded in the pull request after completion. Focused checks alone are
 not permission to merge or release.

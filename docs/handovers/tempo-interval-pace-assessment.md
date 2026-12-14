@@ -27,7 +27,7 @@ understand what the work targets were and how the recorded work compared without
 A pace observation does not establish subjective effort, exact rep completion or a successful whole workout.
 
 This correction applies to the shared run-analysis experience for supported generated and private plans. It is not
-permission to enable the private coaching pilot for other users or change its automatic-writing permissions.
+permission to enable the private coaching pilot for other users or change its approval-only policy.
 
 ## Confirmed cause
 

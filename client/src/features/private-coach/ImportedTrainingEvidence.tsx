@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { count } from '../../lib/plural'
 import { formatDate, formatDistance, formatDuration, type Units } from '../../lib/format'
 import type { PrivateRecordingCandidate, PrivateTrainingSnapshot } from '../../lib/types'
 import { PoweredByStrava, ViewOnStrava } from '../sync/StravaBrand'
@@ -17,7 +18,7 @@ export function ImportedTrainingEvidence({ training, units, busy, onFeedback, on
   const row = (run: PrivateRecordingCandidate) => <RecordingEvidence key={run.activityId} run={run} units={units} busy={busy} onFeedback={onFeedback} onClear={onClear} />
   return <div className="imported-training">
     <h3 tabIndex={-1}>Your available training</h3>
-    <p className="field-help">{formatDate(training.from)}–{formatDate(training.through)} · {training.stravaRuns} Strava recordings · {training.uploads} uploads. {training.stravaStatus === 'NeedsReconnect' ? 'Reconnect Strava in Account to refresh its recordings.' : training.stravaStatus === 'NotConnected' ? 'Connect Strava in Account to review synced runs automatically.' : 'Synced recordings are reviewed automatically while available.'}</p>
+    <p className="field-help">{formatDate(training.from)}–{formatDate(training.through)} · {count(training.stravaRuns, 'Strava recording')} · {count(training.uploads, 'upload')}. {training.stravaStatus === 'NeedsReconnect' ? 'Reconnect Strava in Account to refresh its recordings.' : training.stravaStatus === 'NotConnected' ? 'Connect Strava in Account to review synced runs automatically.' : 'Synced recordings are reviewed automatically while available.'}</p>
     <dl className="imported-training-facts">
       <div><dt>Recorded distance</dt><dd>{formatDistance(training.distanceKm, units)}</dd></div>
       <div><dt>Longest run</dt><dd>{formatDistance(training.longestRunKm, units)}</dd></div>
@@ -25,7 +26,7 @@ export function ImportedTrainingEvidence({ training, units, busy, onFeedback, on
       <div><dt>Assessed quality sessions</dt><dd>{training.qualityRuns}</dd></div>
     </dl>
     <p><strong>{ADVICE[training.advice] ?? 'Review the available evidence'}</strong></p>
-    <p className="field-help">This is advice, not an applied change. {training.ratedRuns} runs have your effort feedback. {training.heartRateRuns} have heart-rate readings{training.medianEasyDriftPercent != null ? `; median easy-run drift ${training.medianEasyDriftPercent}%` : ''}. Heart rate alone does not establish fatigue or race pace.</p>
+    <p className="field-help">This is advice, not an applied change. {count(training.ratedRuns, 'run')} with your effort feedback. {count(training.heartRateRuns, 'run')} with heart-rate readings{training.medianEasyDriftPercent != null ? `; median easy-run drift ${training.medianEasyDriftPercent}%` : ''}. Heart rate alone does not establish fatigue or race pace.</p>
     <details><summary>How this assessment was made</summary><ul>{training.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul></details>
     {training.stravaRuns > 0 && <PoweredByStrava />}
     <h4>Recorded efforts</h4>

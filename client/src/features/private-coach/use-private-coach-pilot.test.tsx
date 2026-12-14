@@ -249,3 +249,19 @@ describe('available recording evidence', () => {
     expect(result.current.state).toEqual({ kind: 'ready', data: disconnected })
   })
 })
+
+
+it('rejects an already-expired response without a zero-delay refresh loop when the client clock is ahead', async () => {
+  vi.useFakeTimers()
+  try {
+    const { privateTrainingFixture } = await import('../../test/private-coach-fixture')
+    const data = { ...pilot(), importedTraining: { ...privateTrainingFixture(), expiresAt: new Date(Date.now() - 1).toISOString() } }
+    const get = vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValue(data)
+    const { result } = setup()
+    await settle()
+    expect(result.current.state.kind).toBe('error')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(result.current.state).not.toHaveProperty('data')
+  } finally { vi.useRealTimers() }
+})

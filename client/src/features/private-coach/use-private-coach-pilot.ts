@@ -7,6 +7,13 @@ export const PRIVATE_PILOT_CHANGED = 'taperday:private-pilot-changed'
 
 type State = { kind: 'loading' | 'hidden' } | { kind: 'error'; message: string } | { kind: 'ready'; data: PrivateCoachPilot }
 
+function responseState(data: PrivateCoachPilot, planId: string | null): State {
+  if (data.planId !== planId) return { kind: 'hidden' }
+  const until = data.importedTraining?.expiresAt
+  if (until && Date.parse(until) <= Date.now()) return { kind: 'error', message: 'The recorded evidence has expired. Refresh the outlook to review current sources.' }
+  return { kind: 'ready', data }
+}
+
 /** Memory only: imported evidence belongs to one owner, source snapshot and current private plan. */
 export function usePrivateCoachPilot(planId: string | null, evidenceKey = '') {
   const auth = useAuth()
@@ -35,7 +42,7 @@ export function usePrivateCoachPilot(planId: string | null, evidenceKey = '') {
         if (!token) throw new Error('Sign in again to see your training outlook.')
         if (!live || !isCurrent()) return
         const data = await api.me.privateCoachPilot.get(token, controller.signal)
-        if (live && isCurrent() && generation.current === version) setLoaded({ owner: auth, planId, evidenceKey, state: data.planId === planId ? { kind: 'ready', data } : { kind: 'hidden' } })
+        if (live && isCurrent() && generation.current === version) setLoaded({ owner: auth, planId, evidenceKey, state: responseState(data, planId) })
       } catch (reason) {
         if (!live || !isCurrent() || controller.signal.aborted || generation.current !== version) return
         setLoaded({ owner: auth, planId, evidenceKey, state: reason instanceof ApiError && reason.status === 404 ? { kind: 'hidden' } : { kind: 'error', message: reason instanceof Error ? reason.message : 'Your training outlook could not load.' } })
@@ -99,7 +106,7 @@ export function usePrivateCoachPilot(planId: string | null, evidenceKey = '') {
   const replace = (data: PrivateCoachPilot) => {
     if (!isCurrent() || data.planId !== planId) return false
     generation.current++
-    setLoaded({ owner: auth, planId, evidenceKey, state: { kind: 'ready', data } })
+    setLoaded({ owner: auth, planId, evidenceKey, state: responseState(data, planId) })
     return true
   }
   const expired = expiresAt != null && expiresAt <= clock

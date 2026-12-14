@@ -14,6 +14,7 @@ No production data or live provider account was used.
 | Failed save → retained choice → retry / repeated POST | UI/browser retains effort; SQL confirms failure did not save and repeated success creates one classification |
 | Confirmation → easy or incomplete check-in | Domain/API invalidate hard evidence on the next read; existing plan stays intact |
 | Source expiry → pending/failed refresh | Hook/browser immediately hide old projection; API excludes lapsed recording |
+| Already-expired HTTP response / clock skew | Hook rejects it without a zero-delay refresh loop; retry stays explicit |
 | Disconnect with stale rows → fresh read | API/browser remove provider evidence while retaining manual benchmarks |
 | Source list changes → Home refresh → reopen Plan | Actual Home and Plan components re-read evidence; missing source is not a missed workout |
 | Competing GET / successful feedback POST | Late read cannot overwrite the successful response |
@@ -30,7 +31,7 @@ No production data or live provider account was used.
 
 ## Local validation
 
-Focused checks completed: 84 domain tests, 35 API/provider tests against disposable SQL, 40 private-coach UI tests,
+Focused checks completed: 84 domain tests, 35 API/provider tests against disposable SQL, 41 private-coach UI tests,
 and 10 Chromium panel journeys. Backend formatting, TypeScript and lint passed. The final complete
 `scripts/check.sh` and PR CI results are recorded in the pull request after completion. Focused checks alone are
 not permission to merge or release.

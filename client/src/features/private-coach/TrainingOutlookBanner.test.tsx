@@ -40,7 +40,7 @@ describe('the private training outlook', () => {
   it('asks for timed evidence instead of deriving a prediction from the goal', () => {
     render(<TrainingOutlookBanner outlook={outlook({ status: 'InsufficientEvidence', goalVerdict: 'NotAssessed', lowerSeconds: null, upperSeconds: null, centralSeconds: null, confidence: 'Unknown', evidenceCount: 0, latestResultDate: null })} />)
 
-    expect(screen.getByText('Add a recent timed race or hard benchmark')).toBeInTheDocument()
+    expect(screen.getByText('No current race-time estimate yet')).toBeInTheDocument()
     expect(screen.getByText('Not enough timed evidence for an estimate')).toBeInTheDocument()
     expect(screen.getByText('1:00:00').parentElement).toHaveTextContent('Goal 1:00:00')
     expect(screen.queryByText('Current estimate')).not.toBeInTheDocument()
@@ -54,7 +54,7 @@ describe('the private training outlook', () => {
   ])('does not present an incomplete or invalid range as an estimate (%j)', invalid => {
     render(<TrainingOutlookBanner outlook={outlook(invalid)} />)
 
-    expect(screen.getByText('Add a recent timed race or hard benchmark')).toBeInTheDocument()
+    expect(screen.getByText('No current race-time estimate yet')).toBeInTheDocument()
     expect(screen.queryByText('Current estimate')).not.toBeInTheDocument()
   })
 

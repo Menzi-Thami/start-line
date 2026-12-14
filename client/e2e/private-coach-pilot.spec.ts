@@ -1,3 +1,4 @@
+import { accessibility } from './accessibility'
 import { expect, test, type Page } from '@playwright/test'
 import { privateCoachFixture } from '../src/test/private-coach-fixture'
 import type { PrivateCoachPilot, PrivatePilotChange } from '../src/lib/types'
@@ -138,4 +139,30 @@ test('permission stays visibly pending, rolls back on failure and saves on retry
   await expect(access).toBeChecked()
   await expect(access).toBeEnabled()
   await expect(page.getByText('Saved. Assistant access is on.', { exact: true })).toBeVisible()
+})
+
+for (const theme of ['light', 'dark']) test(`empty marathon outlook explains the evidence and opens its form in ${theme} @phone`, async ({ page }, info) => {
+  const state = await setup(page)
+  const data = privateCoachFixture()
+  data.benchmarks = []
+  data.outlook = { ...data.outlook, status: 'InsufficientEvidence', evidenceCount: 0, centralSeconds: null, lowerSeconds: null, upperSeconds: null,
+    evidenceRequirement: 'Use an elapsed-time result of at least 10 km from the last 42 days, at effort 8–10/10. Easy runs and individual interval repetitions do not qualify.' }
+  state.replace(data)
+  await page.addInitScript(theme => localStorage.setItem('taperday:theme', theme), theme)
+  await page.goto(fixture)
+  const banner = page.getByRole('region', { name: 'Your training outlook' })
+  await expect(banner).toContainText('No current race-time estimate yet')
+  await expect(banner).toContainText('at least 10 km')
+  await expect(banner.getByText('Current estimate', { exact: true })).toHaveCount(0)
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+    const audit = await accessibility(page).include('.training-outlook').analyze()
+    expect(audit.violations.map(v => v.id)).toEqual([])
+    await banner.screenshot({ path: info.outputPath(`empty-outlook-${theme}-${width}.png`) })
+  }
+  await banner.getByRole('button', { name: 'Add a timed result' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Date', { exact: true })).toBeFocused()
+  expect(state.receipts).toEqual([])
 })

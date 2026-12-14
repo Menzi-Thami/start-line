@@ -18,9 +18,9 @@ export function completionsKey(entries: readonly CheckIn[], runs: readonly Activ
  */
 export function useSyncedCompletions(planId: string | null, refreshKey: string) {
   const auth = useAuth()
-  const [loaded, setLoaded] = useState<{ planId: string; list: SyncedCompletion[] } | null>(null)
+  const [loaded, setLoaded] = useState<{ planId: string; auth: typeof auth; list: SyncedCompletion[] } | null>(null)
   const [refresh, setRefresh] = useState(0)
-  const list = useMemo(() => (loaded && loaded.planId === planId ? loaded.list : []), [loaded, planId])
+  const list = useMemo(() => (loaded && loaded.auth === auth && loaded.planId === planId ? loaded.list : []), [loaded, planId, auth])
 
   useEffect(() => {
     const visible = () => { if (document.visibilityState === 'visible') setRefresh((value) => value + 1) }
@@ -46,9 +46,9 @@ export function useSyncedCompletions(planId: string | null, refreshKey: string) 
     auth
       .getToken()
       .then((token) => (token ? api.me.stravaCompletions(token, planId) : []))
-      .then((completions) => { if (!cancelled) setLoaded({ planId, list: completions }) })
+      .then((completions) => { if (!cancelled) setLoaded({ planId, auth, list: completions }) })
       // A failed read shows no Strava completions: the runner's own ticks still stand, and nothing is claimed.
-      .catch(() => { if (!cancelled) setLoaded({ planId, list: [] }) })
+      .catch(() => { if (!cancelled) setLoaded({ planId, auth, list: [] }) })
     return () => {
       cancelled = true
     }

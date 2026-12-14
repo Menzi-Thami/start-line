@@ -2,7 +2,7 @@ import { AuthError } from '@azure/msal-browser'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SignInWait } from '../features/account/SignInWait'
 import { followWake, SLOW_AFTER_MS, type WakeStep } from '../features/account/wait-film'
 import { WAKE_TRIES } from '../features/account/useRunner'
@@ -245,6 +245,11 @@ describe('Home from the copy kept on this device', () => {
 })
 
 describe('their plan from the copy kept on this device', () => {
+  beforeEach(() => {
+    // This fixture exercises active training and offline logging, not the host machine's current race lifecycle.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 9, 18, 9))
+  })
   afterEach(() => window.localStorage.clear())
 
   const owner = ownerOf({ name: 'Thandi', email: 'thandi@example.com' })

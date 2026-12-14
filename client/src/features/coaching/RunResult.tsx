@@ -4,9 +4,9 @@ import { runTypeName } from './run-types'
 import type { ActivitySummary, CheckIn } from '../../lib/types'
 
 /** Imported metrics are resolved from the live activity list, never copied to a permanent manual entry. */
-export function RunResult({ entry, runs = [], units, compact = false }: { entry: CheckIn; runs?: readonly ActivitySummary[]; units: Units; compact?: boolean }) {
+export function RunResult({ entry, runs = [], recording, units, compact = false }: { entry: CheckIn; runs?: readonly ActivitySummary[]; recording?: ActivitySummary | null; units: Units; compact?: boolean }) {
   if (entry.status === 'Skipped') return null
-  const imported = entry.activityId ? runs.find((r) => r.id === entry.activityId) : undefined
+  const imported = entry.activityId ? runs.find((r) => r.id === entry.activityId) : recording ?? undefined
   const ownMetrics = entry.distanceKm != null || !!entry.duration
   const km = ownMetrics ? entry.distanceKm : imported?.distanceKm
   const seconds = ownMetrics ? (entry.duration ? parseTimeSpan(entry.duration) : null) : imported?.movingSeconds

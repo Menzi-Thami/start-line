@@ -7,7 +7,7 @@ const plan = JSON.parse(readFileSync(new URL('../src/test/fixtures/plan-5k.json'
 // The fixture's today is Sunday 18 October: a 6 km long run. Strava has a 5.9 km run for it (synthetic, never stored).
 const longRun: SyncedCompletion = {
   date: '2026-10-18', sessionType: 'LongRun', activityId: 'synthetic-strava', state: 'Completed', measure: 'Distance', plannedKm: 6, actualKm: 5.9,
-  plannedSeconds: 0, actualSeconds: 2124, feedback: 'OnTarget', cachedUntil: new Date(Date.now() + 7 * 86400000).toISOString(),
+  plannedSeconds: 0, actualSeconds: 2124, feedback: 'Near', cachedUntil: new Date(Date.now() + 7 * 86400000).toISOString(),
 }
 
 const easierWeek = {
@@ -19,14 +19,14 @@ const easierWeek = {
 
 /** Synthetic API on the local Vite server only: what the runner saves is all the "server" keeps. */
 async function api(page: Page, options: { suggest?: boolean } = {}) {
-  const state = { entries: [] as CheckIn[], held: true, writes: [] as CheckInRequest[], weekChecks: [] as string[], applied: [] as unknown[], restored: [] as unknown[] }
+  const state = { entries: [] as CheckIn[], held: true, failNextSave: false, writes: [] as CheckInRequest[], weekChecks: [] as string[], applied: [] as unknown[], restored: [] as unknown[] }
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname
     let data: unknown = []
     if (path.endsWith('/coach')) data = { id: 'rating-plan', plan, coaching: [] }
-    else if (path.endsWith('/strava-completions')) data = state.held && !state.entries.some(c => c.date === longRun.date) ? [longRun] : []
+    else if (path.endsWith('/strava-completions')) data = state.held ? [{ ...longRun, state: state.entries.some(c => c.date === longRun.date) ? 'Recorded' : 'Completed' }] : []
     else if (path.endsWith('/remaining-week/proposal')) {
       state.weekChecks.push(url.search)
       data = options.suggest && state.applied.length === 0 ? easierWeek : { ...easierWeek, changes: [] }
@@ -34,6 +34,7 @@ async function api(page: Page, options: { suggest?: boolean } = {}) {
     else if (path.endsWith('/adjustments/restore')) { state.restored.push(request.postDataJSON()); data = { id: 'rating-plan', name: 'Spring 5K', plan } }
     else if (path.includes('/check-ins')) {
       if (request.method() === 'PUT') {
+        if (state.failNextSave) { state.failNextSave = false; return route.fulfill({ status: 503, json: { title: 'Temporary save failure' } }) }
         const parts = path.split('/')
         const body = request.postDataJSON() as CheckInRequest
         state.writes.push(body)
@@ -78,6 +79,16 @@ test('rates today’s Strava run in two taps on Home, edits it, and the answer o
   expect(JSON.stringify(state.writes)).not.toContain('synthetic-strava')
   expect(state.weekChecks).toEqual(['?reported=true'])
 
+  // Measurements remain read-only beside the saved rating, including after a fresh read and navigation.
+  await expect(today.getByText('5.9 km · 1:06:40', { exact: true })).toBeVisible()
+  await expect(today.getByText('Strava · moving time', { exact: true })).toBeVisible()
+  await expect(today.getByRole('button', { name: 'Open run details', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Visit calendar', exact: true }).click()
+  await page.getByRole('button', { name: 'Return home', exact: true }).click()
+  await page.reload()
+  await expect(today.getByText('5.9 km · 1:06:40', { exact: true })).toBeVisible()
+  await expect(prompt.getByText('Rated 4/10 · As planned', { exact: true })).toBeVisible()
+
   // Edit in place: the same check-in.
   await prompt.getByRole('button', { name: 'Edit feedback for Long run' }).click()
   await prompt.getByRole('radio', { name: '6, Working' }).check()
@@ -92,6 +103,23 @@ test('rates today’s Strava run in two taps on Home, edits it, and the answer o
   await page.reload()
   await expect(today.locator('.home-done-chip')).toHaveText(/Done/)
   await expect(today.getByText('Confirmed without recorded measurements', { exact: true })).toBeVisible()
+})
+
+test('a failed rating retains the live recording and retry saves feedback only @phone', async ({ page }) => {
+  const state = await api(page)
+  state.failNextSave = true
+  await open(page)
+  const today = page.getByRole('region', { name: 'Today', exact: true })
+  const prompt = today.getByRole('region', { name: 'Rate today’s run', exact: true })
+  await prompt.getByRole('radio', { name: '4, Comfortable' }).check()
+  await prompt.getByRole('button', { name: 'Save as planned' }).click()
+  await expect(prompt.getByRole('alert')).toBeVisible()
+  await expect(today.getByText('Imported from Strava', { exact: true })).toBeVisible()
+  await expect(prompt.getByRole('radio', { name: '4, Comfortable' })).toBeChecked()
+  await prompt.getByRole('button', { name: 'Save as planned' }).click()
+  await expect(today.getByText('5.9 km · 1:06:40', { exact: true })).toBeVisible()
+  expect(state.writes).toEqual([ownAnswer(4)])
+  expect(state.applied).toEqual([])
 })
 
 test('a rating that brings a suggestion: review, apply, undo; nothing changes by itself', async ({ page }) => {

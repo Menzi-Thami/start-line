@@ -19,4 +19,19 @@ describe('today’s recording identity', () => {
   it('does not present an expired Strava recording as current', () => expect(recordingForToday(session, coach(undefined, 'a'), [recording('a', 'Strava')], Date.parse('2026-10-22T00:00:00Z'))).toBeNull())
   it('excludes additional runs from prescribed-session matching', () => expect(recordingForToday(session, coach(undefined, undefined, [{ isAdditional: true, activityId: 'a' }]), [recording('a')], now)).toBeNull())
   it('excludes non-running recordings', () => expect(recordingForToday(session, coach(), [{ ...recording('a'), kind: 'Other' }], now)).toBeNull())
+  it.each(['Completed', 'Recorded'] as const)('shows the live server match beside a plain Done (%s), without saving a link', state => {
+    const own = { status: 'Done', effort: 4, activityId: null } as CheckIn
+    const matches = { ...coach(own), synced: () => ({ state, activityId: 'a' } as SyncedCompletion) }
+    expect(recordingForToday(session, matches, [recording('a', 'Strava')], now)?.id).toBe('a')
+    expect(own.activityId).toBeNull()
+    expect(recordingForToday(session, matches, [], now)).toBeNull()
+    expect(recordingForToday(session, matches, [recording('a', 'Strava')], now + 86400000)).toBeNull()
+  })
+  it.each([{ status: 'CutShort' }, { status: 'SwappedForEasy' }, { status: 'Done', duration: '00:40:00' }, { status: 'Done', distanceUnreported: true }, { status: 'Done', actualSessionType: 'Easy' }])('keeps an own altered or detailed answer authoritative (%j)', own => {
+    expect(recordingForToday(session, coach(own as Partial<CheckIn>, 'a'), [recording('a', 'Strava')], now)).toBeNull()
+  })
+  it('does not match an unlinked manual Done to an upload or an arbitrary Strava run', () => {
+    expect(recordingForToday(session, coach({ status: 'Done' }), [recording('a'), recording('b', 'Strava')], now)).toBeNull()
+  })
+
 })

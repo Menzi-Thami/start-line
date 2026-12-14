@@ -18,7 +18,7 @@ namespace StartLine.Application.Features.Coaching;
 /// A planned session completed by a Strava run Taperday holds now, worked out on this read and never stored. It lapses
 /// with the cached run (<see cref="CachedUntil"/>), after which the session shows whatever the runner ticked.
 /// </summary>
-/// <param name="State">Completed (no check-in), or Conflict: the runner said they skipped it, and their word stands.</param>
+/// <param name="State">Completed (no check-in), Conflict (own skip wins), or Recorded (own Done wins; the recording is display-only).</param>
 /// <param name="Measure">Distance, or Duration for a session whose steps are all timed: the planned and actual figures to compare.</param>
 public sealed record SyncedCompletionDto(
     DateOnly Date,

@@ -29,7 +29,24 @@ public sealed class PrivateTrainingOutlookTests
         outlook.LatestResultDate.ShouldBeNull();
         outlook.EvidenceCount.ShouldBe(0);
         outlook.Confidence.ShouldBe("Unknown");
-        outlook.Summary.ShouldStartWith("Add a recent timed race or hard benchmark");
+        outlook.Summary.ShouldBe("No current race-time estimate yet.");
+    }
+
+    [Fact]
+    public void A_marathon_requires_longer_evidence_and_never_uses_easy_or_short_interval_results()
+    {
+        var empty = PrivateTrainingOutlook.Assess(42.195, 15000, Today, []);
+        empty.EvidenceRequirement.ShouldContain("at least 10 km");
+        empty.EvidenceRequirement.ShouldContain("42 days");
+        empty.EvidenceRequirement.ShouldContain("8–10/10");
+        var shortResult = PrivateTrainingOutlook.Assess(42.195, 15000, Today, [Result(km: 5, seconds: 1600)]);
+        shortResult.Status.ShouldBe("InsufficientEvidence");
+        shortResult.EvidenceRequirement.ShouldBe(empty.EvidenceRequirement);
+        var valid = PrivateTrainingOutlook.Assess(42.195, 15000, Today, [Result()]);
+        valid.Status.ShouldBe("Estimate");
+        valid.EvidenceRequirement.ShouldBe(empty.EvidenceRequirement);
+        PrivateTrainingOutlook.Assess(42.195, 15000, Today, [Result(effort: 3)]).CentralSeconds.ShouldBeNull();
+        PrivateTrainingOutlook.Assess(42.195, 15000, Today, [Result(km: 1, seconds: 300)]).CentralSeconds.ShouldBeNull();
     }
 
     [Fact]

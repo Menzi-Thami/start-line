@@ -10,7 +10,7 @@ export function syncedFor(session: Pick<Session, 'date' | 'type'>, coach: Sessio
   const completion = coach?.synced?.(session)
   if (!completion || !coach) return undefined
   const entry = coach.get(session as Session)
-  if (!entry) return completion.state === 'Completed' ? completion : { ...completion, state: 'Completed' }
+  if (!entry) return completion.state === 'Recorded' ? undefined : completion.state === 'Completed' ? completion : { ...completion, state: 'Completed' }
   if (entry.status === 'Skipped') return completion.state === 'Conflict' ? completion : { ...completion, state: 'Conflict' }
   return undefined
 }

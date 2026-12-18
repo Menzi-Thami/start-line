@@ -19,7 +19,7 @@ using StartLine.Infrastructure.PrivateCoachPilot;
 namespace StartLine.Integration.Tests;
 
 /// <summary>Private-coach sequences use only synthetic runners and the guarded disposable SQL database.</summary>
-public class PrivateCoachPilotTests
+public partial class PrivateCoachPilotTests
 {
     private const string Pilot = "/api/v1/me/private-coach-pilot";
     private const string Plans = "/api/v1/me/plans";

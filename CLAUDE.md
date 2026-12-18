@@ -14,6 +14,9 @@ The runner-facing AI chat and AI provider were retired in PR #295 and stay retir
 The owner has since requested a separate, single-owner private coaching pilot: bounded plan changes, an evidence-based
 race outlook and opt-in external MCP tools. It is off by default and does not restore chat or provider calls. See
 [docs/private-coach-pilot.md](docs/private-coach-pilot.md), which supersedes the retired MCP brief for this pilot only.
+The private owner app now computes its outlook from available Strava recordings and own effort feedback, without
+copying synced measurements into manual benchmarks or disclosing them through MCP. Source classifications are
+owner judgement only; imported snapshots expire with their sources and all training changes still need acceptance.
 Specification and acceptance matrix: [docs/claude-pr295-execution-contract.md](docs/claude-pr295-execution-contract.md).
 Releasing to production (`main`) needs the owner's explicit approval.
 

@@ -33,7 +33,7 @@ public sealed class FakeStravaApi : IStravaApi
 
     public static string CodeFor(long athleteId) => string.Create(CultureInfo.InvariantCulture, $"code-{athleteId}");
 
-    public long AddRun(long athleteId, DateTimeOffset start, double metres = 8000, double secondsPerKm = 360, string sportType = "Run", string? device = "Garmin Forerunner 265")
+    public long AddRun(long athleteId, DateTimeOffset start, double metres = 8000, double secondsPerKm = 360, string sportType = "Run", string? device = "Garmin Forerunner 265", int? workoutType = null)
     {
         var id = Interlocked.Increment(ref nextId);
         var seconds = (int)Math.Round(metres / 1000 * secondsPerKm);
@@ -42,7 +42,7 @@ public sealed class FakeStravaApi : IStravaApi
             [.. Enumerable.Range(0, seconds + 1).Select(t => metres * t / seconds)],
             [.. Enumerable.Range(0, seconds + 1).Select(_ => 100.0)],
             [.. Enumerable.Range(0, seconds + 1).Select(_ => 148)]);
-        activities[id] = (new StravaActivity(id, athleteId, sportType, start, false, false, 12, 148, 160, 500, device), streams);
+        activities[id] = (new StravaActivity(id, athleteId, sportType, start, false, false, 12, 148, 160, 500, device) { WorkoutType = workoutType }, streams);
         return id;
     }
 
@@ -50,7 +50,7 @@ public sealed class FakeStravaApi : IStravaApi
     {
         var (activity, _) = activities[id];
         activities.TryRemove(id, out _);
-        var replacement = AddRun(activity.AthleteId, activity.StartDate, metres, secondsPerKm, activity.SportType, activity.DeviceName);
+        var replacement = AddRun(activity.AthleteId, activity.StartDate, metres, secondsPerKm, activity.SportType, activity.DeviceName, activity.WorkoutType);
         var (edited, streams) = activities[replacement];
         activities.TryRemove(replacement, out _);
         activities[id] = (edited with { Id = id }, streams);

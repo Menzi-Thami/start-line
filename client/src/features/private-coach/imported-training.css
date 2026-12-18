@@ -1,0 +1,14 @@
+.imported-training h3:focus { outline: 2px solid var(--ink); outline-offset: 4px; }
+.imported-training-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.imported-training-facts dt { color: var(--ink-2); font-size: var(--text-sm); }
+.imported-training-facts dd { margin: var(--space-1) 0 0; font-weight: 700; }
+.imported-recording { padding: var(--space-3) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.imported-recording-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.imported-recording-actions label { display: grid; gap: var(--space-1); }
+.imported-recording-actions select { min-height: var(--tap); max-width: 100%; }
+.imported-recording-actions button { max-width: 100%; white-space: normal; }
+@media (max-width: 360px) { .imported-training-facts { grid-template-columns: minmax(0, 1fr); } }
+
+.imported-recording-judgement { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
+.imported-recording-judgement .link-button { min-height: var(--tap); text-align: left; }
+.imported-recording > .view-on-strava { display: inline-flex; align-items: center; min-height: var(--tap); }

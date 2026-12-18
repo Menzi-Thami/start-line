@@ -52,6 +52,9 @@ public sealed class Activity
     /// <summary>Synced from Strava but recorded on a Garmin device: Strava's policy asks for Garmin to be credited.</summary>
     public bool RecordedOnGarmin { get; private set; }
 
+    /// <summary>Provider race classification; expires and is deleted with the recording.</summary>
+    public bool ProviderRace { get; private set; }
+
     /// <summary>All eligible device events were queued; per-device claims prevent repeated sends. Deleted with the cache.</summary>
     public bool Celebrated { get; private set; }
 
@@ -147,6 +150,7 @@ public sealed class Activity
             ExternalId = origin.ExternalId,
             CachedUntil = origin.CachedUntil,
             RecordedOnGarmin = origin.RecordedOnGarmin,
+            ProviderRace = origin.Source == ActivitySource.Strava && origin.ProviderRace,
             Format = origin.Source == ActivitySource.Upload ? recording.Format : null,
             FileName = origin.Source == ActivitySource.Upload ? origin.FileName : null,
             DistanceMetres = track.TotalMetres,
@@ -194,6 +198,7 @@ public sealed class Activity
         Kind = fresh.Kind;
         CachedUntil = fresh.CachedUntil;
         RecordedOnGarmin = fresh.RecordedOnGarmin;
+        ProviderRace = fresh.ProviderRace;
         DistanceMetres = fresh.DistanceMetres;
         MovingTime = fresh.MovingTime;
         ElapsedTime = fresh.ElapsedTime;

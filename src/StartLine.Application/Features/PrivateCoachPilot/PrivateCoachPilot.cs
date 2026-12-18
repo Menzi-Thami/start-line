@@ -29,6 +29,7 @@ public interface IPrivateCoachPilotProofs
 }
 
 public sealed record PrivateCoachPilotConsentRequest(bool AssistantAccess, bool AutoEase);
+public sealed record PrivateCoachPilotRecordingFeedbackRequest(Guid ActivityId, bool HardEffort, int? Effort);
 public sealed record PrivateCoachPilotBenchmarkRequest(DateOnly Date, double DistanceKm, int ElapsedSeconds, int Effort, PrivateBenchmarkKind Kind);
 public sealed record PrivateCoachPilotPreviewRequest(PilotChangeKind Kind, string Reason, Guid? SessionId = null,
     DateOnly? WeekStart = null, int? PaceShiftSeconds = null, Guid? BenchmarkId = null);
@@ -45,7 +46,11 @@ public sealed record PrivateCoachPilotUploadDto(DateOnly Date, double DistanceKm
 public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent Consent,
     IReadOnlyList<PrivateBenchmarkResult> Benchmarks, PrivateTrainingOutlook Outlook, TrainingPlanDto Plan,
     IReadOnlyList<PrivateCoachPilotRevisionDto> Revisions, IReadOnlyList<PrivateCoachPilotCheckInDto> CheckIns,
-    IReadOnlyList<PrivateCoachPilotUploadDto> Uploads, PersonalWeekReview? LatestReview);
+    IReadOnlyList<PrivateCoachPilotUploadDto> Uploads, PersonalWeekReview? LatestReview)
+{
+    /// <summary>Owner-app only. Never included in external MCP context, previews or receipts.</summary>
+    public PrivateTrainingSnapshot? ImportedTraining { get; init; }
+}
 public sealed record PrivateCoachPilotPreviewDto(string Token, DateTimeOffset ExpiresAt, bool ReviewRequired,
     string Summary, TrainingPlanDto Before, TrainingPlanDto Proposed, string Reason, bool FromAssistant);
 public sealed record PrivateCoachPilotApplyDto(bool Applied, bool ReviewRequired, Guid? RevisionId, string Message, PrivateCoachPilotDto Context);
@@ -64,9 +69,16 @@ public interface IPrivateCoachPilot
     Task<PrivateCoachPilotApplyDto> UndoAsync(PrivateCoachPilotUndoRequest input, CancellationToken cancellationToken);
 }
 
+/// <summary>Owner-app feedback only. Deliberately absent from the MCP service contract.</summary>
+public interface IPrivateRecordingFeedback
+{
+    Task<PrivateCoachPilotDto> RecordingFeedbackAsync(PrivateCoachPilotRecordingFeedbackRequest input, CancellationToken cancellationToken);
+    Task<PrivateCoachPilotDto> DeleteRecordingFeedbackAsync(Guid activityId, CancellationToken cancellationToken);
+}
+
 /// <summary>One runner's bounded private-plan operations, shared by the owner app and the separately scoped MCP transport.</summary>
 internal sealed class PrivateCoachPilotService(IApplicationDbContext db, CurrentRunner current,
-    IPrivateCoachPilotSettings settings, IPrivateCoachPilotProofs proofs, PlanBuilder builder, TimeProvider time) : IPrivateCoachPilot
+    IPrivateCoachPilotSettings settings, IPrivateCoachPilotProofs proofs, PlanBuilder builder, TimeProvider time) : IPrivateCoachPilot, IPrivateRecordingFeedback
 {
     public static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(15);
     private sealed record Access(Runner Runner, SavedPlan Saved, DateOnly Today, DateTimeOffset Now);
@@ -85,6 +97,33 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (input.AutoEase)
             throw new Domain.Common.DomainException("Coach changes require your acceptance. Automatic plan changes are unavailable.");
         access.Saved.SetPilotConsent(input.AssistantAccess, false);
+        await SaveAsync(cancellationToken);
+        return await ContextAsync(access, cancellationToken);
+    }
+
+    public async Task<PrivateCoachPilotDto> RecordingFeedbackAsync(PrivateCoachPilotRecordingFeedbackRequest input, CancellationToken cancellationToken)
+    {
+        var access = await RequireAsync(false, true, cancellationToken);
+        var recording = await db.Activities.AsNoTracking().Visible(access.Now).Include(a => a.Splits)
+            .SingleOrDefaultAsync(a => a.Id == input.ActivityId && a.RunnerId == access.Runner.Id
+                && a.LocalDate >= access.Today.AddDays(-PrivateObservedTraining.WindowDays) && a.LocalDate <= access.Today, cancellationToken)
+            ?? throw new NotFoundException("Recording", input.ActivityId.ToString());
+        if (input.HardEffort && PrivateObservedTraining.BenchmarkProblem(recording) is { } problem)
+            throw new Domain.Common.DomainException(problem);
+        var live = await ContextAsync(access, cancellationToken);
+        if (live.ImportedTraining?.Recordings.SingleOrDefault(r => r.ActivityId == input.ActivityId) is not { } candidate)
+            throw new NotFoundException("Recording", input.ActivityId.ToString());
+        if (input.HardEffort && !candidate.CanConfirm)
+            throw new Domain.Common.DomainException("This recording is not a continuous hard result, or your run feedback says it was easy, cut short or skipped. Correct that feedback before using it as a benchmark.");
+        access.Saved.SetPilotRecordingFeedback(new(input.ActivityId, input.HardEffort, input.Effort));
+        await SaveAsync(cancellationToken);
+        return await ContextAsync(access, cancellationToken);
+    }
+
+    public async Task<PrivateCoachPilotDto> DeleteRecordingFeedbackAsync(Guid activityId, CancellationToken cancellationToken)
+    {
+        var access = await RequireAsync(false, true, cancellationToken);
+        access.Saved.DeletePilotRecordingFeedback(activityId);
         await SaveAsync(cancellationToken);
         return await ContextAsync(access, cancellationToken);
     }
@@ -271,12 +310,30 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         // Provider-derived Garmin disclosure has not been verified for this pilot. Keep it in the owner app only.
         var latest = assistant ? null : await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)
             .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
+        PrivateObservedEvidence? observed = null;
+        if (!assistant)
+        {
+            var connection = await db.ProviderConnections.AsNoTracking()
+                .Where(c => c.RunnerId == access.Runner.Id && c.Provider == Domain.Sync.SyncProvider.Strava)
+                .Select(c => (Domain.Sync.ConnectionStatus?)c.Status).SingleOrDefaultAsync(cancellationToken);
+            var available = await db.Activities.AsNoTracking().Visible(access.Now).Include(a => a.Splits)
+                .Where(a => a.RunnerId == access.Runner.Id && (a.Source == ActivitySource.Upload || connection != null) && a.LocalDate >= from && a.LocalDate <= access.Today)
+                .OrderByDescending(a => a.LocalDate).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
+            observed = PrivateObservedTraining.Assess(access.Saved.Inputs.DistanceKm!.Value, access.Today, access.Now,
+                available, entries, access.Saved.PilotRecordingFeedback, access.Saved.Prescription!.Sessions);
+            observed = observed with { Training = observed.Training with { StravaStatus = connection?.ToString() ?? "NotConnected" } };
+        }
+        var manual = access.Saved.PilotBenchmarks.Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind));
+        var outlook = PrivateTrainingOutlook.AssessObservations(access.Saved.Inputs.DistanceKm!.Value,
+            (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, [.. manual, .. observed?.Results ?? []]);
+        if (observed != null) outlook = PrivateObservedTraining.WithContext(outlook, observed.Training, access.Saved.Inputs.DistanceKm.Value);
         return new(access.Saved.Id, access.Saved.PilotConsent with { AutoEase = false }, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
-            PrivateTrainingOutlook.Assess(access.Saved.Inputs.DistanceKm!.Value, (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, access.Saved.PilotBenchmarks),
+            outlook,
             builder.Build(access.Saved, paceDate: access.Today),
             access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
             entries.Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds)).ToList(),
-            uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest);
+            uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)
+        { ImportedTraining = observed?.Training };
     }
 
     private static PrivateCoachPilotRevision MakeRevision(Access access, PrivatePrescription revised, Guid id, PilotChangeKind kind,

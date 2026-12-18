@@ -243,3 +243,15 @@ beside the runner's feedback. Rating still saves only the runner's answers, with
 Own manual measurements, explicit links and changed outcomes remain authoritative. An expired/disconnected or ambiguous
 source removes the live figures while retaining the runner's Done and rating. `Completed` alone contributes provider
 completion to adherence; `Recorded` never adds another count. Associations are scoped to the authenticated account and plan.
+
+
+### Private pilot outlook
+
+For the configured owner only, the app computes a transient training/outlook snapshot from visible cached recordings.
+Strava's `workout_type == 1` race label is cache-bound metadata and expires with the recording; it is not an RPE.
+Elapsed time is used for continuous hard efforts. The owner can classify an ambiguous recording without copying its
+measurements. Mileage/long runs and pace execution are shown with existing effort/HR coverage; missing or expired
+data is not missed training. No derived history, provider-backed plan write, notification payload or external MCP
+result is added by this feature. Disconnect/expiry removes the source from the next assessment; foreground and expiry
+refreshes remove stale UI snapshots. See [private coach pilot](private-coach-pilot.md) for the eligibility and approval
+boundaries. Existing seven-day refresh and six-week backfill policies are unchanged.

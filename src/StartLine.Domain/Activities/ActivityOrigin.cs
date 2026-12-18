@@ -17,6 +17,8 @@ public enum ActivitySource
 /// </summary>
 public sealed record ActivityOrigin(ActivitySource Source, string? ExternalId, DateTimeOffset? CachedUntil, bool RecordedOnGarmin)
 {
+    public bool ProviderRace { get; init; }
+
     public const int MaxExternalIdLength = 32;
 
     /// <summary>Long file names are cut to this; only the name is kept, never the path.</summary>
@@ -40,10 +42,10 @@ public sealed record ActivityOrigin(ActivitySource Source, string? ExternalId, D
 
     /// <param name="fetchedAt">When the run was read from Strava: the cache runs for <see cref="StravaCache.Lifetime"/> from then.</param>
     /// <param name="recordedOnGarmin">Strava's policy wants Garmin credited for runs a Garmin device recorded.</param>
-    public static ActivityOrigin Strava(long activityId, DateTimeOffset fetchedAt, bool recordedOnGarmin) =>
+    public static ActivityOrigin Strava(long activityId, DateTimeOffset fetchedAt, bool recordedOnGarmin, bool providerRace = false) =>
         activityId <= 0
             ? throw new Common.DomainException("A Strava run needs its Strava id.")
-            : new(ActivitySource.Strava, activityId.ToString(CultureInfo.InvariantCulture), fetchedAt.ToUniversalTime() + StravaCache.Lifetime, recordedOnGarmin);
+            : new(ActivitySource.Strava, activityId.ToString(CultureInfo.InvariantCulture), fetchedAt.ToUniversalTime() + StravaCache.Lifetime, recordedOnGarmin) { ProviderRace = providerRace };
 }
 
 /// <summary>How long a run synced from Strava may be kept, and when to fetch it again so it doesn't lapse.</summary>

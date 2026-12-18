@@ -6,3 +6,10 @@ public enum PrivateBenchmarkKind { Benchmark, Race }
 /// <summary>The measured block's elapsed time, not moving time or the whole warm-up/work/cool-down recording.</summary>
 public sealed record PrivateBenchmarkResult(Guid Id, DateOnly Date, double DistanceKm, int ElapsedSeconds,
     int Effort, PrivateBenchmarkKind Kind);
+
+/// <summary>The owner's own judgement about a linked recording. Measurements remain in the live source.</summary>
+public sealed record PrivateRecordingFeedback(Guid ActivityId, bool HardEffort, int? Effort);
+
+/// <summary>Ephemeral evidence adapter. A provider race label does not invent a runner-reported effort rating.</summary>
+public sealed record PrivateOutlookObservation(Guid Id, DateOnly Date, double DistanceKm, int ElapsedSeconds,
+    int? Effort, PrivateBenchmarkKind Kind, bool DeclaredRace = false);

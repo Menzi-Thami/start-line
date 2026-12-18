@@ -3,6 +3,7 @@ import { api, ApiError } from '../../lib/api-client'
 import { formatDate, formatDistance, formatDuration, formatPaceRange, parseTimeSpan, type Units } from '../../lib/format'
 import type { PrivateCoachPilot, PrivatePilotConsent, PrivatePilotChange, PrivatePilotPreview, TrainingPlan } from '../../lib/types'
 import { clearPilotProposal, pendingPilotProposal } from './pilot-proposal'
+import { ImportedTrainingEvidence } from './ImportedTrainingEvidence'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
 import { usePrivateCoachPilot } from './use-private-coach-pilot'
 import './private-coach-pilot.css'
@@ -10,10 +11,10 @@ import './private-coach-pilot.css'
 type Pilot = ReturnType<typeof usePrivateCoachPilot>
 
 /** The banner is the only extra Home content. Owner controls live in Plan's disclosure. */
-export function PrivateCoachPilotPanel({ planId, today, units, controls = false, onPlanChanged, onManageEvidence }: {
-  planId: string | null; today: string; units: Units; controls?: boolean; onManageEvidence?: () => void; onPlanChanged?: (plan: TrainingPlan) => void
+export function PrivateCoachPilotPanel({ planId, today, units, controls = false, evidenceKey = '', onPlanChanged, onManageEvidence }: {
+  planId: string | null; today: string; units: Units; controls?: boolean; evidenceKey?: string; onManageEvidence?: () => void; onPlanChanged?: (plan: TrainingPlan) => void
 }) {
-  const pilot = usePrivateCoachPilot(planId)
+  const pilot = usePrivateCoachPilot(planId, evidenceKey)
   const [resultsRequest, setResultsRequest] = useState(0)
   const [proposal, setProposal] = useState(pendingPilotProposal)
   const [proposalNotice, setProposalNotice] = useState<string | null>(null)
@@ -22,7 +23,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   if (pilot.state.kind !== 'ready') return null
   const data = pilot.state.data
   return <>
-    <TrainingOutlookBanner outlook={data.outlook} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
+    <TrainingOutlookBanner outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
@@ -32,18 +33,24 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
 function PilotControls({ data, pilot, today, units, onPlanChanged, resultsRequest }: { resultsRequest: number; data: PrivateCoachPilot; pilot: Pilot; today: string; units: Units; onPlanChanged?: (plan: TrainingPlan) => void }) {
   const controlsRef = useRef<HTMLDetailsElement>(null)
   const resultsRef = useRef<HTMLDetailsElement>(null)
+  const evidenceRef = useRef<HTMLDetailsElement>(null)
   const dateRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!resultsRequest) return
     if (controlsRef.current) controlsRef.current.open = true
-    if (resultsRef.current) resultsRef.current.open = true
-    dateRef.current?.focus()
+    if (evidenceRef.current) {
+      evidenceRef.current.open = true
+      evidenceRef.current.querySelector<HTMLElement>('h3')?.focus()
+    } else {
+      if (resultsRef.current) resultsRef.current.open = true
+      dateRef.current?.focus()
+    }
   }, [resultsRequest])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Each confirmation shows next to what changed, not at the foot of the controls where it scrolls out of sight.
-  const [notice, setNotice] = useState<{ text: string; at: 'permissions' | 'results' | 'change' } | null>(null)
-  const saved = (at: 'permissions' | 'results' | 'change') => notice?.at === at && <p role="status" className="private-pilot-saved">{notice.text}</p>
+  const [notice, setNotice] = useState<{ text: string; at: 'permissions' | 'results' | 'evidence' | 'change' } | null>(null)
+  const saved = (at: 'permissions' | 'results' | 'evidence' | 'change') => notice?.at === at && <p role="status" className="private-pilot-saved">{notice.text}</p>
   const [pendingConsent, setPendingConsent] = useState<PrivatePilotConsent | null>(null)
   const permissions = pendingConsent ?? data.consent
   const [preview, setPreview] = useState<PrivatePilotPreview | null>(null)
@@ -119,14 +126,28 @@ function PilotControls({ data, pilot, today, units, onPlanChanged, resultsReques
 
   return <details ref={controlsRef} className="disclosure private-pilot-controls">
     <summary>Private coach controls</summary>
-    <p className="field-help">A private pilot for your current plan. The outlook uses your recorded timed results. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
+    <p className="field-help">A private pilot for your current plan. The outlook automatically reviews your available recordings and your own effort feedback. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
       <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked)} /> Allow assistant access to this private coaching context</label>
-      <p className="field-help">Reviews run automatically. Every change to your paces, sessions or distance needs your acceptance. Assistant access is read and preview only, and you can withdraw it at any time.</p>
+      <p className="field-help">Reviews run automatically. Every change to your paces, sessions or distance needs your acceptance. Assistant access is read and preview only, and you can withdraw it at any time. Synced Strava evidence stays in Taperday and is not included in assistant access.</p>
     </fieldset>
     {saved('permissions')}
+    {data.importedTraining && <details ref={evidenceRef} className="private-pilot-section"><summary>Recent training and recorded efforts ({data.importedTraining.runs})</summary>
+      <ImportedTrainingEvidence training={data.importedTraining} units={units} busy={busy}
+        onFeedback={(activityId, hardEffort, effort) => void perform(async () => {
+          const next = await pilot.run((token, signal) => api.me.privateCoachPilot.recordingFeedback(token, { activityId, hardEffort, effort }, signal))
+          if (!pilot.replace(next)) return
+          setNotice({ text: 'Your judgement is saved. The outlook was recalculated; your plan is unchanged.', at: 'evidence' })
+        })}
+        onClear={activityId => void perform(async () => {
+          const next = await pilot.run((token, signal) => api.me.privateCoachPilot.removeRecordingFeedback(token, activityId, signal))
+          if (!pilot.replace(next)) return
+          setNotice({ text: 'Your classification was cleared. The outlook was recalculated; your plan is unchanged.', at: 'evidence' })
+        })} />
+      {saved('evidence')}
+    </details>}
     <details ref={resultsRef} className="private-pilot-section"><summary>Timed races and benchmarks ({data.benchmarks.length})</summary>
-      <p className="field-help">Record the measured hard block’s elapsed time. Keep warm-up and cool-down outside that time. Use a hard effort of 8–10 out of 10; easy runs do not establish race fitness. {data.outlook.evidenceRequirement ?? 'The outlook needs recent timed evidence appropriate to your race distance.'}</p>
+      <p className="field-help">Optional manual fallback for a result that is not in your available recordings. Record the measured hard block’s elapsed time. Keep warm-up and cool-down outside that time. Use a hard effort of 8–10 out of 10; easy runs do not establish race fitness. {data.outlook.evidenceRequirement ?? 'The outlook needs recent timed evidence appropriate to your race distance.'}</p>
       {data.benchmarks.length > 0 && <ul className="private-pilot-results">{data.benchmarks.map(item => <li key={item.id}><span>{formatDate(item.date)} · {item.kind === 'Race' ? 'Race' : 'Benchmark'} · {formatDistance(item.distanceKm, units)} · {formatDuration(item.elapsedSeconds)} elapsed · Effort {item.effort}/10</span><button type="button" className="link-button" disabled={busy} aria-label={`Remove ${item.kind.toLowerCase()} on ${formatDate(item.date)}`} onClick={() => void perform(async () => { accept(await pilot.run((token, signal) => api.me.privateCoachPilot.removeBenchmark(token, item.id, signal))); setPreview(null); setNotice({ text: 'Timed result removed.', at: 'results' }) })}>Remove</button></li>)}</ul>}
       <form onSubmit={event => { event.preventDefault(); addResult() }}>
         <fieldset disabled={busy} className="private-pilot-form"><legend>Add a timed result</legend>

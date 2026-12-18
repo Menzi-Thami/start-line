@@ -42,6 +42,7 @@ import { WeekGlance } from './WeekGlance'
 import { canMoveFrom, canMoveTo } from './move-window'
 import { count } from '../../lib/plural'
 import { RunnerLoading } from '../shared/RunnerLoading'
+import { completionsKey } from '../coaching/useSyncedCompletions'
 import { PrivateCoachPilotPanel } from '../private-coach/PrivateCoachPilotPanel'
 
 const DaySummary = lazy(() => import('./DaySummary'))
@@ -496,7 +497,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         </li>}
       </ul>
 
-      {!concluded && plan.isPrivate && journeyPlanId && <PrivateCoachPilotPanel planId={journeyPlanId} today={today} units={units} controls onPlanChanged={onPrivatePlanChanged} />}
+      {!concluded && plan.isPrivate && journeyPlanId && <PrivateCoachPilotPanel evidenceKey={completionsKey(entries, runs ?? [])} planId={journeyPlanId} today={today} units={units} controls onPlanChanged={onPrivatePlanChanged} />}
 
       {/* The finish line, race day and its result belong to race week; the rest of training keeps the header short. */}
       {!trainingEnded && inRaceWeek(plan, today) && (finishLine.visible || journeyPlanId) && <JourneyPanel key={planKey} plan={plan} today={today} units={units} planId={journeyPlanId} journey={journeyPlanId ? journey : undefined} local={finishLine} runs={runs} onLoadActivity={onLoadActivity} runDays={planRunDays(plan)} onNewRace={onNewRace ?? onEditPlan} onOpenRecovery={onOpenRecovery} onOpenRacePrep={openRacePrep} onSignIn={onSignIn} />}

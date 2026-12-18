@@ -183,3 +183,85 @@ describe('the private coach pilot session scope', () => {
     },
   )
 })
+
+describe('available recording evidence', () => {
+  it('invalidates a snapshot immediately when source or effort evidence changes', async () => {
+    const owner = account('runner-a')
+    const pending = deferred<PrivateCoachPilot>()
+    vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValueOnce(pilot()).mockReturnValueOnce(pending.promise)
+    const { result, rerender } = renderHook(({ evidence }) => usePrivateCoachPilot('pilot-plan-a', evidence), {
+      initialProps: { evidence: 'original-recordings' },
+      wrapper: ({ children }: { children: ReactNode }) => <AuthContext.Provider value={owner}>{children}</AuthContext.Provider>,
+    })
+    await settle()
+    expect(result.current.state.kind).toBe('ready')
+    rerender({ evidence: 'source-deleted-or-rpe-updated' })
+    expect(result.current.state.kind).toBe('loading')
+    await settle()
+    await act(async () => pending.resolve(pilot('pilot-plan-a', 'Reassessed from current sources')))
+    expect(result.current.state).toEqual({ kind: 'ready', data: pilot('pilot-plan-a', 'Reassessed from current sources') })
+  })
+
+  it('never lets a refresh response undo a successful recording classification', async () => {
+    const old = deferred<PrivateCoachPilot>()
+    const get = vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValueOnce(pilot()).mockReturnValueOnce(old.promise)
+    const { result } = setup()
+    await settle()
+    act(() => window.dispatchEvent(new Event('focus')))
+    await settle()
+    expect(get).toHaveBeenCalledTimes(2)
+    const saved = pilot('pilot-plan-a', 'Fresh result after own confirmation')
+    await act(async () => {
+      const next = await result.current.run(async () => saved)
+      result.current.replace(next)
+    })
+    await act(async () => old.resolve(pilot('pilot-plan-a', 'Obsolete pre-confirmation read')))
+    expect(result.current.state).toEqual({ kind: 'ready', data: saved })
+  })
+
+  it('removes an expired source projection before refresh and never retains it on failure', async () => {
+    vi.useFakeTimers()
+    const { privateTrainingFixture } = await import('../../test/private-coach-fixture')
+    const data = { ...pilot(), importedTraining: { ...privateTrainingFixture(), expiresAt: new Date(Date.now() + 1000).toISOString() } }
+    const pending = deferred<PrivateCoachPilot>()
+    vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValueOnce(data).mockReturnValueOnce(pending.promise)
+    const { result } = setup()
+    await settle()
+    expect(result.current.state.kind).toBe('ready')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1001) })
+    expect(result.current.state.kind).toBe('loading')
+    await act(async () => pending.reject(new Error('Recording source unavailable')))
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Recording source unavailable' })
+    vi.useRealTimers()
+  })
+
+  it('reads again on foreground and handles a disconnected source without keeping its estimate', async () => {
+    const { privateTrainingFixture } = await import('../../test/private-coach-fixture')
+    const first = { ...pilot(), importedTraining: privateTrainingFixture() }
+    const disconnected = { ...pilot(), importedTraining: { ...privateTrainingFixture(), runs: 0, stravaRuns: 0, recordings: [], expiresAt: null, stravaStatus: 'NotConnected' },
+      outlook: { ...pilot().outlook, status: 'InsufficientEvidence' as const, evidenceCount: 0, centralSeconds: null, lowerSeconds: null, upperSeconds: null } }
+    const get = vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValueOnce(first).mockResolvedValueOnce(disconnected)
+    const { result } = setup()
+    await settle()
+    act(() => window.dispatchEvent(new Event('focus')))
+    await settle()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(result.current.state).toEqual({ kind: 'ready', data: disconnected })
+  })
+})
+
+
+it('rejects an already-expired response without a zero-delay refresh loop when the client clock is ahead', async () => {
+  vi.useFakeTimers()
+  try {
+    const { privateTrainingFixture } = await import('../../test/private-coach-fixture')
+    const data = { ...pilot(), importedTraining: { ...privateTrainingFixture(), expiresAt: new Date(Date.now() - 1).toISOString() } }
+    const get = vi.spyOn(api.me.privateCoachPilot, 'get').mockResolvedValue(data)
+    const { result } = setup()
+    await settle()
+    expect(result.current.state.kind).toBe('error')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(result.current.state).not.toHaveProperty('data')
+  } finally { vi.useRealTimers() }
+})

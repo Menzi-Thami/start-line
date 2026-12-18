@@ -47,7 +47,10 @@ public sealed record StravaActivity(
     double? AverageHeartRate,
     double? MaxHeartRate,
     double? Calories,
-    string? DeviceName);
+    string? DeviceName)
+{
+    public int? WorkoutType { get; init; }
+}
 
 /// <summary>Index-aligned samples: point i is <c>Time[i]</c> seconds from the start, <c>Distance[i]</c> metres along.</summary>
 public sealed record StravaStreams(

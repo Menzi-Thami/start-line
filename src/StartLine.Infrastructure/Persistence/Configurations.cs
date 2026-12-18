@@ -77,6 +77,7 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
         PrivatePlanJson.Property(builder.Property(p => p.GymMoves).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.PrescriptionChanges).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.PilotConsent).HasDefaultValueSql("N'{\"AssistantAccess\":false,\"AutoEase\":false}'"));
+        PrivatePlanJson.Property(builder.Property(p => p.PilotRecordingFeedback).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.PilotBenchmarks).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.PilotRevisions).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.PilotWrittenPrescription));

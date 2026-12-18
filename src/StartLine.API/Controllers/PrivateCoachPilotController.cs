@@ -13,7 +13,7 @@ namespace StartLine.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequestSizeLimit(32768)]
 [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
-public sealed class PrivateCoachPilotController(IPrivateCoachPilot pilot) : ControllerBase
+public sealed class PrivateCoachPilotController(IPrivateCoachPilot pilot, IPrivateRecordingFeedback feedback) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<PrivateCoachPilotDto>> Get(CancellationToken cancellationToken) =>
@@ -22,6 +22,14 @@ public sealed class PrivateCoachPilotController(IPrivateCoachPilot pilot) : Cont
     [HttpPut("consent")]
     public async Task<ActionResult<PrivateCoachPilotDto>> Consent(PrivateCoachPilotConsentRequest input, CancellationToken cancellationToken) =>
         Ok(await pilot.SetConsentAsync(input, cancellationToken));
+
+    [HttpPost("recording-feedback")]
+    public async Task<ActionResult<PrivateCoachPilotDto>> RecordingFeedback(PrivateCoachPilotRecordingFeedbackRequest input, CancellationToken cancellationToken) =>
+        Ok(await feedback.RecordingFeedbackAsync(input, cancellationToken));
+
+    [HttpDelete("recording-feedback/{activityId:guid}")]
+    public async Task<ActionResult<PrivateCoachPilotDto>> DeleteRecordingFeedback(Guid activityId, CancellationToken cancellationToken) =>
+        Ok(await feedback.DeleteRecordingFeedbackAsync(activityId, cancellationToken));
 
     [HttpPost("benchmarks")]
     public async Task<ActionResult<PrivateCoachPilotDto>> Benchmark(PrivateCoachPilotBenchmarkRequest input, CancellationToken cancellationToken) =>

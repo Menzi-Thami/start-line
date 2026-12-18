@@ -35,6 +35,12 @@ The script checks backend formatting, a strict Release build, all backend tests,
 
 For a focused investigation, run the relevant tests first, then the complete checks before merge. A focused pass is not evidence that the full suite passed. Record the tested commit, results, any skipped checks, and device/authentication limitations in the pull request. Do not merge with unexplained failures.
 
+JSDOM is pinned to 31.0.1 while the Vitest 5.1.2 environment cannot read multipart file bytes from JSDOM 31.3.0
+(`Vitest cannot read the bytes of a jsdom Blob`). The newer JSDOM also supplies native `matchMedia`, changing the
+suite's previous no-motion default. Revisit the pin with a compatible Vitest/JSDOM combination and explicit motion
+preferences in the test harness; keep the upload and motion assertions intact. This is a test dependency, not the
+browser runtime shipped to runners.
+
 Playwright-managed Vite servers use graceful `SIGTERM` shutdown so Vite can release its process lock before the next browser suite starts. Force-killing a server can leave a lock owned by a defunct process in Linux containers; Vite 8.4 then rejects the next server for the same project. Keep the lock check enabled and test the ordinary and persisted browser suites in sequence.
 
 ## Verify the whole data journey

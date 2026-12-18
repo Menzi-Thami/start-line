@@ -168,7 +168,7 @@ internal sealed partial class StravaSyncRunner(
 
         var now = time.GetUtcNow();
         var runner = await db.Runners.SingleAsync(r => r.Id == job.RunnerId, cancellationToken);
-        var fresh = await importer.RecordAsync(runner, recording, ActivityOrigin.Strava(id, now, StravaRecording.RecordedOnGarmin(activity)), cancellationToken);
+        var fresh = await importer.RecordAsync(runner, recording, ActivityOrigin.Strava(id, now, StravaRecording.RecordedOnGarmin(activity), activity.WorkoutType == 1), cancellationToken);
 
         var externalId = fresh.ExternalId;
         var existing = await db.Activities.SingleOrDefaultAsync(

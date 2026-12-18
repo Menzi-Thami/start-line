@@ -22,13 +22,13 @@ public sealed record SavedPlanDto(
     IReadOnlyList<CoachNoteDto>? Coaching = null);
 
 public sealed record SavedPlanExportDto(Guid Id, string Name, SavedPlanStatus Status, DateTimeOffset CreatedAt, GeneratePlanQuery Inputs, IReadOnlyList<SessionRevision>? Adjustments = null, PrivatePrescription? Prescription = null, IReadOnlyList<PrivateGymCompletion>? GymCompletions = null, IReadOnlyList<PrivateGymMove>? GymMoves = null, IReadOnlyList<PrescriptionChange>? PrescriptionChanges = null,
-    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null)
+    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null)
 {
     public static SavedPlanExportDto From(SavedPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return new(plan.Id, plan.Name, plan.Status, plan.CreatedAt, SavedPlanMapping.ToQuery(plan.Inputs), plan.Adjustments, plan.Prescription, plan.GymCompletions, plan.GymMoves, plan.PrescriptionChanges,
-            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription);
+            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback);
     }
 }
 

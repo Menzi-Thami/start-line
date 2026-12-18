@@ -1,12 +1,14 @@
 import { accessibility } from './accessibility'
 import { expect, test, type Page } from '@playwright/test'
-import { privateCoachFixture } from '../src/test/private-coach-fixture'
+import { privateCoachFixture, privateTrainingFixture } from '../src/test/private-coach-fixture'
 import type { PrivateCoachPilot, PrivatePilotChange } from '../src/lib/types'
 
 const fixture = 'http://127.0.0.1:5176/e2e/fixtures/private-coach-pilot.html'
 
 async function setup(page: Page) {
   let data = privateCoachFixture()
+  let failClassification = false
+  const classifications: unknown[] = []
   let failRead = false
   let failApply = true
   let failConsent = false
@@ -17,6 +19,18 @@ async function setup(page: Page) {
   await page.route('**/api/v1/me/private-coach-pilot**', async route => {
     if (route.request().headers().authorization?.includes('synthetic-other')) return route.fulfill({ status: 404, json: { title: 'Pilot unavailable' } })
     const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/recording-feedback') && route.request().method() === 'POST') {
+      const judgement = route.request().postDataJSON()
+      classifications.push(judgement)
+      if (failClassification) { failClassification = false; return route.fulfill({ status: 503, json: { title: 'Classification save unavailable' } }) }
+      data = { ...data, outlook: { ...privateCoachFixture().outlook, projectionOnly: true }, importedTraining: data.importedTraining && { ...data.importedTraining,
+        recordings: data.importedTraining.recordings.map(run => run.activityId === judgement.activityId ? { ...run, used: judgement.hardEffort, trainingOnly: !judgement.hardEffort, effort: judgement.effort, hasFeedback: true, reason: judgement.hardEffort ? 'You confirmed this whole recording as a hard elapsed-time effort.' : 'Training only; excluded from race-time evidence.' } : run) } }
+      return route.fulfill({ json: data })
+    }
+    if (path.includes('/recording-feedback/') && route.request().method() === 'DELETE') {
+      data = { ...data, importedTraining: privateTrainingFixture() }
+      return route.fulfill({ json: data })
+    }
     if (path.endsWith('/consent')) {
       if (failConsent) {
         failConsent = false
@@ -41,7 +55,7 @@ async function setup(page: Page) {
     if (failRead) return route.fulfill({ status: 503, json: { title: 'Temporary outlook failure' } })
     return route.fulfill({ json: data })
   })
-  return { failNextConsent: () => { failConsent = true }, releaseConsent: () => releaseConsent(), failRead: (value: boolean) => { failRead = value }, receipts, replace: (next: PrivateCoachPilot) => { data = next } }
+  return { classifications, failNextClassification: () => { failClassification = true }, failNextConsent: () => { failConsent = true }, releaseConsent: () => releaseConsent(), failRead: (value: boolean) => { failRead = value }, receipts, replace: (next: PrivateCoachPilot) => { data = next } }
 }
 
 for (const theme of ['light', 'dark']) {
@@ -164,5 +178,69 @@ for (const theme of ['light', 'dark']) test(`empty marathon outlook explains the
   await banner.getByRole('button', { name: 'Add a timed result' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByLabel('Date', { exact: true })).toBeFocused()
+  expect(state.receipts).toEqual([])
+})
+
+
+for (const theme of ['light', 'dark']) test(`recorded effort review saves judgement through retry and reload in ${theme} @phone`, async ({ page }, info) => {
+  const state = await setup(page)
+  const data = { ...privateCoachFixture(), importedTraining: privateTrainingFixture() }
+  data.outlook = { ...data.outlook, status: 'InsufficientEvidence', evidenceCount: 0, centralSeconds: null, lowerSeconds: null, upperSeconds: null }
+  state.replace(data)
+  await page.addInitScript(theme => localStorage.setItem('taperday:theme', theme), theme)
+  await page.goto(fixture)
+  await page.getByRole('button', { name: 'Review run evidence', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Your available training' })).toBeFocused()
+  const evidence = page.locator('.imported-training')
+  await expect(evidence).toContainText('Hold intensity for now')
+  await expect(evidence).toContainText('This is advice, not an applied change.')
+  await expect(evidence.getByRole('link', { name: 'View on Strava' })).toHaveAttribute('href', 'https://www.strava.com/activities/1')
+  const effort = evidence.getByLabel('Hard effort (8–10)')
+  await expect(effort).toHaveValue('')
+  state.failNextClassification()
+  await effort.selectOption('9')
+  await evidence.getByRole('button', { name: 'Use elapsed time as a hard result' }).click()
+  await expect(page.getByRole('alert')).toContainText('Something went wrong on our side')
+  await expect(effort).toHaveValue('9')
+  await evidence.getByRole('button', { name: 'Use elapsed time as a hard result' }).click()
+  await expect(page.getByRole('status')).toContainText('your plan is unchanged')
+  await expect(page.getByRole('region', { name: 'Your training outlook' })).toContainText('Provisional speed projection')
+  expect(state.classifications).toEqual([{ activityId: 'synthetic-recording', hardEffort: true, effort: 9 }, { activityId: 'synthetic-recording', hardEffort: true, effort: 9 }])
+  expect(state.receipts).toEqual([])
+  await page.reload()
+  await page.getByRole('button', { name: 'Review run evidence', exact: true }).click()
+  await expect(evidence).toContainText('Included in projection')
+  await evidence.getByText('How this assessment was made', { exact: true }).click()
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+    const audit = await accessibility(page).include('.imported-training').analyze()
+    expect(audit.violations.map(v => v.id)).toEqual([])
+    await evidence.screenshot({ path: info.outputPath(`imported-training-${theme}-${width}.png`) })
+  }
+  await evidence.getByRole('button', { name: 'Clear my classification' }).click()
+  await expect(effort).toBeVisible()
+  expect(state.receipts).toEqual([])
+})
+
+test('expired imported projection disappears before a failed refresh and disconnected sources stay honest @phone', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-18T12:00:00Z') })
+  const state = await setup(page)
+  const data = { ...privateCoachFixture(), importedTraining: { ...privateTrainingFixture(), expiresAt: '2026-10-18T12:00:05Z' } }
+  state.replace(data)
+  await page.goto(fixture)
+  await expect(page.getByRole('region', { name: 'Your training outlook' })).toBeVisible()
+  state.failRead(true)
+  await page.clock.fastForward(5100)
+  await expect(page.getByText('Your training outlook is unavailable.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Your training outlook' })).toHaveCount(0)
+  state.failRead(false)
+  state.replace({ ...data, importedTraining: { ...data.importedTraining, stravaRuns: 0, runs: 0, recordings: [], expiresAt: null, stravaStatus: 'NotConnected' },
+    outlook: { ...data.outlook, status: 'InsufficientEvidence', evidenceCount: 0, lowerSeconds: null, upperSeconds: null, centralSeconds: null } })
+  await page.getByRole('button', { name: 'Retry training outlook' }).click()
+  await page.getByRole('button', { name: 'Review run evidence', exact: true }).click()
+  await expect(page.locator('.imported-training')).toContainText('Connect Strava in Account')
+  await expect(page.getByText('Current estimate', { exact: true })).toHaveCount(0)
   expect(state.receipts).toEqual([])
 })

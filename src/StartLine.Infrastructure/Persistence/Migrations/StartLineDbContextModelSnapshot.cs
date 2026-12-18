@@ -18,7 +18,7 @@ namespace StartLine.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -106,6 +106,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                     b.Property<double>("MovingTime")
                         .HasColumnType("float")
                         .HasColumnName("MovingSeconds");
+
+                    b.Property<bool>("ProviderRace")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("RecordedOnGarmin")
                         .HasColumnType("bit");
@@ -1073,6 +1076,12 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("nvarchar(max)")
                         .HasDefaultValueSql("N'{\"AssistantAccess\":false,\"AutoEase\":false}'");
+
+                    b.Property<string>("PilotRecordingFeedback")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValueSql("N'[]'");
 
                     b.Property<string>("PilotRevisions")
                         .IsRequired()

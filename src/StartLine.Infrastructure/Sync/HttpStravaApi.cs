@@ -66,7 +66,8 @@ internal sealed class HttpStravaApi(HttpClient http, IOptions<StravaOptions> opt
         return a is null
             ? null
             : new StravaActivity(a.Id, a.Athlete?.Id ?? 0, a.SportType ?? "", a.StartDate, a.Trainer, a.Manual, a.TotalElevationGain,
-                a.AverageHeartrate, a.MaxHeartrate, a.Calories, a.DeviceName);
+                a.AverageHeartrate, a.MaxHeartrate, a.Calories, a.DeviceName)
+            { WorkoutType = a.WorkoutType };
     }
 
     public async Task<StravaStreams?> GetStreamsAsync(string accessToken, long activityId, CancellationToken cancellationToken)
@@ -224,7 +225,8 @@ internal sealed class HttpStravaApi(HttpClient http, IOptions<StravaOptions> opt
         [property: JsonPropertyName("average_heartrate")] double? AverageHeartrate,
         [property: JsonPropertyName("max_heartrate")] double? MaxHeartrate,
         [property: JsonPropertyName("calories")] double? Calories,
-        [property: JsonPropertyName("device_name")] string? DeviceName);
+        [property: JsonPropertyName("device_name")] string? DeviceName,
+        [property: JsonPropertyName("workout_type")] int? WorkoutType);
 
     private sealed record StreamJson([property: JsonPropertyName("data")] List<double>? Data);
 

@@ -252,6 +252,8 @@ export const api = {
   // Signed-in calls take the access token explicitly, so this module never holds sign-in state.
   me: {
     privateCoachPilot: {
+      recordingFeedback: (token: string, body: { activityId: string; hardEffort: boolean; effort: number | null }, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/recording-feedback', { method: 'POST', body: JSON.stringify(body), signal }, token),
+      removeRecordingFeedback: (token: string, activityId: string, signal?: AbortSignal) => request<PrivateCoachPilot>(`/api/v1/me/private-coach-pilot/recording-feedback/${encodeURIComponent(activityId)}`, { method: 'DELETE', signal }, token),
       get: (token: string, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot', { signal, cache: 'no-store' }, token),
       consent: (token: string, body: PrivatePilotConsent, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/consent', { method: 'PUT', body: JSON.stringify(body), signal }, token),
       addBenchmark: (token: string, body: Omit<PrivateBenchmarkResult, 'id'>, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/benchmarks', { method: 'POST', body: JSON.stringify(body), signal }, token),

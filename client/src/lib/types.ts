@@ -154,6 +154,7 @@ export interface PrivateBenchmarkResult {
 
 export interface PrivateTrainingOutlook {
   evidenceRequirement?: string
+  projectionOnly?: boolean
   status: 'Estimate' | 'InsufficientEvidence'
   goalVerdict: GoalVerdict
   goalSeconds: number
@@ -181,7 +182,20 @@ export interface PrivatePilotRevision {
   dates: string[]
 }
 
+export interface PrivateRecordingCandidate {
+  activityId: string; date: string; distanceKm: number; elapsedSeconds: number; source: 'Strava' | 'Upload'
+  cachedUntil: string | null; recordedOnGarmin: boolean; viewUrl: string | null; used: boolean; trainingOnly: boolean; canConfirm: boolean; hasFeedback: boolean; effort: number | null; reason: string
+}
+export interface PrivateTrainingSnapshot {
+  from: string; through: string; runs: number; stravaRuns: number; uploads: number; distanceKm: number
+  longestRunKm: number; typicalWeeklyKm: number; completeWeeks: number; longRuns: number; qualityRuns: number
+  ratedRuns: number; heartRateRuns: number; medianEasyDriftPercent: number | null; advice: string
+  reasons: string[]; weeks: { start: string; distanceKm: number; runs: number; complete: boolean }[]
+  recordings: PrivateRecordingCandidate[]; expiresAt: string | null; stravaStatus: string
+}
+
 export interface PrivateCoachPilot {
+  importedTraining?: PrivateTrainingSnapshot | null
   planId: string
   consent: PrivatePilotConsent
   benchmarks: PrivateBenchmarkResult[]

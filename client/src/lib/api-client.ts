@@ -252,6 +252,7 @@ export const api = {
   // Signed-in calls take the access token explicitly, so this module never holds sign-in state.
   me: {
     privateCoachPilot: {
+      assistantPackage: (token: string, signal?: AbortSignal) => request<{ resource: string | null; context: PrivateCoachPilot & { garminWeeks?: unknown[] | null } }>('/api/v1/me/private-coach-pilot/assistant-package', { signal, cache: 'no-store' }, token),
       recordingFeedback: (token: string, body: { activityId: string; hardEffort: boolean; effort: number | null }, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/recording-feedback', { method: 'POST', body: JSON.stringify(body), signal }, token),
       removeRecordingFeedback: (token: string, activityId: string, signal?: AbortSignal) => request<PrivateCoachPilot>(`/api/v1/me/private-coach-pilot/recording-feedback/${encodeURIComponent(activityId)}`, { method: 'DELETE', signal }, token),
       get: (token: string, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot', { signal, cache: 'no-store' }, token),

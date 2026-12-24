@@ -9,12 +9,14 @@ public sealed class PrivateCoachPilotOptions
     public const string SectionName = "PrivateCoachPilot";
     public bool Enabled { get; set; }
     public Guid? RunnerId { get; set; }
+    public Guid? GarminAssistantRunnerId { get; set; }
 }
 
 internal sealed class PrivateCoachPilotSettings(IOptions<PrivateCoachPilotOptions> options) : IPrivateCoachPilotSettings
 {
     public bool Enabled => options.Value.Enabled && options.Value.RunnerId is { } id && id != Guid.Empty;
     public Guid? RunnerId => options.Value.RunnerId;
+    public Guid? GarminAssistantRunnerId => options.Value.GarminAssistantRunnerId;
 }
 
 internal sealed class DataProtectionPrivateCoachPilotProofs(IDataProtectionProvider provider) : IPrivateCoachPilotProofs

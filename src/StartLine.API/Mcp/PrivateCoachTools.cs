@@ -12,7 +12,7 @@ namespace StartLine.API.Mcp;
 internal sealed class PrivateCoachTools(IPrivateCoachPilot pilot, PrivateCoachMcpOptions options)
 {
     [McpServerTool(Name = "get_coaching_context", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Read the consenting owner's private plan, own check-ins, perceived effort and benchmarks. No Strava data, Garmin-derived metrics or provider credentials are included.")]
+    [Description("Read the consenting owner's private plan, own check-ins, perceived effort and benchmarks. May include up to six completed Garmin weekly summaries for the opted-in owner. Compare dates and matched sessions; missing data is unknown. No synced Strava data or provider credentials.")]
     public Task<PrivateCoachPilotDto> GetCoachingContextAsync(CancellationToken cancellationToken) =>
         pilot.ReadContextAsync(assistant: true, cancellationToken);
 

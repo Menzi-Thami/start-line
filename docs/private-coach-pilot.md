@@ -97,7 +97,7 @@ The optional official MCP SDK transport is stateless Streamable HTTP at `/mcp/co
 
 | Tool | Access |
 |---|---|
-| `get_coaching_context` | Consenting owner's private plan, own recent check-ins/RPE, first-party uploads and explicit benchmarks. The Garmin-derived weekly review is withheld. |
+| `get_coaching_context` | Consenting owner's private plan, own recent check-ins/RPE, first-party uploads and explicit benchmarks. Raw Garmin reviews are withheld. The personal owner can opt into six numeric weekly summaries (see below). |
 | `preview_plan_change` | Read-only bounded `EaseWeek`, `EaseSession` or `CalibratePaces` proposal. |
 
 These are the only two tools. MCP has no apply, undo, consent or benchmark mutation tool; every assistant proposal
@@ -164,7 +164,7 @@ Entra issues and validates the delegated API token. Taperday does not implement 
 3. Test the actual client on staging with a consenting synthetic private-plan runner: initialize, list the two read-only
    tools, read context, preview easing, approve through the owner app, retry, revoke assistant access and verify MCP
    access is denied independently of owner approval for plan changes. Verify no MCP mutation tool exists and no calibration bypasses
-   owner review. Verify Garmin-derived reviews and all cached Strava data are absent from MCP responses.
+   owner review. Verify raw reviews and all cached Strava data are absent. Check summary opt-in separately.
 4. If a client requires dynamic registration or cannot use this Entra flow, leave MCP disabled and use the owner UI.
    An endpoint test is not proof that a Claude connection works.
 
@@ -196,3 +196,32 @@ is unavailable, it opens the manual fallback. No eligible hard evidence means no
 explains distance, recency, elapsed time and intent. Automatic reviews remain suggestions, and every plan adjustment
 still needs the owner's Apply. The six-week window and projection/range thresholds are transparent heuristics;
 future changes need separate evidence and tests, rather than being described as guarantees.
+
+## Personal ChatGPT setup
+
+This is for the individual owner using their Garmin Personal API for noncommercial use only. Review the
+[Garmin FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) and the receiving
+service's data controls before opting in. Never send Strava API records through MCP.
+
+1. Use a synthetic staging owner. After reviewing disclosure, set PrivateCoachPilot__GarminAssistantRunnerId
+   privately to that environment's pilot runner ID only if they choose to share the weekly metrics with every
+   authorized coaching client. Unset to disable. Confirm the weekly worker is configured for the same runner.
+   Assistant access must also be on. Only completed reviews for the current plan count. GarminWeeks null or
+   omitted means off. An empty array means no matching reviews. Check week dates before drawing conclusions.
+   Includes training load ratio, heart-rate change, sleep, HRV flags, pace at cap and dated session totals.
+   No live feed, routes, credentials, private review text or synced Strava records.
+2. In Plan > Private coach controls > Use with ChatGPT, check setup. The owner-only no-store
+   GET /api/v1/me/private-coach-pilot/assistant-package returns the configured resource (null when disabled)
+   and the assistant-filtered context. Download a snapshot for manual attachment if needed. Review the
+   personal contents first. Revocation stops future reads but cannot recall copies.
+3. Follow the Entra registration steps above. Run locally with Node 22+ using public identifiers only:
+   `node scripts/check-coach.mjs "$RESOURCE" "$ISSUER" "$QUALIFIED_SCOPE"`.
+   This tests the default Coach.Mcp configuration, public resource metadata, 401 challenge and OIDC S256
+   discovery. If the tenant does not advertise S256 or registration is incompatible, stop. Do not disable
+   bearer validation or claim PKCE support on behalf of an issuer. This check cannot prove token exchange.
+4. In a supported ChatGPT web workspace use [custom MCP setup](https://developers.openai.com/plugins/quickstart/).
+   Enter the configured HTTPS resource, choose OAuth and use the exact callback ChatGPT displays. Only proceed
+   if compatible with the tenant's client registration. Do not paste tokens or secrets into chat.
+   Install privately and ask ChatGPT to call get_coaching_context, compare dated weekly totals and report missing
+   evidence. Test preview_plan_change on synthetic data, then revoke consent and verify both reads are denied.
+   Only repeat on production after staging succeeds. Do not publish personal data or the pilot to a workspace.

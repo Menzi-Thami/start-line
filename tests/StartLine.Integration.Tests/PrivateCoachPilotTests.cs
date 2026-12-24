@@ -377,7 +377,35 @@ public partial class PrivateCoachPilotTests
         (await Context(owner.Client)).GetProperty("latestReview").ValueKind.ShouldBe(JsonValueKind.Object);
         var context = await AsAssistant(factory, owner, p => p.ReadContextAsync(true, default));
         context.LatestReview.ShouldBeNull();
+        context.GarminWeeks.ShouldBeNull();
         context.PlanId.ShouldBe(owner.PlanId!.Value);
+    }
+
+    [Fact]
+    public async Task Coaching_snapshot_is_owner_scoped_opt_in_and_revocable()
+    {
+        await using var factory = new PilotFactory();
+        var owner = await SignedUp(factory);
+        var other = await SignedUp(factory);
+        factory.Allow(owner.RunnerId);
+        var url = Url(Pilot + "/assistant-package");
+        (await other.Client.GetAsync(url)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await Json(await Consent(owner.Client, true));
+        await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5));
+        var options = factory.Services.GetRequiredService<IOptions<PrivateCoachPilotOptions>>().Value;
+        options.GarminAssistantRunnerId = other.RunnerId;
+        (await AsAssistant(factory, owner, p => p.ReadContextAsync(true, default))).GarminWeeks.ShouldBeNull();
+        options.GarminAssistantRunnerId = owner.RunnerId;
+        var package = await Json(await owner.Client.GetAsync(url));
+        var context = package.GetProperty("context");
+        context.GetProperty("garminWeeks").GetArrayLength().ShouldBe(1);
+        context.GetRawText().ShouldNotContain("Synthetic recovery signal");
+        var assistant = await AsAssistant(factory, owner, p => p.ReadContextAsync(true, default));
+        assistant.GarminWeeks!.Single().WeekStart.ShouldBe(new DateOnly(2026, 10, 5));
+        assistant.LatestReview.ShouldBeNull();
+        assistant.ImportedTraining.ShouldBeNull();
+        await Json(await Consent(owner.Client, false));
+        (await owner.Client.GetAsync(url)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]

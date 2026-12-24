@@ -5748,9 +5748,11 @@ export interface components {
             paceShiftSeconds?: null | number;
             /** @default  */
             summary: string;
+            goalSeconds?: null | number;
+            planStamp?: null | string;
         };
         /** @enum {unknown} */
-        CoachChangeKind: "None" | "LighterWeek" | "EasyInstead" | "Paces";
+        CoachChangeKind: "None" | "LighterWeek" | "EasyInstead" | "Paces" | "AddDistance" | "MarathonBlock" | "MarathonGoal";
         CoachExportDto: {
             /** Format: uuid */
             planId: string;

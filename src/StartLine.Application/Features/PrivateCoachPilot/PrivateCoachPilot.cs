@@ -19,6 +19,7 @@ public interface IPrivateCoachPilotSettings
 {
     bool Enabled { get; }
     Guid? RunnerId { get; }
+    Guid? GarminAssistantRunnerId => null;
 }
 
 /// <summary>Authenticated, purpose-separated proof; implementations must reject tampering.</summary>
@@ -43,11 +44,21 @@ public sealed record PrivateCoachPilotRevisionDto(Guid Id, DateTimeOffset At, Pi
 public sealed record PrivateCoachPilotCheckInDto(DateOnly Date, SessionType SessionType, CheckInStatus Status,
     int? Effort, PainLevel Pain, double? DistanceKm, double? DurationSeconds);
 public sealed record PrivateCoachPilotUploadDto(DateOnly Date, double DistanceKm, double ElapsedSeconds, int? AverageHeartRate);
+public sealed record AssistantRun(DateOnly Date, double PlannedKm, double DoneKm, DateOnly? DoneOn,
+    double? ShareAboveCap, double? WorkMinutesPlanned, double? WorkMinutesAtPace);
+
+public sealed record AssistantGarminWeek(DateOnly WeekStart, double PlannedKm, double DoneKm,
+    int? RunsMatched, int RunsPlanned, double? LoadRatio, double? RestingHeartRateChange,
+    int HrvOffNights, double? SleepHours, double? EasyPaceAtCap, double? EasyPaceAtCapBefore,
+    IReadOnlyList<AssistantRun> Sessions);
+
 public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent Consent,
     IReadOnlyList<PrivateBenchmarkResult> Benchmarks, PrivateTrainingOutlook Outlook, TrainingPlanDto Plan,
     IReadOnlyList<PrivateCoachPilotRevisionDto> Revisions, IReadOnlyList<PrivateCoachPilotCheckInDto> CheckIns,
     IReadOnlyList<PrivateCoachPilotUploadDto> Uploads, PersonalWeekReview? LatestReview)
 {
+    public IReadOnlyList<AssistantGarminWeek>? GarminWeeks { get; init; }
+
     /// <summary>Owner-app only. Never included in external MCP context, previews or receipts.</summary>
     public PrivateTrainingSnapshot? ImportedTraining { get; init; }
 }
@@ -308,8 +319,23 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today)
             .OrderByDescending(a => a.LocalDate).Take(60).ToListAsync(cancellationToken);
         // Provider-derived Garmin disclosure has not been verified for this pilot. Keep it in the owner app only.
-        var latest = assistant ? null : await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)
-            .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
+        var reviews = db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)
+            .OrderByDescending(w => w.WeekStart).Select(w => w.Review);
+        var latest = assistant ? null : await reviews.FirstOrDefaultAsync(cancellationToken);
+        IReadOnlyList<AssistantGarminWeek>? weeks = null;
+        if (assistant && settings.GarminAssistantRunnerId == access.Runner.Id)
+        {
+            // Keep provider data out of the outlook. Project only numeric watch summaries
+            // from completed reviews for this active plan, never free text or raw traces.
+            var history = await reviews.Take(6).ToListAsync(cancellationToken);
+            weeks = history.OfType<PersonalWeekReview>().Select(w => new AssistantGarminWeek(
+                w.WeekStart, w.Signals.PlannedKm, w.Signals.DoneKm, w.Signals.RunsMatched,
+                w.Signals.RunsPlanned, w.Signals.LoadRatio, w.Signals.RestingHeartRateChange,
+                w.Signals.HrvOffNights, w.Signals.SleepHours, w.Signals.EasyPaceAtCap,
+                w.Signals.EasyPaceAtCapBefore, w.Sessions.Select(s => new AssistantRun(
+                    s.Date, s.PlannedKm, s.DoneKm, s.DoneOn, s.ShareAboveCap,
+                    s.WorkMinutesPlanned, s.WorkMinutesAtPace)).ToArray())).ToArray();
+        }
         PrivateObservedEvidence? observed = null;
         if (!assistant)
         {
@@ -333,7 +359,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
             entries.Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds)).ToList(),
             uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)
-        { ImportedTraining = observed?.Training };
+        { ImportedTraining = observed?.Training, GarminWeeks = weeks };
     }
 
     private static PrivateCoachPilotRevision MakeRevision(Access access, PrivatePrescription revised, Guid id, PilotChangeKind kind,

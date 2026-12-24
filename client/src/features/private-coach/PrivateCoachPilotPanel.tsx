@@ -53,6 +53,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged, resultsReques
   const saved = (at: 'permissions' | 'results' | 'evidence' | 'change') => notice?.at === at && <p role="status" className="private-pilot-saved">{notice.text}</p>
   const [pendingConsent, setPendingConsent] = useState<PrivatePilotConsent | null>(null)
   const permissions = pendingConsent ?? data.consent
+  const [server, setServer] = useState<{ resource: string | null; weeks: number | null } | null>(null)
   const [preview, setPreview] = useState<PrivatePilotPreview | null>(null)
   const [change, setChange] = useState<PrivatePilotChange>({ kind: 'EaseWeek', reason: '' })
   const [result, setResult] = useState({ date: '', distance: '', elapsed: '', effort: '', kind: 'Benchmark' as 'Benchmark' | 'Race' })
@@ -87,10 +88,25 @@ function PilotControls({ data, pilot, today, units, onPlanChanged, resultsReques
     finally { if (pilot.isCurrent()) setBusy(false) }
   }
   const editChange = (next: Partial<PrivatePilotChange>) => { setChange(value => ({ ...value, ...next })); setPreview(null); setNotice(null) }
+  const coachingPackage = (download: boolean) => void perform(async () => {
+    setServer(null)
+    const result = await pilot.run((token, signal) => api.me.privateCoachPilot.assistantPackage(token, signal))
+    if (!pilot.isCurrent() || result.context.planId !== data.planId) return
+    setServer({ resource: result.resource, weeks: result.context.garminWeeks?.length ?? null })
+    if (!download) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(result.context, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'taperday-coaching.json'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+  })
   const consent = (assistantAccess: boolean) => {
     if (busy) return
     const requested = { assistantAccess, autoEase: false }
-    setPreview(null); setPendingConsent(requested)
+    setServer(null); setPreview(null); setPendingConsent(requested)
     void perform(async () => {
       try {
         const next = await pilot.run((token, signal) => api.me.privateCoachPilot.consent(token, requested, signal))
@@ -132,6 +148,18 @@ function PilotControls({ data, pilot, today, units, onPlanChanged, resultsReques
       <p className="field-help">Reviews run automatically. Every change to your paces, sessions or distance needs your acceptance. Assistant access is read and preview only, and you can withdraw it at any time. Synced Strava evidence stays in Taperday and is not included in assistant access.</p>
     </fieldset>
     {saved('permissions')}
+    {data.consent.assistantAccess && !pendingConsent && <details className="private-pilot-section">
+      <summary>Use with ChatGPT</summary>
+      <p className="field-help">Share your plan, check-ins, benchmarks and direct uploads. If enabled for your account, this includes Garmin training, heart rate and sleep summaries. Synced Strava runs are excluded.</p>
+      <button type="button" disabled={busy} onClick={() => coachingPackage(false)}>Check coaching setup</button>
+      {server && <div role="status">
+        {server.resource ? <p style={{ overflowWrap: 'anywhere' }}>Configured MCP URL: <code>{server.resource}</code>. In ChatGPT web, add a custom MCP server with OAuth if available. Sign in and test get_coaching_context to verify the connection.</p>
+          : <p>The MCP server is disabled. You can still download a snapshot.</p>}
+        <p>{server.weeks === null ? 'Garmin sharing is off.' : 'Garmin weekly summaries available: ' + server.weeks}</p>
+      </div>}
+      <p className="field-help">For a one-time review, download and inspect the private JSON before attaching it to a chat. Revoking access cannot recall copies.</p>
+      <button type="button" disabled={busy} onClick={() => coachingPackage(true)}>Download coaching snapshot</button>
+    </details>}
     {data.importedTraining && <details ref={evidenceRef} className="private-pilot-section"><summary>Recent training and recorded efforts ({data.importedTraining.runs})</summary>
       <ImportedTrainingEvidence training={data.importedTraining} units={units} busy={busy}
         onFeedback={(activityId, hardEffort, effort) => void perform(async () => {

@@ -144,6 +144,7 @@ function PilotControls({ data, pilot, today, units, onPlanChanged, resultsReques
     <summary>Private coach controls</summary>
     <p className="field-help">A private pilot for your current plan. The outlook automatically reviews your available recordings and your own effort feedback. Provider data is only available when the service can read it; a missing source is not evidence of a missed run.</p>
     <fieldset disabled={busy} className="private-pilot-permissions"><legend>Permissions</legend>
+      <p className="field-help">If background AI is configured, Taperday may send two weeks of numeric Garmin training and recovery summaries to OpenAI to review a proposed marathon change. You decide whether to apply it on Home.</p>
       <label><input type="checkbox" checked={permissions.assistantAccess} onChange={event => consent(event.target.checked)} /> Allow assistant access to this private coaching context</label>
       <p className="field-help">Reviews run automatically. Every change to your paces, sessions or distance needs your acceptance. Assistant access is read and preview only, and you can withdraw it at any time. Synced Strava evidence stays in Taperday and is not included in assistant access.</p>
     </fieldset>

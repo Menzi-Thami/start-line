@@ -86,16 +86,17 @@ public class RepAnalysisTests
     }
 
     [Fact]
-    public void Lighter_legs_cut_sets_as_well_as_time_and_only_ever_down()
+    public void A_time_trial_keeps_the_session_distance_and_needs_room_for_a_warm_up()
     {
-        var gym = new PrivateSession(Guid.NewGuid(), new DateOnly(2027, 1, 16), SessionType.Strength, "Lower body", 6, null, [],
-            Gym: GymClass.Lower, DurationMinutes: 40, Sets: 8);
-        var lighter = WeeklyOperations.ReduceLowerBody(gym);
+        var paces = new[] { new PrivatePace(PaceZone.Easy, 370, 400), new PrivatePace(PaceZone.Tempo, 320, 330), new PrivatePace(PaceZone.Interval, 290, 300) };
+        var tempo = new PrivateSession(Guid.NewGuid(), new DateOnly(2027, 1, 14), SessionType.Tempo, "Threshold", 7, PaceZone.Tempo,
+            [new PrivateStep(StepKind.Run, 13, null, PaceZone.Tempo, 320, 330, "threshold", 1, [])]);
+        var trial = WeeklyOperations.AsTimeTrial(tempo, paces);
 
-        lighter.Sets.ShouldBe(6);
-        lighter.DurationMinutes.ShouldBe(30);
-        WeeklyProposalRules.IsGymReduction(gym, lighter).ShouldBeTrue();
-        WeeklyProposalRules.IsGymReduction(gym, lighter with { Sets = 9 }).ShouldBeFalse();
-        Should.Throw<DomainException>(() => WeeklyOperations.ReduceLowerBody(gym with { Gym = GymClass.Upper }));
+        trial.DistanceKm.ShouldBe(13);
+        trial.IsTimeTrial.ShouldBeTrue();
+        trial.Steps[1].ShouldBe(trial.Steps[1] with { DistanceKm = 10, Zone = PaceZone.Race, FastestSecondsPerKm = 300, SlowestSecondsPerKm = 320 });
+        Should.Throw<DomainException>(() => WeeklyOperations.AsTimeTrial(tempo with { Steps = [tempo.Steps[0] with { DistanceKm = 11 }] }, paces));
+        Should.Throw<DomainException>(() => WeeklyOperations.AsTimeTrial(tempo with { Type = SessionType.Easy }, paces));
     }
 }

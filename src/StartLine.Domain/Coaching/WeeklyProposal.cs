@@ -41,8 +41,6 @@ public sealed record WeeklyProposal(
 
     public LongRunFormat? LongRun { get; init; }
 
-    public string? FuelGuidance { get; init; }
-
     /// <summary>Why a provider's candidate wasn't used, as a reason code only (never its text).</summary>
     public string? ProviderOutcome { get; init; }
 
@@ -65,7 +63,6 @@ public static class WeeklyOperations
     public const double LongRunStepKm = 2;
     public const double LongRunStepShare = 0.10;
     public const double MaxLongRunKm = 35;
-    public const double LowerBodyShare = 0.75;
 
     public static PrivateSession WithDistance(PrivateSession session, double km)
     {
@@ -106,25 +103,50 @@ public static class WeeklyOperations
                 "If your form or pace slips in the finish, finish easy instead."),
             LongRunFormat.DressRehearsal when total >= 24 => (SessionType.LongRunRacePace, "Race dress rehearsal", 7,
                 [Easy(4, "easy start"), AtRace(Math.Min(16, Math.Round(total - 8)), "marathon pace"), Easy(total - 4 - Math.Min(16, Math.Round(total - 8)), "easy")],
-                "Race kit, race breakfast and only the fuel and drinks you have already tested."),
+                "Race kit, race breakfast and your race-day routine, all as you plan to on the day."),
             _ => throw new DomainException("This long run is too short for that format."),
         };
         return session with { Type = shape.Type, Title = shape.Title, TargetRpe = shape.Rpe, Zone = PaceZone.LongRun, Steps = shape.Steps, Notes = shape.Notes ?? session.Notes };
     }
 
-    /// <summary>Lower-body gym, lighter: reduced load, about a quarter fewer sets and less time, effort at most 5.</summary>
-    public static PrivateSession ReduceLowerBody(PrivateSession gym)
+    /// <summary>
+    /// A quality session rewritten as a 10 km time trial at the same total distance: warm-up, 10 km at 10 km effort,
+    /// cool-down. Explicitly marked as a trial, so the coach reads the result as a benchmark, not a workout.
+    /// </summary>
+    public static PrivateSession AsTimeTrial(PrivateSession session, IReadOnlyList<PrivatePace> paces)
     {
-        ArgumentNullException.ThrowIfNull(gym);
-        if (gym is not { Type: SessionType.Strength, Gym: GymClass.Lower, DurationMinutes: { } minutes })
-            throw new DomainException("Only a lower-body gym session can be reduced.");
-        return gym with
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paces);
+        if (!CanHostTimeTrial(session)) throw new DomainException("Only a future quality run of at least 12 km can become a time trial.");
+        var interval = paces.Single(p => p.Zone == PaceZone.Interval);
+        var tempo = paces.Single(p => p.Zone == PaceZone.Tempo);
+        var easy = paces.Single(p => p.Zone == PaceZone.Easy);
+        var (fast, slow) = (Math.Min(interval.SlowestSecondsPerKm, tempo.FastestSecondsPerKm), Math.Max(interval.SlowestSecondsPerKm, tempo.FastestSecondsPerKm));
+        var around = Math.Round((session.DistanceKm - TimeTrialKm) / 2, 2);
+        return session with
         {
-            ReducedLoad = true,
-            DurationMinutes = Math.Max(5, (int)Math.Round(minutes * LowerBodyShare)),
-            Sets = gym.Sets is { } sets ? Math.Max(1, (int)Math.Round(sets * LowerBodyShare)) : null,
-            TargetRpe = Math.Min(gym.TargetRpe, 5),
+            Type = SessionType.Tempo,
+            Title = "10 km time trial",
+            TargetRpe = 9,
+            Zone = PaceZone.Race,
+            TimeTrial = true,
+            Notes = "Run it evenly and hard. The result decides whether a faster race goal is justified.",
+            Steps =
+            [
+                new PrivateStep(StepKind.WarmUp, around, null, PaceZone.Easy, easy.FastestSecondsPerKm, easy.SlowestSecondsPerKm, "easy, with a few strides", 1, []),
+                new PrivateStep(StepKind.Run, TimeTrialKm, null, PaceZone.Race, fast, slow, "10 km effort, even pacing", 1, []),
+                new PrivateStep(StepKind.CoolDown, Math.Round(session.DistanceKm - TimeTrialKm - around, 2), null, PaceZone.Easy, easy.FastestSecondsPerKm, easy.SlowestSecondsPerKm, "easy", 1, []),
+            ],
         };
+    }
+
+    public const double TimeTrialKm = 10;
+
+    public static bool CanHostTimeTrial(PrivateSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Type is SessionType.Tempo or SessionType.Intervals or SessionType.CruiseIntervals or SessionType.Fartlek
+            or SessionType.RacePace or SessionType.ProgressionRun && !session.IsTimeTrial && session.DistanceKm >= TimeTrialKm + 2;
     }
 
     /// <summary>Minutes of tempo, interval and race-pace running, repeats included.</summary>
@@ -161,7 +183,6 @@ public static class WeeklyProposalRules
         var current = plan.Sessions.ToDictionary(s => s.Id);
         var weekEnd = proposal.ForWeek.AddDays(7);
         var noIncrease = limits.NoIncrease || limits.RecentWeeklyKm is null || limits.RaceDate.DayNumber - proposal.ForWeek.DayNumber < TaperDays;
-        var gym = new HashSet<Guid>();
         foreach (var edit in proposal.Edits)
         {
             if (!current.TryGetValue(edit.SessionId, out var now) || edit.Before.Id != edit.SessionId || edit.After.Id != edit.SessionId)
@@ -171,13 +192,7 @@ public static class WeeklyProposalRules
             if (now.Date <= today || protectedDates.Contains(now.Date) || now.Type == SessionType.Race || edit.After.Date != now.Date
                 || now.Date < proposal.ForWeek || now.Date >= weekEnd)
                 throw new DomainException("A recommendation only changes future, unchanged sessions in its own week.");
-            if (now.Type == SessionType.Strength)
-            {
-                if (!IsGymReduction(now, edit.After)) throw new DomainException("Gym can only be made lighter.");
-                gym.Add(now.Id);
-                continue;
-            }
-
+            if (now.Type == SessionType.Strength) throw new DomainException("The weekly coach doesn't change gym sessions.");
             if (edit.After.Type is SessionType.Strength or SessionType.Race || !edit.After.Steps.All(Finite))
                 throw new DomainException("A run must stay a run, with finite distances and paces.");
             var grew = edit.After.DistanceKm - now.DistanceKm;
@@ -208,16 +223,9 @@ public static class WeeklyProposalRules
         if (runs.Zip(runs.Skip(1)).Any(p => p.Second.Date.DayNumber - p.First.Date.DayNumber == 1 && PrivatePrescription.IsHard(p.First) && PrivatePrescription.IsHard(p.Second)
             && (edits.ContainsKey(p.First.Id) || edits.ContainsKey(p.Second.Id))))
             throw new DomainException("This would put two hard days back to back.");
-        PrescriptionRevision.EnsureOnlyFutureChanged(plan, revised, today, gym);
+        PrescriptionRevision.EnsureOnlyFutureChanged(plan, revised, today);
         return revised;
     }
-
-    public static bool IsGymReduction(PrivateSession before, PrivateSession after) =>
-        before is { Type: SessionType.Strength, Gym: GymClass.Lower, DurationMinutes: { } was }
-        && after is { Type: SessionType.Strength, Gym: GymClass.Lower, DurationMinutes: { } now }
-        && after.Date == before.Date && after.Title == before.Title && now >= 5 && now <= was && after.TargetRpe <= before.TargetRpe
-        && (before.Sets is null ? after.Sets is null : after.Sets is { } s && s >= 1 && s <= before.Sets) && after.TimeTrial == before.TimeTrial
-        && (after.ReducedLoad || !before.ReducedLoad) && after.Steps.Count == 0 && after.Zone is null;
 
     private static bool Finite(PrivateStep step) => step.Kind == StepKind.Repeat
         ? step.Times is >= 2 and <= 30 && step.Steps.All(Finite)

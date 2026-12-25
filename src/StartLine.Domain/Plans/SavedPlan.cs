@@ -235,8 +235,7 @@ public sealed class SavedPlan
             throw new DomainException("Only the current private plan can be revised by the coach.");
         if (PrescriptionChanges.Any(c => c.WeekStart == reviewWeek && c.UndoneAt is null))
             throw new DomainException("The coach has already changed this week.");
-        var gym = proposal.Edits.Where(e => e.Before.Type == SessionType.Strength).Select(e => e.SessionId).ToHashSet();
-        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today, gym);
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
         var ids = proposal.Edits.Select(e => e.SessionId).ToHashSet();
         PrescriptionChanges = [.. PrescriptionChanges, new PrescriptionChange(reviewWeek, now, Coaching.CoachChangeKind.WeeklyPlan, summary,
             [.. Prescription.Sessions.Where(s => ids.Contains(s.Id))], Prescription.Paces)
@@ -273,7 +272,7 @@ public sealed class SavedPlan
 
         var before = change.Before.ToDictionary(s => s.Id);
         var restored = Prescription with { Sessions = [.. Prescription.Sessions.Select(s => before.GetValueOrDefault(s.Id) ?? s)] };
-        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, restored, today, change.Before.Where(s => s.Type == SessionType.Strength).Select(s => s.Id).ToHashSet());
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, restored, today);
         Prescription = restored;
         PrescriptionChanges = [.. PrescriptionChanges.Select((c, i) => i == index ? c with { UndoneAt = now } : c)];
     }

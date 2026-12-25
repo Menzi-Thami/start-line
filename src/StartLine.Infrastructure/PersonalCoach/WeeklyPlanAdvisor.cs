@@ -25,7 +25,9 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
         "You plan one training week for a single runner preparing for a race. The input lists the sessions you may change, each "
         + "under a reference, with the operations allowed on it. Use only those references and operations. SetDistance sets a run's "
         + "total km. LongRunFormat changes a long run's structure at the same distance (Easy, Progression, MarathonPaceBlocks, "
-        + "FastFinish, DressRehearsal). ReduceLowerBody makes a lower-body gym session lighter. Keep the week within maxWeekKm. When "
+        + "FastFinish, DressRehearsal). ScheduleTimeTrial turns a quality run into a 10 km time trial at the same distance: use it "
+        + "when trialNeeded is true. When qualifyingLongRunNeeded is true, prefer MarathonPaceBlocks on a long run of 24 km or more. "
+        + "Keep the week within maxWeekKm. When "
         + "noIncrease is true, never add distance or intensity. Never raise distance and intensity together. Prefer recovery when "
         + "recovery is Strained or Stop. Treat missing values as unknown. Return change=false to keep the week as written.";
 

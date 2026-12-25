@@ -13,8 +13,8 @@ namespace StartLine.Integration.Tests;
 /// <summary>The provider adapter against a fake HTTP handler: the exact outgoing request, and every way an answer can fail.</summary>
 public partial class WeeklyPlanAdvisorTests
 {
-    private static readonly WeeklyPlanRequest Request = new(40, 48, 48, 24, 52.8, false, "Improving", "Building", null, "Good", 28, 60,
-        [new WeeklyPlanSlot("s1", "Wednesday", "Easy", 8, 0, false, ["SetDistance"]), new WeeklyPlanSlot("s2", "Sunday", "LongRun", 24, 0, false, ["SetDistance", "LongRunFormat"])]);
+    private static readonly WeeklyPlanRequest Request = new(40, 48, 48, 24, 52.8, false, "Improving", "Building", null, "Good", 28, true, false, 12,
+        [new WeeklyPlanSlot("s1", "Wednesday", "Easy", 8, 0, ["SetDistance"]), new WeeklyPlanSlot("s2", "Sunday", "LongRun", 24, 0, ["SetDistance", "LongRunFormat"])]);
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
@@ -69,7 +69,7 @@ public partial class WeeklyPlanAdvisorTests
         input.EnumerateObject().Select(p => p.Name).Order().ShouldBe(new[]
         {
             "daysToRace", "decoupling", "endurance", "longestRecentKm", "maxWeekKm", "noIncrease", "recovery", "recoveryObservations",
-            "recentWeeklyKm", "slots", "speed", "toleratedCarbsPerHour", "weekKm",
+            "recentWeeklyKm", "slots", "speed", "trialNeeded", "qualifyingLongRunNeeded", "daysToQualifyingDeadline", "weekKm",
         }.Order());
         Guid().IsMatch(body).ShouldBeFalse();
         body.ShouldNotContain("@");
@@ -116,7 +116,7 @@ public partial class WeeklyPlanAdvisorTests
         Should.Throw<Domain.Common.DomainException>(() => WeeklyPlanEngine.FromCandidate(
             new WeeklyPlanCandidate(true, [new WeeklyPlanCandidateEdit("s1", WeeklyPlanOperation.SetDistance, double.PositiveInfinity, null)]), refs, evidence, assessment, "x"));
         Should.Throw<Domain.Common.DomainException>(() => WeeklyPlanEngine.FromCandidate(
-            new WeeklyPlanCandidate(true, [new WeeklyPlanCandidateEdit("s1", WeeklyPlanOperation.ReduceLowerBody, null, null)]), refs, evidence, assessment, "x"));
+            new WeeklyPlanCandidate(true, [new WeeklyPlanCandidateEdit("s1", WeeklyPlanOperation.ScheduleTimeTrial, null, null)]), refs, evidence, assessment, "x"));
         WeeklyPlanEngine.FromCandidate(new WeeklyPlanCandidate(true, [new WeeklyPlanCandidateEdit("s1", WeeklyPlanOperation.SetDistance, 9, null)]),
             refs, evidence, assessment, "x").Source.ShouldBe(ProposalSource.Provider);
     }

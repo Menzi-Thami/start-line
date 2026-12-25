@@ -4,41 +4,6 @@ using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Coaching;
 
-/// <summary>What one fuelled run recorded. Every value is optional: missing is unknown, never zero.</summary>
-/// <param name="CarbsFromFoodGrams">Gels, chews and food.</param>
-/// <param name="CarbsFromDrinkGrams">Carbohydrate inside drinks, counted once here and never again from the fluid.</param>
-/// <param name="FluidMillilitres">All fluid drunk, plain and carbohydrate drinks together.</param>
-/// <param name="SodiumMilligramsPerLitre">Concentration of the fluid drunk, when that is how the product is labelled.</param>
-/// <param name="SodiumMilligrams">Total sodium from capsules or food, added to what the fluid held.</param>
-/// <param name="GutComfortable">False when the runner reports stomach trouble.</param>
-public sealed record FuelLog(DateOnly Date, double DurationMinutes, double? CarbsFromFoodGrams, double? CarbsFromDrinkGrams,
-    double? FluidMillilitres, double? SodiumMilligramsPerLitre, double? SodiumMilligrams, bool? GutComfortable, bool? Cramps, bool? Hot);
-
-/// <summary>Observed hourly intake for one run. Null where the runner didn't say.</summary>
-public sealed record FuelIntake(DateOnly Date, double Hours, double? CarbsPerHour, double? FluidPerHour, double? SodiumPerHour, bool? Tolerated)
-{
-    public static FuelIntake Observe(FuelLog log)
-    {
-        ArgumentNullException.ThrowIfNull(log);
-        if (!double.IsFinite(log.DurationMinutes) || log.DurationMinutes <= 0)
-            throw new Common.DomainException("A fuel log needs the run's duration.");
-        var hours = log.DurationMinutes / 60;
-        static bool Known(double? value) => value is { } v && double.IsFinite(v) && v >= 0;
-        double? carbs = Known(log.CarbsFromFoodGrams) || Known(log.CarbsFromDrinkGrams)
-            ? ((Known(log.CarbsFromFoodGrams) ? log.CarbsFromFoodGrams!.Value : 0) + (Known(log.CarbsFromDrinkGrams) ? log.CarbsFromDrinkGrams!.Value : 0)) / hours
-            : null;
-        double? fluid = Known(log.FluidMillilitres) ? log.FluidMillilitres!.Value / hours : null;
-        double? sodiumFromFluid = Known(log.FluidMillilitres) && Known(log.SodiumMilligramsPerLitre)
-            ? log.FluidMillilitres!.Value / 1000 * log.SodiumMilligramsPerLitre!.Value : null;
-        double? sodium = sodiumFromFluid is null && !Known(log.SodiumMilligrams) ? null
-            : ((sodiumFromFluid ?? 0) + (Known(log.SodiumMilligrams) ? log.SodiumMilligrams!.Value : 0)) / hours;
-        bool? tolerated = log.GutComfortable is null ? null : log.GutComfortable == true && log.Cramps != true;
-        return new FuelIntake(log.Date, Math.Round(hours, 2), Round(carbs), Round(fluid), Round(sodium), tolerated);
-    }
-
-    private static double? Round(double? value) => value is { } v ? Math.Round(v) : null;
-}
-
 public enum RecoveryState { Unknown, Good, Strained, Stop }
 
 public enum SpeedStatus { Unknown, Struggling, Holding, Improving }
@@ -57,12 +22,8 @@ public sealed record EnduranceRead(EnduranceStatus Status, double? RecentWeeklyK
 public sealed record RecoveryRead(RecoveryState Status, int Observations, double? RestingHeartRateChange, int HrvOffNights, double? SleepHours,
     double? LoadRatio, IReadOnlyList<string> Reasons);
 
-public sealed record StrengthRead(int LowerBodySessions, IReadOnlyList<Guid> ClashingLowerBody, string Summary);
-
-public sealed record FuelRead(FuelIntake? LatestTolerated, int Logs, string Summary);
-
-/// <summary>The five reads a coach takes before changing next week.</summary>
-public sealed record WeeklyAssessment(SpeedRead Speed, EnduranceRead Endurance, RecoveryRead Recovery, FuelRead Fuel, StrengthRead Strength)
+/// <summary>The three reads a coach takes before changing next week: speed, endurance and recovery.</summary>
+public sealed record WeeklyAssessment(SpeedRead Speed, EnduranceRead Endurance, RecoveryRead Recovery)
 {
     public IReadOnlyList<string> Coverage { get; init; } = [];
 }
@@ -82,8 +43,6 @@ public sealed record WeeklyEvidence(
     IReadOnlySet<DateOnly> ProtectedDates,
     int GoalSeconds)
 {
-    public IReadOnlyList<FuelLog> Fuel { get; init; } = [];
-
     /// <summary>Longest run of an earlier training cycle, kept apart from recent load.</summary>
     public double? HistoricalLongestKm { get; init; }
 
@@ -92,7 +51,7 @@ public sealed record WeeklyEvidence(
     public PrivateSession Race => Plan.Sessions.Single(s => s.Type == SessionType.Race);
 }
 
-/// <summary>Pure reads of speed, endurance, recovery, fuel and strength. No clock and no I/O.</summary>
+/// <summary>Pure reads of speed, endurance and recovery. No clock and no I/O.</summary>
 public static class WeeklyAssessments
 {
     public const int MinimumRecoveryObservations = 5;
@@ -111,7 +70,7 @@ public static class WeeklyAssessments
         if (runs.Count == 0) coverage.Add("No watch runs were available for the last four weeks.");
         var recovery = evidence.Recovery.Where(r => r.Date >= windowStart && r.Date < evidence.ForWeek).ToList();
         if (recovery.Count < MinimumRecoveryObservations) coverage.Add("Too few sleep, HRV or resting heart rate readings to compare with your usual.");
-        return new WeeklyAssessment(Speed(reviews), Endurance(evidence, runs), Recovery(evidence, reviews, recovery), Fuel(evidence), Strength(evidence))
+        return new WeeklyAssessment(Speed(reviews), Endurance(evidence, runs), Recovery(evidence, reviews, recovery))
         {
             Coverage = coverage,
         };
@@ -241,28 +200,6 @@ public static class WeeklyAssessments
             if (status == RecoveryState.Good) status = RecoveryState.Strained;
         }
         return new RecoveryRead(status, recovery.Count, signals?.RestingHeartRateChange, signals?.HrvOffNights ?? 0, signals?.SleepHours, signals?.LoadRatio, reasons);
-    }
-
-    private static FuelRead Fuel(WeeklyEvidence evidence)
-    {
-        var intakes = evidence.Fuel.Where(f => f.Date < evidence.ForWeek && f.DurationMinutes > 0).OrderByDescending(f => f.Date).Select(FuelIntake.Observe).ToList();
-        var tolerated = intakes.FirstOrDefault(i => i.Tolerated == true && i.CarbsPerHour is not null);
-        var summary = intakes.Count == 0 ? "No fuelling logged yet. Log what you take on long runs to build a tested race-day plan."
-            : tolerated is null ? "Your logged fuelling hasn't yet had a comfortable run to build on."
-            : string.Create(CultureInfo.InvariantCulture, $"Tolerated {tolerated.CarbsPerHour:0} g carbohydrate an hour on {tolerated.Date:d MMM}.");
-        return new FuelRead(tolerated, intakes.Count, summary);
-    }
-
-    private static StrengthRead Strength(WeeklyEvidence evidence)
-    {
-        var week = evidence.Plan.Sessions.Where(s => s.Date >= evidence.ForWeek && s.Date < evidence.ForWeek.AddDays(7)).ToList();
-        var lower = week.Where(s => s.Type == SessionType.Strength && s.Gym == GymClass.Lower).ToList();
-        var key = week.Where(s => s.Type != SessionType.Strength && (PrivatePrescription.IsHard(s) || IsLong(s.Type))).Select(s => s.Date).ToHashSet();
-        var clashing = lower.Where(g => key.Contains(g.Date.AddDays(1)) || key.Contains(g.Date)).Select(g => g.Id).ToList();
-        var summary = lower.Count == 0 ? "No lower-body gym next week."
-            : clashing.Count == 0 ? $"{lower.Count} lower-body gym session(s) next week, away from key runs."
-            : $"{clashing.Count} lower-body gym session(s) fall on or the day before a key run.";
-        return new StrengthRead(lower.Count, clashing, summary);
     }
 
     public static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;

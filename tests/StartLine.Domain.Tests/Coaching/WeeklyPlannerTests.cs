@@ -26,17 +26,29 @@ public class WeeklyPlannerTests
 
     private sealed record Week(PrivatePrescription Plan, PrivateSession Long, PrivateSession Easy, PrivateSession Quality, PrivateSession LegDay);
 
-    /// <summary>A 48 km week by default: Tue intervals 10, Wed easy 8, Fri easy 6, Sun long 24, lower-body gym on Saturday.</summary>
-    private static Week FortyEight(double longKm = 24, DateOnly? monday = null, IEnumerable<PrivateSession>? extra = null)
+    /// <summary>
+    /// A 48 km week by default: Tue intervals 10, Wed easy 8, Fri easy 6, Sun long 24, lower-body gym on Saturday. With
+    /// <paramref name="benchmarks"/> the plan already holds both qualifying sessions later on, so nothing needs scheduling.
+    /// </summary>
+    private static Week FortyEight(double longKm = 24, DateOnly? monday = null, IEnumerable<PrivateSession>? extra = null, bool benchmarks = true, double qualityKm = 10)
     {
         var m = monday ?? Monday;
-        var quality = Run(m.AddDays(1), SessionType.Intervals, 10, PaceZone.Interval, 8, "Intervals");
+        var quality = Run(m.AddDays(1), SessionType.Intervals, qualityKm, PaceZone.Interval, 8, "Intervals");
+        PrivateSession[] later = benchmarks
+            ?
+            [
+                new(Guid.NewGuid(), Monday.AddDays(17), SessionType.Tempo, "Thursday benchmark", 9, PaceZone.Race,
+                    [new PrivateStep(StepKind.Run, 10, null, PaceZone.Race, 300, 310, "10 km effort", 1, [])], TimeTrial: true),
+                new(Guid.NewGuid(), Monday.AddDays(27), SessionType.LongRunRacePace, "Long run at marathon pace", 6, PaceZone.LongRun,
+                    [new PrivateStep(StepKind.Run, 14, null, PaceZone.LongRun, 365, 395, "easy", 1, []), new PrivateStep(StepKind.Run, 12, null, PaceZone.Race, 330, 335, "marathon pace", 1, [])]),
+            ]
+            : [];
         var easy = Run(m.AddDays(2), SessionType.Easy, 8, PaceZone.Easy);
         var friday = Run(m.AddDays(4), SessionType.Easy, 6, PaceZone.Easy);
         var longRun = Run(m.AddDays(6), SessionType.LongRun, longKm, PaceZone.LongRun, 4, "Long run");
         var legs = Gym(m.AddDays(5), GymClass.Lower);
         var race = Run(RaceDay, SessionType.Race, 42.195, PaceZone.Race, 9, "Race");
-        return new Week(Paces with { Sessions = [quality, easy, friday, longRun, legs, Gym(m, GymClass.Upper), .. extra ?? [], race] }, longRun, easy, quality, legs);
+        return new Week(Paces with { Sessions = [quality, easy, friday, longRun, legs, Gym(m, GymClass.Upper), .. later, .. extra ?? [], race] }, longRun, easy, quality, legs);
     }
 
     private static PersonalRun Recorded(DateOnly date, double km, int firstHalfHr = 140, int secondHalfHr = 140)
@@ -80,7 +92,7 @@ public class WeeklyPlannerTests
     }
 
     [Fact]
-    public void Coordinated_preview_grows_48_to_51_km_with_the_long_run_and_one_easy_km_and_lighter_legs()
+    public void Coordinated_preview_grows_48_to_51_km_with_the_long_run_and_one_easy_km_and_leaves_gym_alone()
     {
         var week = FortyEight();
         var (proposal, limits) = Plan(Evidence(week));
@@ -90,9 +102,7 @@ public class WeeklyPlannerTests
         proposal.WeekKmAfter.ShouldBe(51);
         proposal.Edits.Single(e => e.SessionId == week.Long.Id).After.DistanceKm.ShouldBe(26);
         proposal.Edits.Single(e => e.SessionId == week.Easy.Id).After.DistanceKm.ShouldBe(9);
-        var legs = proposal.Edits.Single(e => e.SessionId == week.LegDay.Id).After;
-        legs.ReducedLoad.ShouldBeTrue();
-        legs.DurationMinutes.ShouldBe(30);
+        proposal.Edits.ShouldNotContain(e => e.Before.Type == SessionType.Strength);
         proposal.Edits.ShouldNotContain(e => e.SessionId == week.Quality.Id);
 
         var revised = WeeklyProposalRules.Apply(week.Plan, proposal, Today, new HashSet<DateOnly>(), limits);
@@ -134,7 +144,7 @@ public class WeeklyPlannerTests
     public void Unreachable_goal_surfaces_the_missing_qualifying_sessions()
     {
         var trial = Run(Monday.AddDays(3), SessionType.Tempo, 5, PaceZone.Race, 9, "5 km time trial");
-        var week = FortyEight(22.5, extra: [trial]);
+        var week = FortyEight(22.5, extra: [trial], benchmarks: false);
         var evidence = Evidence(week);
         var goal = WeeklyPlanner.Goal(evidence, WeeklyAssessments.Assess(evidence));
 
@@ -234,19 +244,6 @@ public class WeeklyPlannerTests
     }
 
     [Fact]
-    public void Fuel_units_are_hourly_and_drinks_count_once()
-    {
-        var intake = FuelIntake.Observe(new FuelLog(Today, 120, 80, 40, 1000, 500, null, true, false, null));
-
-        intake.CarbsPerHour.ShouldBe(60);
-        intake.FluidPerHour.ShouldBe(500);
-        intake.SodiumPerHour.ShouldBe(250);
-        intake.Tolerated.ShouldBe(true);
-        FuelIntake.Observe(new FuelLog(Today, 60, null, null, null, null, null, null, null, null)).CarbsPerHour.ShouldBeNull();
-        FuelIntake.Observe(new FuelLog(Today, 60, 0, null, null, null, null, null, null, null)).CarbsPerHour.ShouldBe(0);
-    }
-
-    [Fact]
     public void Unknown_sessions_and_non_finite_values_reject_the_whole_candidate()
     {
         var week = FortyEight();
@@ -311,14 +308,66 @@ public class WeeklyPlannerTests
     }
 
     [Fact]
-    public void Gym_changes_stay_protected_outside_an_approved_recommendation()
+    public void The_weekly_coach_never_edits_gym()
     {
         var week = FortyEight();
-        var lighter = week.Plan with { Sessions = [.. week.Plan.Sessions.Select(s => s.Id == week.LegDay.Id ? WeeklyOperations.ReduceLowerBody(s) : s)] };
+        var (proposal, limits) = Plan(Evidence(week));
+        var lighter = week.LegDay with { DurationMinutes = 30, ReducedLoad = true };
+        var withGym = proposal! with { Edits = [.. proposal.Edits, new SessionEdit(week.LegDay.Id, week.LegDay, lighter, "gym")] };
 
-        Should.Throw<DomainException>(() => PrescriptionRevision.EnsureOnlyFutureChanged(week.Plan, lighter, Today));
-        PrescriptionRevision.EnsureOnlyFutureChanged(week.Plan, lighter, Today, new HashSet<Guid> { week.LegDay.Id });
-        Should.Throw<DomainException>(() => PrescriptionRevision.EnsureOnlyFutureChanged(week.Plan, lighter, week.LegDay.Date, new HashSet<Guid> { week.LegDay.Id }));
+        Should.Throw<DomainException>(() => WeeklyProposalRules.Apply(week.Plan, withGym, Today, new HashSet<DateOnly>(), limits));
+        var changed = week.Plan with { Sessions = [.. week.Plan.Sessions.Select(s => s.Id == week.LegDay.Id ? lighter : s)] };
+        Should.Throw<DomainException>(() => PrescriptionRevision.EnsureOnlyFutureChanged(week.Plan, changed, Today));
+    }
+
+    [Fact]
+    public void A_missing_time_trial_is_scheduled_in_place_of_a_quality_run_at_the_same_distance()
+    {
+        var week = FortyEight(benchmarks: false, qualityKm: 14);
+        var (proposal, limits) = Plan(Evidence(week));
+
+        var edit = proposal.ShouldNotBeNull().Edits.Single();
+        edit.SessionId.ShouldBe(week.Quality.Id);
+        edit.After.IsTimeTrial.ShouldBeTrue();
+        edit.After.TimeTrial.ShouldBe(true);
+        edit.After.DistanceKm.ShouldBe(14);
+        edit.After.Steps.ShouldContain(s => s.Zone == PaceZone.Race && s.DistanceKm == 10);
+        proposal.WeekKmAfter.ShouldBe(proposal.WeekKmBefore);
+        proposal.Goal.Gaps.ShouldNotContain(g => g.Contains("10 km time trial", StringComparison.Ordinal));
+        WeeklyProposalRules.Apply(week.Plan, proposal, Today, new HashSet<DateOnly>(), limits).Sessions.Single(s => s.Id == week.Quality.Id).IsTimeTrial.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_missing_marathon_pace_long_run_is_scheduled_on_a_long_run_of_24_km()
+    {
+        var week = FortyEight(benchmarks: false, extra:
+        [
+            new(Guid.NewGuid(), Monday.AddDays(17), SessionType.Tempo, "Benchmark", 9, PaceZone.Race,
+                [new PrivateStep(StepKind.Run, 10, null, PaceZone.Race, 300, 310, "10 km effort", 1, [])], TimeTrial: true),
+        ]);
+        var (proposal, _) = Plan(Evidence(week));
+
+        var edit = proposal.ShouldNotBeNull().Edits.Single();
+        edit.SessionId.ShouldBe(week.Long.Id);
+        edit.After.Type.ShouldBe(SessionType.LongRunRacePace);
+        edit.After.DistanceKm.ShouldBe(24);
+        WeeklyOperations.WorkMinutes(edit.After).ShouldBeGreaterThanOrEqualTo(WeeklyPlanner.QualifyingWorkMinutes);
+        proposal.LongRun.ShouldBe(LongRunFormat.MarathonPaceBlocks);
+    }
+
+    [Fact]
+    public void Benchmarks_wait_for_recovery_and_stop_at_the_assessment_deadline()
+    {
+        var week = FortyEight(benchmarks: false, qualityKm: 14);
+        var sore = Plan(Evidence(week, feedback: [new PersonalFeedback(Today.AddDays(-1), 4, false, SessionType.Easy) { Soreness = LegSoreness.Heavy }]));
+        sore.Proposal.ShouldNotBeNull().Edits.ShouldNotContain(e => e.After.IsTimeTrial);
+
+        var late = RaceDay.AddDays(-27).AddDays(-(int)RaceDay.AddDays(-27).DayOfWeek + 1);
+        var lateWeek = FortyEight(monday: late, benchmarks: false, qualityKm: 14);
+        var evidence = Evidence(lateWeek, forWeek: late, today: late.AddDays(-1));
+        var assessment = WeeklyAssessments.Assess(evidence);
+        WeeklyPlanner.Benchmark(evidence, assessment, WeeklyPlanner.Limits(evidence, assessment),
+            [.. lateWeek.Plan.Sessions.Where(s => s.Date >= late && s.Date < late.AddDays(7))]).ShouldBeNull();
     }
 
     [Theory]

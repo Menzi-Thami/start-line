@@ -58,8 +58,14 @@ public static class WeeklyPlanner
             foreach (var session in week.Where(s => edits.All(e => e.SessionId != s.Id)))
                 if (lighter.Sessions.Single(s => s.Id == session.Id) is var shorter && !PrescriptionRevision.Same(session, shorter))
                     edits.Add(new SessionEdit(session.Id, session, shorter, "Easy and long running 15% shorter while you recover."));
-            foreach (var gym in week.Where(s => s.Type == SessionType.Strength && s.Gym == GymClass.Lower))
-                edits.Add(new SessionEdit(gym.Id, gym, WeeklyOperations.ReduceLowerBody(gym), "Lighter legs work while you recover."));
+        }
+        else if (Benchmark(evidence, assessment, limits, week) is { } benchmark)
+        {
+            // A missing qualifying session comes first: it replaces an existing session, so the week doesn't grow.
+            edits.Add(benchmark);
+            rationale.Add(benchmark.Reason);
+            rationale.Add(assessment.Speed.Summary);
+            if (benchmark.After.Type == SessionType.LongRunRacePace) format = LongRunFormat.MarathonPaceBlocks;
         }
         else if (!limits.NoIncrease && latest is { Verdict: PersonalVerdict.Progress } && evidence.Reviews.Count(r => r.Verdict == PersonalVerdict.Progress) >= 2)
         {
@@ -97,17 +103,11 @@ public static class WeeklyPlanner
 
             if (edits.Count > 0)
             {
-                var keyDates = edits.Where(e => e.After.Type != SessionType.Strength && (WeeklyAssessments.IsLong(e.After.Type) || PrivatePrescription.IsHard(e.After)))
-                    .Select(e => e.After.Date).ToHashSet();
-                foreach (var gym in week.Where(s => s.Type == SessionType.Strength && s.Gym == GymClass.Lower
-                    && (keyDates.Contains(s.Date.AddDays(1)) || keyDates.Contains(s.Date)) && !s.ReducedLoad))
-                    edits.Add(new SessionEdit(gym.Id, gym, WeeklyOperations.ReduceLowerBody(gym), "Lighter legs work the day before a bigger long run."));
                 rationale.Add(assessment.Endurance.Summary);
                 rationale.Add(assessment.Speed.Summary);
             }
         }
 
-        var goal = Goal(evidence, assessment);
         var uncertainty = assessment.Coverage.ToList();
         if (limits.NoIncrease && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained))
             uncertainty.Add(evidence.Race.Date.DayNumber - evidence.ForWeek.DayNumber < WeeklyProposalRules.TaperDays
@@ -116,12 +116,13 @@ public static class WeeklyPlanner
         if (edits.Count == 0) return null;
 
         var after = evidence.Plan with { Sessions = [.. evidence.Plan.Sessions.Select(s => edits.SingleOrDefault(e => e.SessionId == s.Id)?.After ?? s)] };
+        // The outlook is read on the plan as it would be: a benchmark this proposal schedules is no longer a gap.
+        var goal = Goal(evidence with { Plan = after }, assessment);
         return new WeeklyProposal(WeeklyProposal.CurrentVersion, evidence.ForWeek, planStamp, EvidenceStamp(evidence), ProposalSource.Rules,
             evidence.ForWeek.AddDays(ExpiryDays), rationale.Distinct().ToList(), uncertainty, goal, edits,
             WeekKm(evidence.Plan, evidence.ForWeek), WeekKm(after, evidence.ForWeek))
         {
             LongRun = format,
-            FuelGuidance = FuelGuidance(assessment, edits),
         };
     }
 
@@ -138,7 +139,7 @@ public static class WeeklyPlanner
         if (lastWasQuality || assessment.Recovery.Status != RecoveryState.Good || assessment.Endurance.Status is EnduranceStatus.Unknown or EnduranceStatus.Fading
             || assessment.Speed.Status is SpeedStatus.Unknown or SpeedStatus.Struggling)
             return LongRunFormat.Easy;
-        if (days is >= RehearsalFromDays and <= RehearsalToDays && longRun.DistanceKm >= 24 && assessment.Fuel.LatestTolerated is not null)
+        if (days is >= RehearsalFromDays and <= RehearsalToDays && longRun.DistanceKm >= 24)
             return LongRunFormat.DressRehearsal;
         if (assessment.Endurance.Status == EnduranceStatus.Durable && assessment.Speed.Status == SpeedStatus.Improving)
             return longRun.DistanceKm >= 20 ? LongRunFormat.MarathonPaceBlocks
@@ -176,10 +177,7 @@ public static class WeeklyPlanner
 
         if (Math.Abs(race.DistanceKm - 42.195) < 0.1)
         {
-            var remaining = evidence.Plan.Sessions.Where(s => s.Date >= evidence.Today && s.Date <= deadline).ToList();
-            var trial = remaining.Any(s => s.IsTimeTrial
-                && s.Steps.Any(x => x.Zone == PaceZone.Race && x.DistanceKm >= QualifyingTrialKm));
-            var longRun = remaining.Any(s => s.Type == SessionType.LongRunRacePace && s.DistanceKm >= QualifyingLongRunKm && WeeklyOperations.WorkMinutes(s) >= QualifyingWorkMinutes);
+            var (trial, longRun) = Qualifying(evidence, deadline);
             if (!trial) gaps.Add(string.Create(CultureInfo.InvariantCulture, $"No {QualifyingTrialKm:0} km time trial is scheduled before {deadline:d MMM}, so a faster goal can't be confirmed."));
             if (!longRun) gaps.Add(string.Create(CultureInfo.InvariantCulture, $"No {QualifyingLongRunKm:0} km long run with {QualifyingWorkMinutes:0} minutes at marathon pace is scheduled before {deadline:d MMM}."));
             if ((!trial || !longRun) && deadline.DayNumber - evidence.Today.DayNumber >= 14 && assessment.Recovery.Status == RecoveryState.Good)
@@ -208,6 +206,52 @@ public static class WeeklyPlanner
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
     }
 
+    /// <summary>
+    /// Whether the two sessions a faster marathon goal needs are covered before the assessment deadline: a 10 km time
+    /// trial and a 24 km long run with 30 minutes at marathon pace. Each is covered when it's still scheduled, or was
+    /// done in one of the last two reviews.
+    /// </summary>
+    public static (bool Trial, bool LongRun) Qualifying(WeeklyEvidence evidence, DateOnly deadline)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        var remaining = evidence.Plan.Sessions.Where(s => s.Date >= evidence.Today && s.Date <= deadline).ToList();
+        var recent = evidence.Reviews.OrderByDescending(r => r.WeekStart).Take(2).ToList();
+        var trial = remaining.Any(s => s.IsTimeTrial && s.Steps.Any(x => x.Zone == PaceZone.Race && x.DistanceKm >= QualifyingTrialKm))
+            || recent.Any(r => r.TimeTrial is { Metres: >= (int)(QualifyingTrialKm * 1000) });
+        var longRun = remaining.Any(s => s.Type == SessionType.LongRunRacePace && s.DistanceKm >= QualifyingLongRunKm && WeeklyOperations.WorkMinutes(s) >= QualifyingWorkMinutes)
+            || recent.SelectMany(r => r.Sessions).Any(o => o.DoneKm >= QualifyingLongRunKm && o.WorkMinutesPlanned >= QualifyingWorkMinutes
+                && o.WorkMinutesAtPace >= 0.9 * o.WorkMinutesPlanned);
+        return (trial, longRun);
+    }
+
+    /// <summary>
+    /// Schedules a missing qualifying session in place of one already in next week: a quality run of 12 km or more becomes
+    /// the 10 km time trial, or a long run of 24 km or more gets marathon-pace blocks. Only for a marathon, before the
+    /// assessment deadline, when recovery is good and nothing argues against more intensity. The runner still accepts it.
+    /// </summary>
+    public static SessionEdit? Benchmark(WeeklyEvidence evidence, WeeklyAssessment assessment, ProposalLimits limits, IReadOnlyList<PrivateSession> week)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentNullException.ThrowIfNull(assessment);
+        ArgumentNullException.ThrowIfNull(limits);
+        ArgumentNullException.ThrowIfNull(week);
+        var deadline = evidence.Race.Date.AddDays(-AssessmentDeadlineDays);
+        if (limits.NoIncrease || assessment.Recovery.Status != RecoveryState.Good || Math.Abs(evidence.Race.DistanceKm - 42.195) > 0.1 || evidence.ForWeek > deadline)
+            return null;
+        var (trial, longRun) = Qualifying(evidence, deadline);
+        if (!trial && assessment.Speed.Status is not SpeedStatus.Struggling
+            && week.FirstOrDefault(s => s.Date <= deadline && WeeklyOperations.CanHostTimeTrial(s)) is { } host)
+            return new SessionEdit(host.Id, host, WeeklyOperations.AsTimeTrial(host, evidence.Plan.Paces),
+                string.Create(CultureInfo.InvariantCulture, $"Scheduled a 10 km time trial in place of {host.Title}: a faster goal needs one before {deadline:d MMM}."));
+        if (!longRun && assessment.Endurance.Status is EnduranceStatus.Building or EnduranceStatus.Durable && !LastLongRunWasQuality(evidence)
+            && week.FirstOrDefault(s => s.Date <= deadline && s.Type == SessionType.LongRun && s.DistanceKm >= QualifyingLongRunKm) is { } run
+            && WeeklyOperations.AsLongRun(run, LongRunFormat.MarathonPaceBlocks, evidence.Plan.Paces) is var shaped
+            && WeeklyOperations.WorkMinutes(shaped) >= QualifyingWorkMinutes)
+            return new SessionEdit(run.Id, run, shaped,
+                string.Create(CultureInfo.InvariantCulture, $"Marathon-pace blocks in this long run, same distance: a faster goal needs {QualifyingWorkMinutes:0} minutes at marathon pace on a long run before {deadline:d MMM}."));
+        return null;
+    }
+
     private static IEnumerable<PrivateSession> Eligible(WeeklyEvidence evidence) =>
         evidence.Plan.Sessions.Where(s => s.Date > evidence.Today && s.Date >= evidence.ForWeek && s.Date < evidence.ForWeek.AddDays(7)
             && s.Type != SessionType.Race && !evidence.ProtectedDates.Contains(s.Date)).OrderBy(s => s.Date);
@@ -217,14 +261,5 @@ public static class WeeklyPlanner
         var lastWeek = evidence.ForWeek.AddDays(-7);
         return evidence.Plan.Sessions.Any(s => s.Date >= lastWeek && s.Date < evidence.ForWeek
             && s.Type is SessionType.LongRunFastFinish or SessionType.LongRunRacePace);
-    }
-
-    private static string? FuelGuidance(WeeklyAssessment assessment, List<SessionEdit> edits)
-    {
-        var longRun = edits.Select(e => e.After).FirstOrDefault(s => WeeklyAssessments.IsLong(s.Type));
-        if (longRun is null || longRun.DistanceKm < 18) return null;
-        return assessment.Fuel.LatestTolerated is { CarbsPerHour: { } carbs }
-            ? string.Create(CultureInfo.InvariantCulture, $"Fuel the long run as you did on {assessment.Fuel.LatestTolerated.Date:d MMM}: about {carbs:0} g carbohydrate an hour, which you tolerated. Change one thing at a time.")
-            : "Practise fuelling on the long run and log what you took, so race day uses only what you've tested.";
     }
 }

@@ -31,6 +31,9 @@ async function setup(page: Page) {
       data = { ...data, importedTraining: privateTrainingFixture() }
       return route.fulfill({ json: data })
     }
+    if (path.endsWith('/assistant-package')) return route.fulfill({ json: {
+      resource: 'https://coach.example.test/mcp/coach', context: { planId: data.planId, garminWeeks: [] },
+    } })
     if (path.endsWith('/consent')) {
       if (failConsent) {
         failConsent = false
@@ -139,6 +142,7 @@ test('permission stays visibly pending, rolls back on failure and saves on retry
   await page.goto(fixture)
   await page.getByText('Private coach controls').click()
   const access = page.getByRole('checkbox', { name: /Allow assistant access/ })
+  await expect(page.getByText('Use with ChatGPT')).toHaveCount(0)
   state.failNextConsent()
   const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/private-coach-pilot/consent'))
   await access.check()
@@ -153,6 +157,15 @@ test('permission stays visibly pending, rolls back on failure and saves on retry
   await expect(access).toBeChecked()
   await expect(access).toBeEnabled()
   await expect(page.getByText('Saved. Assistant access is on.', { exact: true })).toBeVisible()
+  await page.getByText('Use with ChatGPT').click()
+  await page.getByRole('button', { name: 'Check coaching setup' }).click()
+  await expect(page.getByText('https://coach.example.test/mcp/coach', { exact: true })).toBeVisible()
+  await expect(page.getByText('Garmin weekly summaries available: 0')).toBeVisible()
+  const downloaded = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download coaching snapshot' }).click()
+  expect((await downloaded).suggestedFilename()).toBe('taperday-coaching.json')
+  await access.uncheck()
+  await expect(page.getByText('Use with ChatGPT')).toHaveCount(0)
 })
 
 for (const theme of ['light', 'dark']) test(`empty marathon outlook explains the evidence and opens its form in ${theme} @phone`, async ({ page }, info) => {

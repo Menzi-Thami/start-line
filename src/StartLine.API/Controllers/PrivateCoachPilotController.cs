@@ -19,6 +19,14 @@ public sealed class PrivateCoachPilotController(IPrivateCoachPilot pilot, IPriva
     public async Task<ActionResult<PrivateCoachPilotDto>> Get(CancellationToken cancellationToken) =>
         Ok(await pilot.ReadContextAsync(false, cancellationToken));
 
+    [HttpGet("assistant-package")]
+    public async Task<IActionResult> AssistantPackage(CancellationToken cancellationToken)
+    {
+        var context = await pilot.ReadContextAsync(true, cancellationToken);
+        var mcp = HttpContext.RequestServices.GetRequiredService<StartLine.API.Mcp.PrivateCoachMcpOptions>();
+        return Ok(new { resource = mcp.Enabled ? mcp.ResourceUri : null, context });
+    }
+
     [HttpPut("consent")]
     public async Task<ActionResult<PrivateCoachPilotDto>> Consent(PrivateCoachPilotConsentRequest input, CancellationToken cancellationToken) =>
         Ok(await pilot.SetConsentAsync(input, cancellationToken));

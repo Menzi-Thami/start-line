@@ -33,7 +33,8 @@ public sealed class MyCheckInsController(IDispatcher dispatcher) : ControllerBas
     {
         ArgumentNullException.ThrowIfNull(request);
         return Ok(await dispatcher.Send(
-            new SaveCheckInCommand(planId, date, sessionType, request.Status, request.Effort, request.Pain, request.PainArea, request.DistanceKm, request.Duration, request.Note, request.ActualSessionType, request.DistanceUnreported, request.ActivityId, IndependentMetrics: request.IndependentMetrics, ExpectedVersion: request.ExpectedVersion, ExpectMissing: request.ExpectMissing),
+            new SaveCheckInCommand(planId, date, sessionType, request.Status, request.Effort, request.Pain, request.PainArea, request.DistanceKm, request.Duration, request.Note, request.ActualSessionType, request.DistanceUnreported, request.ActivityId, IndependentMetrics: request.IndependentMetrics, ExpectedVersion: request.ExpectedVersion, ExpectMissing: request.ExpectMissing)
+            { Soreness = request.Soreness, Ill = request.Ill, Cramps = request.Cramps },
             cancellationToken));
     }
 
@@ -45,7 +46,8 @@ public sealed class MyCheckInsController(IDispatcher dispatcher) : ControllerBas
         ArgumentNullException.ThrowIfNull(request);
         return Ok(await dispatcher.Send(new SaveCheckInCommand(planId, date, sessionType, request.Status, request.Effort,
             request.Pain, request.PainArea, request.DistanceKm, request.Duration, request.Note, request.ActualSessionType,
-            request.DistanceUnreported, request.ActivityId, id, request.IndependentMetrics, request.ExpectedVersion, request.ExpectMissing), cancellationToken));
+            request.DistanceUnreported, request.ActivityId, id, request.IndependentMetrics, request.ExpectedVersion, request.ExpectMissing)
+        { Soreness = request.Soreness, Ill = request.Ill, Cramps = request.Cramps }, cancellationToken));
     }
 
     [HttpDelete("additional/{id:guid}")]
@@ -78,4 +80,5 @@ public sealed record CheckInRequest(
     string? Note = null,
     SessionType? ActualSessionType = null,
     bool DistanceUnreported = false,
-    Guid? ActivityId = null, bool IndependentMetrics = false, string? ExpectedVersion = null, bool ExpectMissing = false);
+    Guid? ActivityId = null, bool IndependentMetrics = false, string? ExpectedVersion = null, bool ExpectMissing = false,
+    LegSoreness Soreness = LegSoreness.None, bool Ill = false, bool Cramps = false);

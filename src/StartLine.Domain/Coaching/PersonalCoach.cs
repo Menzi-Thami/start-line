@@ -32,7 +32,14 @@ public enum CoachSuggestionStatus
 /// The runner's own word on a run, from a check-in. Optional: it adds to what the watch saw and never replaces it.
 /// <paramref name="Pain"/> means it hurt enough to change the run or stop.
 /// </summary>
-public sealed record PersonalFeedback(DateOnly Date, int? Effort, bool Pain, SessionType? SessionType = null);
+public sealed record PersonalFeedback(DateOnly Date, int? Effort, bool Pain, SessionType? SessionType = null)
+{
+    public LegSoreness Soreness { get; init; }
+
+    public bool Ill { get; init; }
+
+    public bool Cramps { get; init; }
+}
 
 public enum CoachChangeKind
 {
@@ -46,6 +53,12 @@ public enum CoachChangeKind
 
     /// <summary>The Tempo, Interval and Race pace bands move after a time trial (capped per week).</summary>
     Paces,
+    AddDistance,
+    MarathonBlock,
+    MarathonGoal,
+
+    /// <summary>A coordinated set of edits for one week (<see cref="WeeklyProposal"/>), accepted or declined as one.</summary>
+    WeeklyPlan,
 }
 
 /// <summary>A run from the runner's watch: when, how far, the watch's training load and its samples.</summary>
@@ -90,7 +103,11 @@ public sealed record PersonalWeekInput(
 }
 
 public sealed record SessionOutcome(Guid SessionId, DateOnly Date, string Title, double PlannedKm, double DoneKm, DateOnly? DoneOn,
-    double? ShareAboveCap, double? WorkMinutesPlanned, double? WorkMinutesAtPace);
+    double? ShareAboveCap, double? WorkMinutesPlanned, double? WorkMinutesAtPace)
+{
+    /// <summary>Rep by rep, for sessions with two or more work reps and one complete recording.</summary>
+    public RepRead? Reps { get; init; }
+}
 
 public sealed record PersonalSignals(double PlannedKm, double DoneKm, int RunsDone, int RunsPlanned, double AcuteLoad, double ChronicLoad,
     double? LoadRatio, double? RestingHeartRateChange, int HrvOffNights, double? SleepHours, double? EasyPaceAtCap, double? EasyPaceAtCapBefore)
@@ -100,7 +117,7 @@ public sealed record PersonalSignals(double PlannedKm, double DoneKm, int RunsDo
 }
 
 public sealed record CoachChange(CoachChangeKind Kind, DateOnly? WeekStart = null, double? Factor = null, Guid? SessionId = null,
-    int? PaceShiftSeconds = null, string Summary = "")
+    int? PaceShiftSeconds = null, string Summary = "", int? GoalSeconds = null, string? PlanStamp = null)
 {
     public static readonly CoachChange None = new(CoachChangeKind.None);
 }
@@ -124,6 +141,12 @@ public sealed record PersonalWeekReview(DateOnly WeekStart, PersonalVerdict Verd
     public CoachSuggestionStatus Suggestion { get; init; }
 
     public DateTimeOffset? SuggestionAnsweredAt { get; init; }
+
+    /// <summary>The complete recommendation behind a <see cref="CoachChangeKind.WeeklyPlan"/> change.</summary>
+    public WeeklyProposal? Proposal { get; init; }
+
+    /// <summary>How the weekly engine decided, as a reason code (rules_only, provider_used, timeout, …). Null before the engine.</summary>
+    public string? WeeklyOutcome { get; init; }
 
     /// <summary>The Monday of the week the suggestion is for.</summary>
     public DateOnly TargetWeek => WeekStart.AddDays(7);
@@ -210,6 +233,7 @@ public static class PersonalCoach
             }
 
             double? workPlanned = null, workAtPace = null;
+            RepRead? reps = null;
             var work = WorkSteps(session.Steps, 1).ToList();
             if (runs.Count > 0 && work.Count > 0)
             {
@@ -236,6 +260,14 @@ public static class PersonalCoach
                     }
                     else if (held >= WorkShareHeld * wanted)
                         wins.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: work pace held for {held / 60:0} of {wanted / 60:0} min."));
+
+                    // Rep by rep needs one recording: two files can't be lined up into one set of reps.
+                    if (runs.Count == 1 && RepAnalysis.Read(runs[0].Samples, session.Steps) is { } read)
+                    {
+                        reps = read;
+                        if (read.Repeatable)
+                            wins.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: {read.Found} reps within {read.SpreadSeconds:0} s/km of each other."));
+                    }
                 }
             }
 
@@ -251,7 +283,8 @@ public static class PersonalCoach
 
             outcomes.Add(new SessionOutcome(session.Id, session.Date, session.Title, Math.Round(plannedKm, 1), Math.Round(doneKm, 1), movedTo,
                 share is null ? null : Math.Round(share.Value, 2), workPlanned is null ? null : Math.Round(workPlanned.Value, 1),
-                workAtPace is null ? null : Math.Round(workAtPace.Value, 1)));
+                workAtPace is null ? null : Math.Round(workAtPace.Value, 1))
+            { Reps = reps });
         }
 
         // Load: the watch's training load this week against the average of the four weeks before.
@@ -372,7 +405,7 @@ public static class PersonalCoach
 
     /// <summary>Fresh owner feedback can invalidate an older faster-pace suggestion without changing any plan.</summary>
     public static bool FeedbackBlocksProgression(PrivatePrescription plan, IEnumerable<PersonalFeedback> feedback) =>
-        feedback.Where(f => f.SessionType != SessionType.Strength).Any(f => f.Pain
+        feedback.Where(f => f.SessionType != SessionType.Strength).Any(f => f.Pain || f.Ill || f.Cramps || f.Soreness == LegSoreness.Heavy
             || plan.Sessions.Any(s => MatchesFeedback(s, f) && AbovePlannedEffort(s, f)));
 
     private static bool MatchesFeedback(PrivateSession session, PersonalFeedback feedback) =>
@@ -436,7 +469,7 @@ public static class PersonalCoach
         day >= planStart && double.IsFinite(km) && plannedKm > 0 && km >= DoneShare * plannedKm && km <= MaximumMovedDistanceShare * plannedKm;
 
     private static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
-    private static bool IsTimeTrial(PrivateSession s) => s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase);
+    private static bool IsTimeTrial(PrivateSession s) => s.IsTimeTrial;
     private static double? TrialMetres(PrivateSession s) => s.Steps.Where(x => x.Kind == StepKind.Run && x.Zone == PaceZone.Race && x.DistanceKm is not null)
         .Select(x => x.DistanceKm!.Value * 1000).DefaultIfEmpty().Max() is var m and > 0 ? m : null;
 

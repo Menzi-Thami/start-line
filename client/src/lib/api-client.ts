@@ -1,6 +1,8 @@
 import { toTimeSpan } from './format'
 import type {
   PersonalCoach,
+  CoachStatus,
+  CoachCheck,
   PrivateBenchmarkResult,
   PrivateCoachPilot,
   PrivatePilotApplied,
@@ -252,6 +254,7 @@ export const api = {
   // Signed-in calls take the access token explicitly, so this module never holds sign-in state.
   me: {
     privateCoachPilot: {
+      assistantPackage: (token: string, signal?: AbortSignal) => request<{ resource: string | null; context: PrivateCoachPilot & { garminWeeks?: unknown[] | null } }>('/api/v1/me/private-coach-pilot/assistant-package', { signal, cache: 'no-store' }, token),
       recordingFeedback: (token: string, body: { activityId: string; hardEffort: boolean; effort: number | null }, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot/recording-feedback', { method: 'POST', body: JSON.stringify(body), signal }, token),
       removeRecordingFeedback: (token: string, activityId: string, signal?: AbortSignal) => request<PrivateCoachPilot>(`/api/v1/me/private-coach-pilot/recording-feedback/${encodeURIComponent(activityId)}`, { method: 'DELETE', signal }, token),
       get: (token: string, signal?: AbortSignal) => request<PrivateCoachPilot>('/api/v1/me/private-coach-pilot', { signal, cache: 'no-store' }, token),
@@ -380,6 +383,14 @@ export const api = {
     /** Accept or decline the coach's suggestion for the week after the one reviewed; returns the coach as it now stands. */
     answerCoachSuggestion: (token: string, weekStart: string, accept: boolean) =>
       request<PersonalCoach>(`/api/v1/me/personal-coach/suggestions/${encodeURIComponent(weekStart)}/${accept ? 'accept' : 'decline'}`, { method: 'POST' }, token),
+    /** Undo an accepted weekly recommendation: every session it changed goes back together. */
+    /** Owner-only coach status; 404 for everyone else. */
+    coachStatus: (token: string) => request<CoachStatus>('/api/v1/me/personal-coach/status', { cache: 'no-store' }, token),
+    /** Owner-only live checks: one synthetic AI request, or a read of the last week from Garmin. Nothing is stored. */
+    checkCoach: (token: string, which: 'ai' | 'garmin') =>
+      request<CoachCheck>(`/api/v1/me/personal-coach/status/check-${which}`, { method: 'POST' }, token),
+    undoCoachChange: (token: string, weekStart: string) =>
+      request<PersonalCoach>(`/api/v1/me/personal-coach/changes/${encodeURIComponent(weekStart)}/undo`, { method: 'POST' }, token),
     /** One planned run of the runner's own saved plan as a .FIT workout, built on the server from the saved plan. */
     workoutFile: async (token: string, planId: string, date: string, type: string): Promise<Blob> => {
       const response = await fetch(`${BASE_URL}/api/v1/me/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(date)}/${encodeURIComponent(type)}/workout.fit`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })

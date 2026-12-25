@@ -39,8 +39,12 @@ export type LifeSituation = Schemas['LifeSituation']
 // `type` is additive: when set, the run keeps that steady type (a long run stays a long run) instead of becoming easy.
 export type SessionRevision = Schemas['SessionRevision'] & { type?: SessionType | null }
 export type RecoveryReadiness = Schemas['RecoveryReadiness']
-export type CheckIn = Schemas['CheckInDto']
-export type CheckInRequest = Omit<Schemas['CheckInRequest'], 'independentMetrics' | 'expectMissing'> & { independentMetrics?: boolean; expectMissing?: boolean }
+/** How the legs felt after a run. Optional recovery answers for the private coach. */
+export type LegSoreness = 'None' | 'Mild' | 'Heavy'
+/** The recovery answers the private coach reads (hand-written until the generated schema is refreshed). */
+export interface RecoveryAnswers { soreness?: LegSoreness; ill?: boolean; cramps?: boolean }
+export type CheckIn = Schemas['CheckInDto'] & RecoveryAnswers
+export type CheckInRequest = Omit<Schemas['CheckInRequest'], 'independentMetrics' | 'expectMissing'> & { independentMetrics?: boolean; expectMissing?: boolean } & RecoveryAnswers
 export type CheckInStatus = Schemas['CheckInStatus']
 export type PainLevel = Schemas['PainLevel']
 export type BodyArea = Schemas['BodyArea']
@@ -122,24 +126,133 @@ export interface PersonalCoachReview {
   flags: string[]
   wins: string[]
   signals: { plannedKm: number; doneKm: number; runsDone: number; runsMatched?: number | null; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
-  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces'; summary: string }
+  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal' | 'WeeklyPlan'; summary: string }
   timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number; predictedRaceSeconds?: number | null; raceKm?: number | null } | null
   evidenceNotes?: string[]
+}
+
+/** One step of a private session, as the server stores it. */
+export interface PrivateStep {
+  kind: 'WarmUp' | 'Run' | 'Recover' | 'CoolDown' | 'Repeat'
+  distanceKm: number | null
+  durationSeconds: number | null
+  zone: string | null
+  fastestSecondsPerKm: number | null
+  slowestSecondsPerKm: number | null
+  effort: string | null
+  times: number
+  steps: PrivateStep[]
+}
+
+/** A private session: a run with steps, or a gym session with its class and minutes. */
+export interface PrivateSession {
+  id: string
+  date: string
+  type: string
+  title: string
+  targetRpe: number
+  steps: PrivateStep[]
+  notes?: string | null
+  gym?: 'Upper' | 'Lower' | null
+  durationMinutes?: number | null
+  reducedLoad?: boolean
+  sets?: number | null
+  timeTrial?: boolean | null
+}
+
+/** One future session as it is and as the weekly recommendation would make it. */
+export interface SessionEdit {
+  sessionId: string
+  before: PrivateSession
+  after: PrivateSession
+  reason: string
+}
+
+/** The coach's complete recommendation for one week, accepted or declined as a whole. */
+export interface WeeklyProposal {
+  forWeek: string
+  source: 'Rules' | 'Provider'
+  expiresAfter: string
+  rationale: string[]
+  uncertainty: string[]
+  goal: {
+    goalSeconds: number
+    estimateFastSeconds: number | null
+    estimateSlowSeconds: number | null
+    confidence: 'low' | 'medium' | 'high'
+    testPaceSecondsPerKm: number | null
+    gaps: string[]
+  }
+  edits: SessionEdit[]
+  weekKmBefore: number
+  weekKmAfter: number
+  longRun?: string | null
+  providerOutcome?: string | null
 }
 
 /** The coach's suggestion for the week after the one reviewed. Nothing changes in the plan unless the runner accepts. */
 export interface PersonalCoachSuggestion {
   weekStart: string
   forWeek: string
-  kind: 'LighterWeek' | 'EasyInstead' | 'Paces'
+  kind: 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal' | 'WeeklyPlan'
   summary: string
   status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
+  proposal?: WeeklyProposal | null
+  /** Edited sessions already downloaded to the watch as they are now. */
+  onWatch?: string[]
+}
+
+export interface PersonalCoachChange {
+  weekStart: string
+  at: string
+  kind: string
+  summary: string
+  undoable?: boolean
+  undoneAt?: string | null
+  edits?: SessionEdit[]
+  /** Sessions this change rewrote after they were downloaded: the watch still has the old copy. */
+  onWatch?: string[]
+}
+
+/** Owner-only: whether each part of the coach is switched on and working. Yes/no and names only. */
+export interface CoachStatus {
+  coachOn: boolean
+  weeklyEngineOn: boolean
+  garminConfigured: boolean
+  aiConfigured: boolean
+  aiModel: string | null
+  pilotOn: boolean
+  assistantConsent: boolean
+  privatePlan: boolean
+  lastReviewWeek: string | null
+  lastReviewAt: string | null
+  lastOutcome: string | null
+  lastAiReviewWeek: string | null
+  aiWillRun: boolean
+}
+
+/** A live check: a reason code (ok, not_configured, timeout, rate_limited, unavailable, refused, malformed) and when. */
+export interface CoachCheck {
+  check: 'ai' | 'garmin'
+  outcome: string
+  at: string
+  runs?: number | null
+}
+
+/** Provisional feedback on the latest checked-in run; Sunday's review decides any change. */
+export interface PostRunNote {
+  date: string
+  session: string
+  at: string
+  lines: string[]
+  nextWeek: string
 }
 
 export interface PersonalCoach {
   latest: PersonalCoachReview | null
-  changes: { weekStart: string; at: string; kind: string; summary: string }[]
+  changes: PersonalCoachChange[]
   suggestion?: PersonalCoachSuggestion | null
+  afterRun?: PostRunNote | null
 }
 
 /** Private owner pilot contract. These results are explicitly recorded elapsed measurements. */

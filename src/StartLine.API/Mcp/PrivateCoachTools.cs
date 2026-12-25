@@ -12,12 +12,12 @@ namespace StartLine.API.Mcp;
 internal sealed class PrivateCoachTools(IPrivateCoachPilot pilot, PrivateCoachMcpOptions options)
 {
     [McpServerTool(Name = "get_coaching_context", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Read the consenting owner's private plan, own check-ins, perceived effort and benchmarks. No Strava data, Garmin-derived metrics or provider credentials are included.")]
+    [Description("Read the consenting owner's private plan, own check-ins, perceived effort and benchmarks. May include up to six completed Garmin weekly summaries for the opted-in owner. weeklyCoach is the background weekly coach's current verdict, pending recommendation and goal outlook: agree with it, and never suggest increases while increasesPaused is true. Compare dates and matched sessions; missing data is unknown. No synced Strava data or provider credentials.")]
     public Task<PrivateCoachPilotDto> GetCoachingContextAsync(CancellationToken cancellationToken) =>
         pilot.ReadContextAsync(assistant: true, cancellationToken);
 
     [McpServerTool(Name = "preview_plan_change", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Preview a bounded EaseWeek, EaseSession or CalibratePaces change. Never writes the plan. Every proposal needs the owner to review and approve in Taperday; a preview is not approval. Give the owner the returned reviewUrl: it opens this exact proposal in Taperday for 15 minutes.")]
+    [Description("Preview a bounded EaseWeek, EaseSession or CalibratePaces change. Never writes the plan. Quicker paces are refused while the weekly coach has paused increases. Every proposal needs the owner to review and approve in Taperday; a preview is not approval. Give the owner the returned reviewUrl: it opens this exact proposal in Taperday for 15 minutes.")]
     public async Task<PrivateCoachAssistantPreview> PreviewPlanChangeAsync(
         [Description("EaseWeek, EaseSession or CalibratePaces. Arbitrary plan replacements and Undo are not accepted.")] string kind,
         [Description("A brief reason grounded in the owner's returned coaching context, at most 280 characters.")] string reason,

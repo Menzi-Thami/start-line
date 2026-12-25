@@ -317,6 +317,7 @@ internal sealed class SessionCheckInConfiguration : IEntityTypeConfiguration<Ses
         builder.Property(c => c.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(c => c.Pain).HasConversion<string>().HasMaxLength(16);
         builder.Property(c => c.PainArea).HasConversion<string>().HasMaxLength(16);
+        builder.Property(c => c.Soreness).HasConversion<string>().HasMaxLength(16).HasDefaultValueSql("N'None'").HasSentinel(LegSoreness.None);
         // SQL `time` stops at 24 hours; an ultra doesn't, so durations are stored as seconds.
         builder.Property(c => c.Duration).HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         builder.Property(c => c.Note).HasMaxLength(SessionCheckIn.MaxNoteLength);
@@ -463,6 +464,20 @@ internal sealed class PersonalCoachWeekConfiguration : IEntityTypeConfiguration<
         // The claim: one review per runner per week, whichever instance gets there first. The runner going takes theirs.
         builder.HasIndex(w => new { w.RunnerId, w.WeekStart }).IsUnique();
         builder.HasOne<Runner>().WithMany().HasForeignKey(w => w.RunnerId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class WatchExportConfiguration : IEntityTypeConfiguration<WatchExport>
+{
+    public void Configure(EntityTypeBuilder<WatchExport> builder)
+    {
+        builder.ToTable("WatchExports");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();
+        builder.Property(e => e.Fingerprint).HasMaxLength(64);
+        // One row per downloaded session; the plan going takes its downloads with it.
+        builder.HasIndex(e => new { e.SavedPlanId, e.SessionId }).IsUnique();
+        builder.HasOne<SavedPlan>().WithMany().HasForeignKey(e => e.SavedPlanId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

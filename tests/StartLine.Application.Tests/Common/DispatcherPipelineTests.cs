@@ -36,6 +36,8 @@ public sealed class DispatcherPipelineTests
             .AddSingleton(Substitute.For<IWorkoutFileWriter>())
             .AddSingleton(Substitute.For<IGarminTrainingProvider>())
             .AddSingleton(Substitute.For<StartLine.Application.Features.PersonalCoach.IPersonalCoachSettings>())
+            .AddSingleton(Substitute.For<StartLine.Application.Features.PersonalCoach.IWeeklyAdvisor>())
+            .AddSingleton(Substitute.For<StartLine.Application.Features.PersonalCoach.IWeeklyPlanAdvisor>())
             .AddSingleton(Substitute.For<StartLine.Application.Features.PersonalCoach.IPersonalTrainingData>())
             .AddSingleton(Substitute.For<StartLine.Application.Features.PrivateCoachPilot.IPrivateCoachPilotSettings>())
             .AddSingleton(Substitute.For<StartLine.Application.Features.PrivateCoachPilot.IPrivateCoachPilotProofs>())

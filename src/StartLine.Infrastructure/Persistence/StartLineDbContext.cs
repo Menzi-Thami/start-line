@@ -38,6 +38,8 @@ public sealed class StartLineDbContext(DbContextOptions<StartLineDbContext> opti
 
     public DbSet<PersonalCoachWeek> PersonalCoachWeeks => Set<PersonalCoachWeek>();
 
+    public DbSet<WatchExport> WatchExports => Set<WatchExport>();
+
     public DbSet<OnboardingDelivery> OnboardingDeliveries => Set<OnboardingDelivery>();
 
     public DbSet<AnnouncementDelivery> AnnouncementDeliveries => Set<AnnouncementDelivery>();

@@ -63,6 +63,7 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
   const [soreness, setSoreness] = useState<LegSoreness>(existing?.soreness ?? 'None')
   const [ill, setIll] = useState(existing?.ill ?? false)
   const [cramps, setCramps] = useState(existing?.cramps ?? false)
+  const hadRecovery = !!existing && ((existing.soreness ?? 'None') !== 'None' || !!existing.ill || !!existing.cramps)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -134,7 +135,9 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
       note: note.trim() || null,
       actualSessionType: status === 'SwappedForEasy' ? 'Easy' : null,
       distanceUnreported: status === 'SwappedForEasy',
-      ...(coach.recoveryQuestions ? { soreness: skipped ? 'None' : soreness, ill, cramps: !skipped && cramps } : {}),
+      // Recovery answers travel only when there is one to save or an earlier one to clear: ordinary ratings stay as they were.
+      ...(coach.recoveryQuestions && (soreness !== 'None' || ill || cramps || hadRecovery)
+        ? { soreness: skipped ? 'None' : soreness, ill, cramps: !skipped && cramps } : {}),
     })
   }
 

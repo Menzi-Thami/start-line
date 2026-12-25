@@ -65,7 +65,7 @@ public static class PostRunFeedback
         var next = run.Pain || run.Ill
             ? "Increases are paused: next week will hold or ease, and any recommendation that adds training is withdrawn."
             : harder || run.Soreness == LegSoreness.Heavy
-                ? "Nothing changes yet. Another run like this this week and the coach holds or eases next week."
+                ? "Nothing changes yet. One more run like this before Sunday and the coach holds or eases next week."
                 : "Nothing changes yet. Sunday's review looks at the whole week.";
         return new PostRunNote(session.Date, session.Title, run.At, lines, next);
     }

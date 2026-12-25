@@ -94,7 +94,13 @@ public static class WeeklySpeed
         };
         if (WeeklyOperations.WorkMinutes(result) > WeeklyOperations.WorkMinutes(session) + 2)
             throw new DomainException("Too much additional fast running.");
-        if (session.Steps.SequenceEqual(result.Steps)) throw new DomainException("Workout already scheduled.");
+        static bool SameTargets(IReadOnlyList<PrivateStep> left, IReadOnlyList<PrivateStep> right) =>
+            left.Count == right.Count && left.Zip(right).All(pair =>
+                pair.First.Kind == pair.Second.Kind && pair.First.Zone == pair.Second.Zone && pair.First.Times == pair.Second.Times
+                && pair.First.DistanceKm == pair.Second.DistanceKm && pair.First.DurationSeconds == pair.Second.DurationSeconds
+                && pair.First.FastestSecondsPerKm == pair.Second.FastestSecondsPerKm && pair.First.SlowestSecondsPerKm == pair.Second.SlowestSecondsPerKm
+                && SameTargets(pair.First.Steps, pair.Second.Steps));
+        if (SameTargets(session.Steps, result.Steps)) throw new DomainException("Workout already scheduled.");
         return result;
     }
 }

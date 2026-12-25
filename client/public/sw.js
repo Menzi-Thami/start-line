@@ -19,7 +19,7 @@
 // Bump VERSION to drop everything stored by an older worker.
 
 // Rotate the shell cache to evict old navigation responses whose metadata could retain callback query parameters.
-const VERSION = 'taperday-v6'
+const VERSION = 'taperday-v5'
 const SHELL = '/'
 const STATIC = ['/boot.css', '/favicon.svg', '/home-icon-192.png', '/manifest.webmanifest']
 const MAX_ASSETS = 60

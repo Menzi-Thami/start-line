@@ -18,7 +18,7 @@ function cacheStorage(fetch: (request: Request | string) => Promise<Response>) {
     keys: async () => [...store.keys()].map(path => new Request(new URL(path, 'https://taperday.run'))),
     delete: async (request: Request | string) => store.delete(key(request)),
   }
-  return { store, caches: { open: async () => cache, match: cache.match, keys: async () => ['taperday-v6'], delete: async () => true } }
+  return { store, caches: { open: async () => cache, match: cache.match, keys: async () => ['taperday-v5'], delete: async () => true } }
 }
 
 function worker(network: (url: string) => Response | Promise<Response>) {

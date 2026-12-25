@@ -8,6 +8,7 @@ using StartLine.Application.Features.Coaching;
 using StartLine.Application.Features.MyPlans;
 using StartLine.Application.Features.Notifications;
 using StartLine.Application.Features.Plans;
+using StartLine.Application.Features.PrivateCoachPilot;
 using StartLine.Domain.Coaching;
 using StartLine.Domain.Notifications;
 using StartLine.Domain.Plans;
@@ -15,7 +16,15 @@ using StartLine.Domain.Runners;
 
 namespace StartLine.Application.Features.PersonalCoach;
 
-/// <summary>The runs and recovery the coach reads, from the runner's own watch account.</summary>
+/// <summary>Permitted background coaching decisions.</summary>
+public enum WeeklyChoice { Build, Hold, Recover }
+
+public interface IWeeklyAdvisor
+{
+    Task<WeeklyChoice?> ChooseAsync(PersonalWeekReview current, PersonalWeekReview previous, CoachChange proposal,
+        CancellationToken cancellationToken);
+}
+
 public sealed record PersonalTrainingData(IReadOnlyList<PersonalRun> Runs, IReadOnlyList<PersonalRecovery> Recovery);
 
 /// <summary>Reads one runner's own watch data for a span of days (both inclusive, the runner's local dates).</summary>
@@ -56,7 +65,10 @@ internal sealed partial class PersonalCoachRunner(
     IPersonalCoachSettings settings,
     IPersonalTrainingData data,
     NotificationDeliverer deliverer,
-    ILogger<PersonalCoachRunner> logger) : IPersonalCoach
+    ILogger<PersonalCoachRunner> logger,
+    IPrivateCoachPilotSettings pilot,
+    IWeeklyAdvisor advisor,
+    PlanBuilder builder) : IPersonalCoach
 {
     /// <summary>The review opens at 21:00 on the runner's Sunday.</summary>
     public const int SundayFromHour = 21;
@@ -116,7 +128,7 @@ internal sealed partial class PersonalCoachRunner(
         {
             var read = early ?? await data.ReadAsync(week.AddDays(-28), sunday, cancellationToken);
             var previous = await db.PersonalCoachWeeks.AsNoTracking()
-                .Where(w => w.RunnerId == runnerId && w.WeekStart == week.AddDays(-7) && w.Status == PersonalCoachWeekStatus.Done)
+                .Where(w => w.RunnerId == runnerId && w.SavedPlanId == saved.Id && w.WeekStart == week.AddDays(-7) && w.Status == PersonalCoachWeekStatus.Done)
                 .Select(w => w.Review).SingleOrDefaultAsync(cancellationToken);
             var feedback = await db.SessionCheckIns.AsNoTracking()
                 .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= week && c.Date <= sunday)
@@ -131,6 +143,47 @@ internal sealed partial class PersonalCoachRunner(
                 Feedback = feedback,
             });
 
+            if (previous is not null && pilot.Enabled && pilot.RunnerId == runnerId && saved.PilotConsent.AssistantAccess
+                && !Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.Prescription, feedback))
+            {
+                var blocked = ProtectedDates(saved);
+                blocked.UnionWith(await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= today)
+                    .Select(c => c.Date).ToListAsync(cancellationToken));
+                var proposal = MarathonProgression.Propose(saved.Prescription, review, previous, today, blocked, saved.Inputs.GoalTime);
+                if (proposal is not null)
+                {
+                    var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
+                    if (!baseline.Weeks.Any(w => w.StartDate >= review.TargetWeek && w.StartDate < review.TargetWeek.AddDays(7)
+                        && (w.IsCutback || w.Phase is TrainingPhase.Taper or TrainingPhase.RaceWeek)))
+                    {
+                        try
+                        {
+                            PrescriptionRevision.Apply(saved.Prescription, proposal, today, blocked).Validate(baseline, baseline.StartDate);
+                            var choice = pilot.GarminAssistantRunnerId == runnerId
+                                ? await advisor.ChooseAsync(review, previous, proposal, cancellationToken) : null;
+                            var note = choice switch
+                            {
+                                WeeklyChoice.Build => "AI review supports this progression based on two weeks of training.",
+                                WeeklyChoice.Recover => "AI review suggests holding the plan and checking recovery before building.",
+                                WeeklyChoice.Hold => "AI review found insufficient evidence for an increase this week.",
+                                _ => "Based on two weeks of training using Taperday rules only.",
+                            };
+                            var hold = choice is WeeklyChoice.Hold or WeeklyChoice.Recover;
+                            review = review with
+                            {
+                                Verdict = hold ? PersonalVerdict.Hold : review.Verdict,
+                                Suggestion = hold ? CoachSuggestionStatus.None : CoachSuggestionStatus.Pending,
+                                Change = hold ? CoachChange.None : proposal with { PlanStamp = Convert.ToBase64String(saved.Version) },
+                                EvidenceNotes = [.. review.EvidenceNotes, note],
+                            };
+                        }
+                        catch (Domain.Common.DomainException)
+                        {
+                            // Keep the ordinary weekly review if the candidate fails prescription validation.
+                        }
+                    }
+                }
+            }
             claim.Complete(saved.Id, review, now);
             await db.SaveChangesAsync(cancellationToken);
             LogReviewed(logger, week, review.Verdict, review.Change.Kind);
@@ -249,7 +302,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         var today = CoachCalls.LocalToday(runner, time);
         var display = latest is null ? null : Domain.Coaching.PersonalCoach.ForDisplay(latest, prescription);
         var suggestion = Suggestion(latest, today);
-        if (suggestion?.Status == "Pending" && latest?.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 }
+        if (suggestion?.Status == "Pending" && latest is not null && IsIncrease(latest.Change)
             && await FeedbackBlocksProgressionAsync(db, plan, latest.WeekStart, today, cancellationToken))
         {
             suggestion = suggestion with { Status = "NeedsReview", Summary = FeedbackChangedMessage };
@@ -257,6 +310,9 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         }
         return new PersonalCoachDto(display, changes, suggestion);
     }
+
+    internal static bool IsIncrease(CoachChange change) => MarathonProgression.IsBuild(change.Kind)
+        || change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 };
 
     internal static async Task<bool> FeedbackBlocksProgressionAsync(IApplicationDbContext db, SavedPlan saved, DateOnly from, DateOnly today,
         CancellationToken cancellationToken)
@@ -278,7 +334,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
 public sealed record AnswerPersonalCoachSuggestionCommand(DateOnly WeekStart, bool Accept) : IRequest<PersonalCoachDto>;
 
 internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext db, CurrentRunner current, IPersonalCoachSettings settings,
-    PlanBuilder builder, TimeProvider time) : IRequestHandler<AnswerPersonalCoachSuggestionCommand, PersonalCoachDto>
+    PlanBuilder builder, TimeProvider time, IPrivateCoachPilotSettings pilot) : IRequestHandler<AnswerPersonalCoachSuggestionCommand, PersonalCoachDto>
 {
     public async Task<PersonalCoachDto> Handle(AnswerPersonalCoachSuggestionCommand request, CancellationToken cancellationToken)
     {
@@ -299,7 +355,15 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
         var now = time.GetUtcNow();
         if (request.Accept)
         {
-            if (review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
+            if (MarathonProgression.IsBuild(review.Change.Kind))
+            {
+                if (!pilot.Enabled || pilot.RunnerId != runner.Id || !saved.PilotConsent.AssistantAccess
+                    || review.Change.PlanStamp != Convert.ToBase64String(saved.Version)
+                    || await db.SessionCheckIns.AnyAsync(c => c.SavedPlanId == saved.Id && c.Date > today, cancellationToken)
+                    || review.Change.SessionId is { } target && !prescription.Sessions.Any(s => s.Id == target && s.Date > today))
+                    throw new ConflictException("suggestion_changed", "Your plan or training changed. Review it before progressing.");
+            }
+            if (GetPersonalCoachHandler.IsIncrease(review.Change))
             {
                 if (await GetPersonalCoachHandler.FeedbackBlocksProgressionAsync(db, saved, review.WeekStart, today, cancellationToken))
                     throw new ConflictException("suggestion_feedback_changed", GetPersonalCoachHandler.FeedbackChangedMessage);
@@ -308,7 +372,7 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
             var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
             revised.Validate(baseline, baseline.StartDate);
             var touched = prescription.Sessions.Where(s => !revised.Sessions.Contains(s)).ToList();
-            saved.ReviseByCoach(revised, new PrescriptionChange(review.WeekStart, now, review.Change.Kind, review.Change.Summary, touched, prescription.Paces), today);
+            saved.ReviseByCoach(revised, new PrescriptionChange(review.WeekStart, now, review.Change.Kind, review.Change.Summary, touched, prescription.Paces), today, review.Change.GoalSeconds);
         }
 
         week.Answer(request.Accept, now);

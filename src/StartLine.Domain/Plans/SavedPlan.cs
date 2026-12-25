@@ -204,7 +204,7 @@ public sealed class SavedPlan
     /// The weekly coach changes the current private prescription in place: same plan, same chapter, every tick kept. Only
     /// sessions after <paramref name="today"/> may differ, and a week gets one change at most.
     /// </summary>
-    public void ReviseByCoach(PrivatePrescription revised, PrescriptionChange change, DateOnly today)
+    public void ReviseByCoach(PrivatePrescription revised, PrescriptionChange change, DateOnly today, int? goalSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(revised);
         ArgumentNullException.ThrowIfNull(change);
@@ -213,6 +213,12 @@ public sealed class SavedPlan
         if (PrescriptionChanges.Any(c => c.WeekStart == change.WeekStart))
             throw new DomainException("The coach has already changed this week.");
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
+        if (change.Kind == CoachChangeKind.MarathonGoal)
+        {
+            if (goalSeconds is not (>= 7200 and <= 25200) || Inputs.GoalTime.TotalSeconds - goalSeconds.Value != 300)
+                throw new DomainException("Review the updated marathon goal before applying this change.");
+            Inputs = Inputs with { GoalTime = TimeSpan.FromSeconds(goalSeconds.Value) };
+        }
         Prescription = revised;
         PrescriptionChanges = [.. PrescriptionChanges, change];
     }

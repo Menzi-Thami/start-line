@@ -141,6 +141,11 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<PushTestOptions>, PushTestOptionsValidator>();
         services.AddScoped<PushTestRunner>();
         services.AddHostedService<PushTestWorker>();
+        services.AddHttpClient<Application.Features.PersonalCoach.IWeeklyAdvisor, PersonalCoach.WeeklyAdvisor>(http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(15);
+            http.MaxResponseContentBufferSize = 128 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         AddPersonalCoach(services);
     }
 

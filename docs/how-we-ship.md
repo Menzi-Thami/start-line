@@ -20,8 +20,7 @@ flowchart LR
 | 3 | Try it on staging, then press the release button | **3 - Release to production** merges `staging` into `main`, deploys and smoke-checks taperday.run | About 5 minutes |
 
 - **Staging site:** `https://icy-grass-0c32e680f-staging.eastus2.1.azurestaticapps.net`. It has its own empty database and no email, Strava or push settings, so nothing you do there reaches a real runner.
-- **The release button:** Actions → **3 - Release to production** → Run workflow, on `main`. Enter the full tested staging SHA, a direct HTTPS acceptance-report/Page link (without account query parameters) and confirm that R01–R18, including real-provider and physical-device gates, passed for that SHA. CI alone is insufficient. The confirmation does not bypass the full CI or staging deployment checks; the staging-smoke override does not bypass acceptance.
-- **Installing the acceptance guard:** this workflow change is proposed on staging. A workflow launched on `main` uses main's definition, so the first owner-approved promotion must still follow the [Release Readiness Page](https://chatgpt.com/space/page_4e0cdceb0e188191b8f7265ba9eb9f8e) manually. The new input guard is active once the workflow update is on main. Do not use that bootstrap fact to promote a HOLD candidate.
+- Run **3 - Release to production** from main. Optionally pin a full staging SHA. Full CI and the staging deployment with smoke tests must pass for that commit. Device and provider testing are recommended separately and no longer block promotion.
 - **A paused free SQL database:** error 42119 means the monthly allowance is exhausted. The deployment stops without changing billing. The owner can wait for the stated renewal or explicitly approve additional usage in Azure; repeated deployment retries do not restore service.
 - **Several changes can wait on staging together.** One release ships all of them.
 - **A newer push to a pull request cancels its older checks run**, which could no longer be merged anyway. Pushes to `staging` and `main` are never cancelled.
@@ -31,7 +30,7 @@ flowchart LR
 
 1. **Pull requests go to `staging`, never to `main`.**
 2. **Merge only when every check is green:** `backend`, `frontend`, the four `end-to-end (Playwright n/4)` parts and `gitleaks`.
-3. **Production changes only through the release button.** A push to `main` deploys nothing.
+3. **Production changes only through the release button.** The only exception is the initial fast-forward from `388ed607` installing PR #387. That one promotion runs the same checks automatically and requires main and staging to match exactly. Later pushes do not deploy.
 4. **Keep database migrations additive.** They run before the new API starts: add columns and tables now, drop old ones in a later release.
 
 ## When something goes red

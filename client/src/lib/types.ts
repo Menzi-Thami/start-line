@@ -122,7 +122,7 @@ export interface PersonalCoachReview {
   flags: string[]
   wins: string[]
   signals: { plannedKm: number; doneKm: number; runsDone: number; runsMatched?: number | null; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
-  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces'; summary: string }
+  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal'; summary: string }
   timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number; predictedRaceSeconds?: number | null; raceKm?: number | null } | null
   evidenceNotes?: string[]
 }
@@ -131,7 +131,7 @@ export interface PersonalCoachReview {
 export interface PersonalCoachSuggestion {
   weekStart: string
   forWeek: string
-  kind: 'LighterWeek' | 'EasyInstead' | 'Paces'
+  kind: 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal'
   summary: string
   status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
 }

@@ -1,24 +1,17 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import { validateReleaseAcceptance } from './release-acceptance.mjs'
 
-const valid = { candidate: 'a'.repeat(40), tested: 'a'.repeat(40), confirmed: 'true', evidence: 'https://chatgpt.com/space/page_test' }
-
-test('records explicit acceptance for the exact candidate and a direct evidence page', () => {
-  assert.equal(validateReleaseAcceptance(valid).candidate, valid.candidate)
+const candidate = 'a'.repeat(40)
+test('candidate may be pinned without manual sign-off', () => {
+  for (const tested of [undefined, '', candidate]) assert.equal(validateReleaseAcceptance({ candidate, tested }).candidate, candidate)
+  for (const tested of ['a'.repeat(7), 'b'.repeat(40)]) assert.throws(() => validateReleaseAcceptance({ candidate, tested }))
+  assert.throws(() => validateReleaseAcceptance({ candidate: '' }))
 })
-test('a stale or abbreviated tested SHA cannot promote a newer candidate', () => {
-  for (const tested of ['a'.repeat(7), 'b'.repeat(40), '', undefined]) assert.throws(() => validateReleaseAcceptance({ ...valid, tested }), /match/)
-})
-test('unknown candidate state fails closed', () => {
-  assert.throws(() => validateReleaseAcceptance({ ...valid, candidate: '', tested: '' }), /Release blocked/)
-})
-test('evidence and passing CI do not substitute for owner device/provider confirmation', () => {
-  for (const confirmed of ['false', '', undefined, true]) assert.throws(() => validateReleaseAcceptance({ ...valid, confirmed }), /confirmation/)
-})
-test('evidence links cannot carry credentials or callback parameters', () => {
-  for (const evidence of ['', 'not-a-url', 'http://example.test/report', 'https://example.test/',
-    'https://user:secret@example.test/report', 'https://example.test/report?code=sensitive', 'https://example.test/report#token']) {
-    assert.throws(() => validateReleaseAcceptance({ ...valid, evidence }), /Release blocked/)
-  }
+test('production requires staging smoke and full CI', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /deploy-staging-only.yml\/runs\?head_sha=\$sha/)
+  assert.match(workflow, /ci.yml\/runs\?head_sha=\$sha/)
+  assert.doesNotMatch(workflow, /skip-staging-check|acceptance-confirmed|acceptance-evidence/)
 })

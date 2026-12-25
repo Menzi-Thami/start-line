@@ -46,6 +46,9 @@ public enum CoachChangeKind
 
     /// <summary>The Tempo, Interval and Race pace bands move after a time trial (capped per week).</summary>
     Paces,
+    AddDistance,
+    MarathonBlock,
+    MarathonGoal,
 }
 
 /// <summary>A run from the runner's watch: when, how far, the watch's training load and its samples.</summary>
@@ -100,7 +103,7 @@ public sealed record PersonalSignals(double PlannedKm, double DoneKm, int RunsDo
 }
 
 public sealed record CoachChange(CoachChangeKind Kind, DateOnly? WeekStart = null, double? Factor = null, Guid? SessionId = null,
-    int? PaceShiftSeconds = null, string Summary = "")
+    int? PaceShiftSeconds = null, string Summary = "", int? GoalSeconds = null, string? PlanStamp = null)
 {
     public static readonly CoachChange None = new(CoachChangeKind.None);
 }

@@ -1,8 +1,7 @@
 # Private coaching pilot
 
 The owner-requested pilot adds a current race-time outlook and bounded changes to one runner's active private plan.
-It is off by default, hidden from other runners, and separate from the retired AI chat/provider feature. Taperday does
-not call an AI provider or store conversations. The scheduled weekly Garmin review produces suggestions without an assistant conversation being open.
+It is off by default and hidden from other runners. The Sunday worker saves suggestions on Home without an open conversation.
 Every plan change needs the owner to accept it. There is no automatic plan writer or second review schedule.
 
 This document describes the implementation, not evidence that the live owner's account or an external Claude client
@@ -225,3 +224,22 @@ service's data controls before opting in. Never send Strava API records through 
    Install privately and ask ChatGPT to call get_coaching_context, compare dated weekly totals and report missing
    evidence. Test preview_plan_change on synthetic data, then revoke consent and verify both reads are denied.
    Only repeat on production after staging succeeds. Do not publish personal data or the pilot to a workspace.
+
+## Optional weekly marathon progression
+
+Use the same owner ID for PersonalCoach__RunnerId and PrivateCoachPilot__RunnerId, enable both services,
+configure the existing Garmin reader and opt in to assistant access on the active private plan. The background
+worker can suggest one extra easy kilometre or a 4 km marathon block within an existing simple long run.
+Two qualifying weeks, recovery, distance, load, protected dates and taper checks apply. A recent designated
+time trial of 10 km or longer plus a sustained marathon-pace long run can support a five-minute faster goal.
+Accept on Home to change the saved goal and matching race pace steps. Manual MCP previews remain separate.
+No scheduled process approves changes. Existing pace-only suggestions do not change the saved goal.
+
+To enable an optional second opinion, explicitly match PrivateCoachPilot__GarminAssistantRunnerId to that owner
+and set PersonalCoach__OpenAIModel and PersonalCoach__OpenAIKey in private server configuration. Use a model
+supporting the Responses API. Keep keys out of the client and repository. This is separate from ChatGPT sign-in.
+Only when a build qualifies, the worker sends two numeric Garmin summaries, workout metrics, trial results and
+proposal type/target to OpenAI with store disabled. It sends no activity names, routes, free text or Strava data.
+The model may endorse or hold a proposed increase. It cannot supply arbitrary edits. Missing configuration,
+timeouts and unrecognised responses retain local rules and label the suggestion accordingly. Verify live delivery
+separately with a synthetic owner, a revoked consent case and a provider outage.

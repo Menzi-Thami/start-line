@@ -26,6 +26,10 @@ public static partial class PrescriptionRevision
         bool Changeable(PrivateSession s) => s.Date > today && s.Type != SessionType.Strength && !protectedDates.Contains(s.Date);
         switch (change.Kind)
         {
+            case CoachChangeKind.AddDistance:
+            case CoachChangeKind.MarathonBlock:
+            case CoachChangeKind.MarathonGoal:
+                return BuildMarathon(prescription, change, today, protectedDates);
             case CoachChangeKind.None:
                 return prescription;
             case CoachChangeKind.LighterWeek:
@@ -81,6 +85,53 @@ public static partial class PrescriptionRevision
             if (!mayChange && !Same(old, updated) && !(old.Type == SessionType.Race && old.Date > today && SameExceptPace(old, updated)))
                 throw new DomainException("Only sessions after today can change; past sessions, gym and the race stay as they were.");
         }
+    }
+
+    private static PrivatePrescription BuildMarathon(PrivatePrescription plan, CoachChange change, DateOnly today, IReadOnlySet<DateOnly> blocked)
+    {
+        var race = plan.Sessions.Single(s => s.Type == SessionType.Race);
+        if (change.WeekStart is not { } start || today >= start.AddDays(7) || race.Date < start.AddDays(28)
+            || Math.Abs(race.DistanceKm - 42.195) > 0.1)
+            throw new DomainException("This marathon suggestion has expired.");
+        if (change.Kind != CoachChangeKind.AddDistance && change.GoalSeconds is not (>= 7200 and <= 25200))
+            throw new DomainException("The marathon target is missing.");
+        var pace = Math.Floor(change.GoalSeconds.GetValueOrDefault() / race.DistanceKm);
+        PrivateStep AtGoal(PrivateStep step) => step.Kind == StepKind.Repeat
+            ? step with { Steps = [.. step.Steps.Select(AtGoal)] }
+            : step.Zone == PaceZone.Race ? step with { FastestSecondsPerKm = pace, SlowestSecondsPerKm = pace + 5, Effort = "marathon pace" } : step;
+        if (change.Kind == CoachChangeKind.MarathonGoal)
+        {
+            if (blocked.Contains(race.Date)) throw new DomainException("The race has been edited.");
+            return plan with
+            {
+                Paces = [.. plan.Paces.Select(p => p.Zone == PaceZone.Race ? new PrivatePace(PaceZone.Race, pace, pace + 5) : p)],
+                Sessions = [.. plan.Sessions.Select(s => s.Date > today && !blocked.Contains(s.Date)
+                    && s.Type is SessionType.Race or SessionType.LongRunRacePace && !s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase)
+                    ? s with { Steps = [.. s.Steps.Select(AtGoal)] } : s)],
+            };
+        }
+        var run = plan.Sessions.SingleOrDefault(s => s.Id == change.SessionId);
+        if (run is null || run.Date <= today || blocked.Contains(run.Date) || run.Date < start || run.Date >= start.AddDays(7)
+            || run.Steps is not [{ Kind: StepKind.Run, DistanceKm: > 0, Zone: PaceZone.Easy or PaceZone.LongRun }])
+            throw new DomainException("This run can no longer be edited.");
+        var step = run.Steps[0];
+        var updated = change.Kind switch
+        {
+            CoachChangeKind.AddDistance when run.Type == SessionType.Easy && run.DistanceKm is >= 5 and <= 12 =>
+                run with { Title = "Easy run", Steps = [step with { DistanceKm = run.DistanceKm + 1 }] },
+            CoachChangeKind.MarathonBlock when run.Type == SessionType.LongRun && run.DistanceKm is >= 18 and <= 30 =>
+                run with
+                {
+                    Type = SessionType.LongRunRacePace,
+                    Title = "Long run with 4 km at marathon pace",
+                    TargetRpe = 6,
+                    Steps = [step with { DistanceKm = run.DistanceKm - 6 },
+                        new PrivateStep(StepKind.Run, 4, null, PaceZone.Race, pace, pace + 5, "marathon pace", 1, []),
+                        step with { DistanceKm = 2 }]
+                },
+            _ => throw new DomainException("The suggested run has changed."),
+        };
+        return plan with { Sessions = [.. plan.Sessions.Select(s => s.Id == run.Id ? updated : s)] };
     }
 
     private static PrivateStep Shorter(PrivateStep step, double factor) =>

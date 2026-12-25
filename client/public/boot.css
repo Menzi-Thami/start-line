@@ -19,3 +19,8 @@ html { color-scheme: light dark; background: #e4e4e4; }
 .boot-screen .boot-brand { position: relative; isolation: isolate; margin-right: 0.95em; }
 .boot-brand .bpk { position: absolute; left: calc(100% - 0.5em); bottom: 0.16em; width: 1.6em; height: 1.5em; overflow: hidden; z-index: -1; }
 .boot-brand .bpk svg { position: absolute; left: 0.04em; bottom: -0.16em; width: 1.3em; height: auto; transform: rotate(22deg); transform-origin: 50% 70%; }
+/* If the app still hasn't started after a while (no signal, or a file couldn't load), say so instead of waiting forever. */
+.boot-screen .boot-offline { opacity: 0; animation: boot-hint 0.4s ease 8s forwards; text-align: center; }
+.boot-screen .boot-offline a { display: inline-block; margin-top: 0.5rem; padding: 0.6rem 1.25rem; border-radius: 999px; background: #b4c7a8; color: #111; font-weight: 700; text-decoration: none; }
+@keyframes boot-hint { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .boot-screen .boot-offline { animation-duration: 0s; } }

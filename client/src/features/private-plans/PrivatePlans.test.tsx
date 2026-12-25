@@ -28,7 +28,7 @@ it('requires a reviewed preview and consent; a failed activation retains the pre
   await userEvent.click(await screen.findByText('Private prescription', { exact: true }))
   const file = new File(['{}'], 'synthetic.json', { type: 'application/json' })
   Object.defineProperty(file, 'text', { value: async () => '{}' })
-  await userEvent.upload(screen.getByLabelText('Prescription file'), file)
+  await userEvent.upload(screen.getByLabelText(/Choose prescription file|Choose a different file/), file)
   const approve = await screen.findByRole('button', { name: 'Make prescription current' })
   expect(approve).toBeDisabled()
   expect(activate).not.toHaveBeenCalled()

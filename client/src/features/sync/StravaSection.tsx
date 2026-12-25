@@ -139,10 +139,10 @@ export function StravaSection({ notice, connecting = false, onStatusChange, onOp
           {state.status.status === 'Active' && <button type="button" className="link-button" disabled={busy} onClick={() => void withToken(async token => {
             setState({ kind: 'ready', status: await api.me.strava.catchUp(token) })
             setMessage('Checking Strava for recent recordings. They appear in Runs as they arrive.')
-          })}>{busy ? 'Checking imports…' : 'Check for runs'}</button>}
+          })} aria-busy={busy}>{busy ? 'Checking imports…' : 'Check for runs'}</button>}
           {confirming ? (
             <div className="submit-row">
-              <button type="button" className="button button-danger" onClick={() => void disconnect()} disabled={busy}>
+              <button type="button" className="button button-danger" onClick={() => void disconnect()} disabled={busy} aria-busy={busy}>
                 {busy ? 'Disconnecting…' : 'Disconnect and delete Strava runs'}
               </button>
               <button type="button" className="button button-quiet" onClick={() => setConfirming(false)}>

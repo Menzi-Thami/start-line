@@ -57,7 +57,7 @@ export function ReplacePlanBar({ request, raceName, saved, onReplaced, onKeep }:
         {status.kind === 'error' && <p className="field-error" role="alert">{status.message}</p>}
       </div>
       <div className="submit-row">
-        <button type="button" className="button button-primary" onClick={() => void save()} disabled={status.kind === 'saving'}>
+        <button type="button" className="button button-primary" onClick={() => void save()} disabled={status.kind === 'saving'} aria-busy={status.kind === 'saving'}>
           {status.kind === 'saving' ? 'Saving…' : update ? 'Update my plan' : 'Replace my plan'}
         </button>
         <button type="button" className="button button-quiet" onClick={onKeep} disabled={status.kind === 'saving'}>

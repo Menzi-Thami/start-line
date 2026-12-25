@@ -182,7 +182,7 @@ export function RunDataPanel({ units, refreshKey }: Props) {
                 ))}
               </ul>
               {failed.length > 0 && (
-                <button type="button" className="button button-quiet" disabled={busy === 'retry'} onClick={retry}>
+                <button type="button" className="button button-quiet" disabled={busy === 'retry'} onClick={retry} aria-busy={busy === 'retry'}>
                   {busy === 'retry' ? 'Retrying…' : `Try ${failed.length === 1 ? 'it' : 'them'} again`}
                 </button>
               )}

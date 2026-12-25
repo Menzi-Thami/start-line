@@ -82,8 +82,8 @@ export function CoachStatusPanel() {
         {' '}Last AI-designed week: {status.lastAiReviewWeek ? formatDate(status.lastAiReviewWeek, 'dayMonth') : 'none yet'}.
       </p>
       <div className="submit-row">
-        <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void check('ai')}>Check AI now</button>
-        <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void check('garmin')}>Check Garmin now</button>
+        <button type="button" className="button button-quiet" disabled={busy !== null} aria-busy={busy === 'ai'} onClick={() => void check('ai')}>{busy === 'ai' ? 'Checking…' : 'Check AI now'}</button>
+        <button type="button" className="button button-quiet" disabled={busy !== null} aria-busy={busy === 'garmin'} onClick={() => void check('garmin')}>{busy === 'garmin' ? 'Checking…' : 'Check Garmin now'}</button>
       </div>
       {checks.ai && <p role="status">AI{status.aiModel ? ` (${status.aiModel.split(',')[0]})` : ''}: {describe(checks.ai.outcome)}.</p>}
       {checks.garmin && <p role="status">Garmin: {describe(checks.garmin.outcome)}{checks.garmin.runs != null ? `, ${checks.garmin.runs} runs in the last week` : ''}.</p>}

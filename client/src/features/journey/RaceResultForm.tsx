@@ -217,7 +217,7 @@ export function RaceResultForm({ chapter, today, units, runs = [], onLoadActivit
         {confirmUndo && (
           <div className="journey-confirm" role="group" aria-label="Remove race result">
             <p>Remove this result? Your race badge goes with it; your training story stays.</p>
-            <button type="button" className="button" disabled={busy} onClick={() => void undo()}>{busy ? 'Removing…' : 'Remove result'}</button>
+            <button type="button" className="button" disabled={busy} onClick={() => void undo()} aria-busy={busy}>{busy ? 'Removing…' : 'Remove result'}</button>
             <button type="button" className="button button-quiet" onClick={() => setConfirmUndo(false)}>Keep it</button>
           </div>
         )}
@@ -261,7 +261,7 @@ export function RaceResultForm({ chapter, today, units, runs = [], onLoadActivit
             {preview.error && <><p className="field-error" role="alert">{preview.error}</p><button type="button" className="button" onClick={preview.retry}>Try recording again</button></>}
             <p className="field-help">Your official chip time may be different. Confirm this was your race to save it.</p>
             <div className="journey-actions">
-              <button type="button" className="button button-primary" disabled={busy || !preview.activity} onClick={() => suggested && void fromRecording(suggested)}>
+              <button type="button" className="button button-primary" disabled={busy || !preview.activity} onClick={() => suggested && void fromRecording(suggested)} aria-busy={busy}>
                 {busy ? 'Checking your run…' : 'Confirm my recorded finish'}
               </button>
               <button type="button" className="button button-quiet" disabled={busy || !preview.activity} onClick={() => suggested && void fromRecording(suggested, true)}>Review details</button>
@@ -358,7 +358,7 @@ export function RaceResultForm({ chapter, today, units, runs = [], onLoadActivit
       </label>
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="journey-actions">
-        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save race result'}</button>
+        <button type="submit" className="button button-primary" disabled={busy} aria-busy={busy}>{busy ? 'Saving…' : 'Save race result'}</button>
         <button type="button" className="button button-quiet" disabled={busy} onClick={() => setMode(saved ? 'saved' : 'ask')}>Cancel</button>
       </div>
     </form>

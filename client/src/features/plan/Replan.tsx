@@ -141,7 +141,7 @@ export function ReplanForm({ today, units, onReplan, onDone }: { today: string; 
         </p>
       )}
       <div className="submit-row">
-        <button type="submit" className="button" disabled={busy || !setback || needsLastWeek || lastWeekInvalid}>
+        <button type="submit" className="button" disabled={busy || !setback || needsLastWeek || lastWeekInvalid} aria-busy={busy}>
           {busy ? 'Rebuilding…' : 'Rebuild my plan'}
         </button>
       </div>

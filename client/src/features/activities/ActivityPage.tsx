@@ -184,7 +184,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
           <p>Removes it and its splits from Taperday. Your watch and Garmin Connect keep their copy.</p>
           {confirming ? (
             <div className="submit-row">
-              <button type="button" className="button button-danger" disabled={deleting} onClick={() => void remove()}>
+              <button type="button" className="button button-danger" disabled={deleting} onClick={() => void remove()} aria-busy={deleting}>
                 {deleting ? 'Deleting…' : 'Yes, delete this run'}
               </button>
               <button type="button" className="button button-quiet" onClick={() => setConfirming(false)}>

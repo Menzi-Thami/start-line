@@ -170,7 +170,7 @@ function RaceMemoryEditor({ memory, initialMajor, initialLocal, majors, store, t
           setRemoving(true); setError(null)
           try { await store.remove(memory); onCancel() } catch (reason) { setError(reason instanceof Error ? reason.message : 'The result couldn’t be removed.') }
           finally { setRemoving(false) }
-        }}>{removing ? 'Removing…' : 'Remove result and trophy'}</button><button type="button" className="button button-quiet" disabled={removing} onClick={() => setConfirmRemove(false)}>Keep race result</button></div>
+        }} aria-busy={removing}>{removing ? 'Removing…' : 'Remove result and trophy'}</button><button type="button" className="button button-quiet" disabled={removing} onClick={() => setConfirmRemove(false)}>Keep race result</button></div>
       </>}
     </div>}
     {error && <p className="field-error" role="alert">{error}</p>}

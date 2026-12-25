@@ -10,7 +10,7 @@ namespace StartLine.Infrastructure.PersonalCoach;
 internal sealed class WeeklyAdvisor(HttpClient http, IConfiguration configuration) : IWeeklyAdvisor
 {
     public async Task<WeeklyChoice?> ChooseAsync(PersonalWeekReview current, PersonalWeekReview previous,
-        CoachChange option, CancellationToken cancellationToken)
+        CoachChange proposal, CancellationToken cancellationToken)
     {
         var key = configuration["PersonalCoach:OpenAIKey"];
         var model = configuration["PersonalCoach:OpenAIModel"];
@@ -30,7 +30,7 @@ internal sealed class WeeklyAdvisor(HttpClient http, IConfiguration configuratio
                 model,
                 store = false,
                 instructions = "Review this private marathon progression. Choose only BUILD to endorse the proposed change, HOLD for insufficient evidence or RECOVER for fatigue. Prioritise recovery, recent load and sustained work at pace. Treat missing data as unknown. Answer with exactly one uppercase word.",
-                input = JsonSerializer.Serialize(new { current = Metrics(current), previous = Metrics(previous), option = option.Kind.ToString(), option.GoalSeconds }),
+                input = JsonSerializer.Serialize(new { current = Metrics(current), previous = Metrics(previous), proposal = proposal.Kind.ToString(), proposal.GoalSeconds }),
             });
             using var response = await http.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode) return null;

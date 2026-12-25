@@ -8,9 +8,6 @@ const run = (date: string, km: number, title = 'Long run', type = 'LongRun'): Pr
   id: `run-${date}`, date, type, title, targetRpe: 4,
   steps: [{ kind: 'Run', distanceKm: km, durationSeconds: null, zone: 'LongRun', fastestSecondsPerKm: 365, slowestSecondsPerKm: 395, effort: 'easy', times: 1, steps: [] }],
 })
-const gym = (minutes: number, sets: number, reduced: boolean): PrivateSession => ({
-  id: 'gym-sat', date: '2027-01-16', type: 'Strength', title: 'Lower body', targetRpe: reduced ? 5 : 6, steps: [], gym: 'Lower', durationMinutes: minutes, sets, reducedLoad: reduced,
-})
 const proposal: WeeklyProposal = {
   forWeek: '2027-01-11', source: 'Rules', expiresAfter: '2027-01-17', providerOutcome: 'rules_only',
   rationale: ['Recent running about 48 km a week; longest run in 30 days 24 km.', 'Work pace held in 2 of 2 quality sessions across two weeks.'],
@@ -19,12 +16,12 @@ const proposal: WeeklyProposal = {
     gaps: ['No 24 km long run with 30 minutes at marathon pace is scheduled before 24 Jan.'] },
   edits: [
     { sessionId: 'run-2027-01-13', before: run('2027-01-13', 8, 'Easy run', 'Easy'), after: run('2027-01-13', 9, 'Easy run', 'Easy'), reason: 'One extra easy kilometre.' },
-    { sessionId: 'gym-sat', before: gym(40, 8, false), after: gym(30, 6, true), reason: 'Lighter legs work the day before a bigger long run.' },
+    { sessionId: 'run-2027-01-14', before: run('2027-01-14', 14, 'Threshold', 'Tempo'), after: { ...run('2027-01-14', 14, '10 km time trial', 'Tempo'), timeTrial: true }, reason: 'Threshold becomes a 10 km time trial, same total distance.' },
     { sessionId: 'run-2027-01-17', before: run('2027-01-17', 24), after: run('2027-01-17', 26), reason: 'Long run from 24 to 26 km, all easy.' },
   ],
   weekKmBefore: 48, weekKmAfter: 51, longRun: 'Easy',
 }
-const summary = 'Week of 11 Jan: 48 km to 51 km, 2 runs adjusted, 1 gym session lighter.'
+const summary = 'Week of 11 Jan: 48 km to 51 km, 3 runs adjusted, including a 10 km time trial.'
 const pending = (): PersonalCoach => ({
   latest: {
     weekStart: '2027-01-04', verdict: 'Progress', easeSignals: [], flags: [], wins: ['Intervals: 6 reps within 3 s/km of each other.'],
@@ -74,7 +71,7 @@ for (const theme of ['light', 'dark']) {
     await expect(card).toContainText('Worth testing in a controlled workout: 5:13/km. Your goal stays as it is.')
     await card.getByText('What changes (3)').click()
     await expect(card).toContainText('Long run, 24 km → Long run, 26 km')
-    await expect(card).toContainText('Lower body, 8 sets, 40 min → Lower body, 6 sets, 30 min, reduced load')
+    await expect(card).toContainText('Threshold, 14 km → 10 km time trial, 14 km')
     await expect(card).toContainText('Already on your watch: download it again after accepting.')
     for (const width of [320, 390, 820, 1440]) {
       await page.setViewportSize({ width, height: 900 })

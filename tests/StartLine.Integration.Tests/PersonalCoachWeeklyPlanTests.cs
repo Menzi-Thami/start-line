@@ -85,7 +85,7 @@ public class PersonalCoachWeeklyPlanTests
         proposal.GetProperty("source").GetString().ShouldBe("Rules");
         var edits = proposal.GetProperty("edits").EnumerateArray().ToList();
         edits.Count.ShouldBeGreaterThan(1);
-        edits.ShouldContain(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength");
+        edits.ShouldNotContain(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength");   // gym is never edited
         (await Km(owner.Client, owner.Plan, "2026-10-20")).ShouldBe(6);   // shown, not applied
 
         (await other.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -113,7 +113,7 @@ public class PersonalCoachWeeklyPlanTests
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
         var gym = (await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == owner.Plan)).Prescription!.Sessions
             .Single(s => s.Date == new DateOnly(2026, 10, 23) && s.Type == Domain.Plans.SessionType.Strength);
-        gym.DurationMinutes.ShouldBe(40);   // gym restored with everything else
+        gym.DurationMinutes.ShouldBe(40);   // gym untouched throughout
     }
 
     [Fact]
@@ -187,6 +187,36 @@ public class PersonalCoachWeeklyPlanTests
 
         var accepted = await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));
         accepted.GetProperty("changes")[0].GetProperty("onWatch").EnumerateArray().Single().GetGuid().ShouldBe(onWatch[0]);
+    }
+
+    [Fact]
+    public async Task The_owner_sees_coach_status_and_can_check_the_AI_and_Garmin_without_secrets()
+    {
+        var (factory, runners) = await Reviewed(2);
+        await using var _ = factory;
+        var (owner, other) = (runners[0], runners[1]);
+
+        var status = await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach/status")));
+        status.GetProperty("coachOn").GetBoolean().ShouldBeTrue();
+        status.GetProperty("weeklyEngineOn").GetBoolean().ShouldBeTrue();
+        status.GetProperty("aiConfigured").GetBoolean().ShouldBeFalse();
+        status.GetProperty("aiWillRun").GetBoolean().ShouldBeFalse();
+        status.GetProperty("lastReviewWeek").GetString().ShouldBe(Week);
+        status.GetProperty("lastOutcome").GetString().ShouldBe("rules_only");
+        var body = status.GetRawText();
+        body.ShouldNotContain(owner.Id.ToString());
+        body.ShouldNotContain("key", Case.Insensitive);
+
+        var ai = await Json(await owner.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-ai"), null));
+        ai.GetProperty("outcome").GetString().ShouldBe("not_configured");
+        var garmin = await Json(await owner.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-garmin"), null));
+        garmin.GetProperty("outcome").GetString().ShouldBe("ok");
+        garmin.GetProperty("runs").GetInt32().ShouldBeGreaterThan(0);
+        factory.Data.Down = true;
+        (await Json(await owner.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-garmin"), null))).GetProperty("outcome").GetString().ShouldBe("unavailable");
+
+        (await other.Client.GetAsync(Url("/api/v1/me/personal-coach/status"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await other.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-ai"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]

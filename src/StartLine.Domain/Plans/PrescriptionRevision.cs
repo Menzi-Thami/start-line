@@ -70,11 +70,7 @@ public static partial class PrescriptionRevision
     }
 
     /// <summary>Throws unless every session up to and including today, every gym session and the race are unchanged.</summary>
-    /// <param name="gymChanges">
-    /// Future gym sessions the runner approved changing as part of one weekly recommendation (or its undo). Only these may
-    /// differ, only in duration, load, effort and notes, on the same date. Every other gym session stays protected.
-    /// </param>
-    public static void EnsureOnlyFutureChanged(PrivatePrescription before, PrivatePrescription after, DateOnly today, IReadOnlySet<Guid>? gymChanges = null)
+    public static void EnsureOnlyFutureChanged(PrivatePrescription before, PrivatePrescription after, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
@@ -85,7 +81,6 @@ public static partial class PrescriptionRevision
         foreach (var (id, old) in was)
         {
             var updated = now[id];
-            if (old.Type == SessionType.Strength && gymChanges?.Contains(id) == true && old.Date > today && SameGymExceptVolume(old, updated)) continue;
             var mayChange = old.Date > today && updated.Date == old.Date && old.Type is not (SessionType.Strength or SessionType.Race);
             if (!mayChange && !Same(old, updated) && !(old.Type == SessionType.Race && old.Date > today && SameExceptPace(old, updated)))
                 throw new DomainException("Only sessions after today can change; past sessions, gym and the race stay as they were.");
@@ -157,11 +152,6 @@ public static partial class PrescriptionRevision
         var effort = step.Effort is null ? null : PaceBand().Replace(step.Effort, $"{PersonalCoach.Clock(newFast)}-{PersonalCoach.Clock(newSlow)}");
         return step with { FastestSecondsPerKm = newFast, SlowestSecondsPerKm = newSlow, Effort = effort };
     }
-
-    private static bool SameGymExceptVolume(PrivateSession a, PrivateSession b) =>
-        b.Type == SessionType.Strength && a.Date == b.Date && a.Gym == b.Gym && a.Title == b.Title && b.Steps.Count == 0 && b.Zone is null
-        && b.DurationMinutes is >= 5 and <= 120 && b.TargetRpe is >= 1 and <= 10 && b.TimeTrial == a.TimeTrial
-        && b.Sets is null or (>= 1 and <= PrivateSession.MaxSets) && (a.Sets is null) == (b.Sets is null);
 
     private static bool SameExceptPace(PrivateSession a, PrivateSession b) =>
         a.Date == b.Date && a.Type == b.Type && a.Title == b.Title && a.Steps.Count == b.Steps.Count

@@ -104,7 +104,6 @@ function WeeklySuggestion({ coach, proposal, units, onAnswer }: { coach: Persona
         <summary>What changes ({proposal.edits.length})</summary>
         <Diff edits={proposal.edits} units={units} onWatch={suggestion.onWatch} />
       </details>
-      {proposal.fuelGuidance && <p>{proposal.fuelGuidance}</p>}
       {proposal.uncertainty.map(line => <p className="field-help" key={line}>{line}</p>)}
       <p className="field-help">{source(proposal)}</p>
       {suggestion.status === 'Accepted' && <p><strong>Accepted for the week of {week}.</strong></p>}

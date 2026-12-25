@@ -1,6 +1,8 @@
 import { toTimeSpan } from './format'
 import type {
   PersonalCoach,
+  CoachStatus,
+  CoachCheck,
   PrivateBenchmarkResult,
   PrivateCoachPilot,
   PrivatePilotApplied,
@@ -382,6 +384,11 @@ export const api = {
     answerCoachSuggestion: (token: string, weekStart: string, accept: boolean) =>
       request<PersonalCoach>(`/api/v1/me/personal-coach/suggestions/${encodeURIComponent(weekStart)}/${accept ? 'accept' : 'decline'}`, { method: 'POST' }, token),
     /** Undo an accepted weekly recommendation: every session it changed goes back together. */
+    /** Owner-only coach status; 404 for everyone else. */
+    coachStatus: (token: string) => request<CoachStatus>('/api/v1/me/personal-coach/status', { cache: 'no-store' }, token),
+    /** Owner-only live checks: one synthetic AI request, or a read of the last week from Garmin. Nothing is stored. */
+    checkCoach: (token: string, which: 'ai' | 'garmin') =>
+      request<CoachCheck>(`/api/v1/me/personal-coach/status/check-${which}`, { method: 'POST' }, token),
     undoCoachChange: (token: string, weekStart: string) =>
       request<PersonalCoach>(`/api/v1/me/personal-coach/changes/${encodeURIComponent(weekStart)}/undo`, { method: 'POST' }, token),
     /** One planned run of the runner's own saved plan as a .FIT workout, built on the server from the saved plan. */

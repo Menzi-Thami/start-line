@@ -20,7 +20,7 @@ const proposal: WeeklyProposal = {
     { sessionId: 'run-2027-01-17', before: run('2027-01-17', 24), after: run('2027-01-17', 26), reason: '' },
     { sessionId: 'gym-1', before: gym(40, false), after: gym(30, true), reason: '' },
   ],
-  weekKmBefore: 48, weekKmAfter: 51, fuelGuidance: 'Fuel the long run as you did on 3 Jan: about 60 g carbohydrate an hour, which you tolerated.',
+  weekKmBefore: 48, weekKmAfter: 51,
 }
 const coach = (status: 'Pending' | 'Accepted' = 'Pending', changes: PersonalCoach['changes'] = []): PersonalCoach => ({
   latest: {

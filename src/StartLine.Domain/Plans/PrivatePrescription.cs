@@ -170,7 +170,7 @@ public sealed record PrivateStep(StepKind Kind, double? DistanceKm, double? Dura
         Effort, Times, Kind == StepKind.Repeat ? new SessionSteps(Steps.Select(s => s.ToStep())) : null);
 }
 /// <param name="TimeTrial">Explicitly a timed benchmark. Null on older plans, which fall back to "time trial" in the title.</param>
-/// <param name="Sets">Working sets in a gym session, when the plan says.</param>
+/// <param name="Sets">Working sets in a gym session, when the plan says. Shown on the plan; the weekly coach never changes gym.</param>
 public sealed record PrivateSession(Guid Id, DateOnly Date, SessionType Type, string Title, int TargetRpe, PaceZone? Zone,
     IReadOnlyList<PrivateStep> Steps, string? Notes = null, GymClass? Gym = null, int? DurationMinutes = null, bool ReducedLoad = false,
     bool? TimeTrial = null, int? Sets = null)

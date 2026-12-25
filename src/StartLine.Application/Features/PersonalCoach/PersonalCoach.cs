@@ -51,6 +51,12 @@ public interface IPersonalCoachSettings
     /// turning it off is the kill switch back to the single-change review, and leaves no pending write behind.
     /// </summary>
     bool WeeklyPlans => false;
+
+    /// <summary>An OpenAI API key and model are both set. Never the values themselves.</summary>
+    bool AiConfigured => false;
+
+    /// <summary>The configured model name (not a secret), for the owner's status check.</summary>
+    string? AiModel => null;
 }
 
 /// <summary>Runs the week's review when it is due. The hosted worker calls it on a timer.</summary>
@@ -259,7 +265,7 @@ internal sealed partial class PersonalCoachRunner(
         var chosen = rules;
         var outcome = "rules_only";
         if (assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained)
-            && pilot.Enabled && pilot.RunnerId == runner.Id && pilot.GarminAssistantRunnerId == runner.Id && saved.PilotConsent.AssistantAccess)
+            && pilot.Enabled && pilot.RunnerId == runner.Id && saved.PilotConsent.AssistantAccess)
         {
             var request = WeeklyPlanEngine.Request(evidence, assessment, limits, out var refs);
             var advice = await planAdvisor.ProposeAsync(request, cancellationToken);
@@ -295,9 +301,31 @@ internal sealed partial class PersonalCoachRunner(
         }
 
         LogWeeklyPlan(logger, review.WeekStart, outcome, chosen?.Edits.Count ?? 0);
+        review = review with { WeeklyOutcome = outcome };
         if (chosen is null && (limits.NoIncrease || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
             return review with { Change = CoachChange.None, Suggestion = CoachSuggestionStatus.None, Verdict = PersonalVerdict.Hold };
-        if (chosen is null) return review;
+        if (chosen is null)
+        {
+            // Nothing to change this week: once both qualifying sessions are done, the faster goal is offered as its own
+            // suggestion (the existing marathon-goal check), never folded into a week of edits.
+            var previous = history.OfType<PersonalWeekReview>().FirstOrDefault(w => w.WeekStart == review.WeekStart.AddDays(-7));
+            if (!limits.NoIncrease && assessment.Recovery.Status == RecoveryState.Good && pilot.Enabled && pilot.RunnerId == runner.Id
+                && saved.PilotConsent.AssistantAccess && previous is not null
+                && MarathonProgression.Propose(saved.Prescription!, review, previous, today, blocked, saved.Inputs.GoalTime) is { Kind: CoachChangeKind.MarathonGoal } goal)
+            {
+                try
+                {
+                    PrescriptionRevision.Apply(saved.Prescription!, goal, today, blocked).Validate(baseline, baseline.StartDate);
+                    return review with { Change = goal with { PlanStamp = stamp }, Suggestion = CoachSuggestionStatus.Pending };
+                }
+                catch (Domain.Common.DomainException)
+                {
+                    // The goal change no longer fits the plan: keep the review as it is.
+                }
+            }
+
+            return review;
+        }
         chosen = chosen with { Limits = limits, ProviderOutcome = outcome };
         return review with
         {

@@ -5,18 +5,18 @@ using StartLine.Domain.Plans;
 
 namespace StartLine.Application.Features.PersonalCoach;
 
-public enum WeeklyPlanOperation { SetDistance, LongRunFormat, ReduceLowerBody }
+public enum WeeklyPlanOperation { SetDistance, LongRunFormat, ScheduleTimeTrial }
 
 /// <summary>A session the provider may change, under a reference that only means something inside one request.</summary>
-public sealed record WeeklyPlanSlot(string Ref, string Day, string Type, double Km, double WorkMinutes, bool LowerBodyGym, IReadOnlyList<string> Operations);
+public sealed record WeeklyPlanSlot(string Ref, string Day, string Type, double Km, double WorkMinutes, IReadOnlyList<string> Operations);
 
 /// <summary>
 /// Everything a provider sees: numbers and categories only. No names, email, stable ids, routes, raw traces, free text,
 /// credentials, or anything synced from Strava (the evidence comes from the runner's own watch).
 /// </summary>
 public sealed record WeeklyPlanRequest(int DaysToRace, double WeekKm, double? RecentWeeklyKm, double? LongestRecentKm, double? MaxWeekKm,
-    bool NoIncrease, string Speed, string Endurance, double? Decoupling, string Recovery, int RecoveryObservations, double? ToleratedCarbsPerHour,
-    IReadOnlyList<WeeklyPlanSlot> Slots);
+    bool NoIncrease, string Speed, string Endurance, double? Decoupling, string Recovery, int RecoveryObservations,
+    bool TrialNeeded, bool QualifyingLongRunNeeded, int DaysToQualifyingDeadline, IReadOnlyList<WeeklyPlanSlot> Slots);
 
 public sealed record WeeklyPlanCandidateEdit(string Ref, WeeklyPlanOperation Operation, double? Km, LongRunFormat? Format);
 
@@ -42,29 +42,28 @@ public static class WeeklyPlanEngine
         var map = new Dictionary<string, PrivateSession>();
         var slots = new List<WeeklyPlanSlot>();
         foreach (var session in evidence.Plan.Sessions.Where(s => s.Date > evidence.Today && s.Date >= evidence.ForWeek && s.Date < evidence.ForWeek.AddDays(7)
-            && s.Type != SessionType.Race && !evidence.ProtectedDates.Contains(s.Date)).OrderBy(s => s.Date).ThenBy(s => s.Type))
+            && s.Type is not (SessionType.Race or SessionType.Strength) && !evidence.ProtectedDates.Contains(s.Date)).OrderBy(s => s.Date))
         {
+            var operations = new List<string>();
+            if (session.Steps.Any(s => s.Zone is Domain.Running.PaceZone.Easy or Domain.Running.PaceZone.LongRun && s.DistanceKm is not null)) operations.Add(nameof(WeeklyPlanOperation.SetDistance));
+            if (WeeklyAssessments.IsLong(session.Type)) operations.Add(nameof(WeeklyPlanOperation.LongRunFormat));
+            if (WeeklyOperations.CanHostTimeTrial(session)) operations.Add(nameof(WeeklyPlanOperation.ScheduleTimeTrial));
+            if (operations.Count == 0) continue;
             var key = string.Create(CultureInfo.InvariantCulture, $"s{map.Count + 1}");
             map[key] = session;
-            var lowerGym = session is { Type: SessionType.Strength, Gym: GymClass.Lower };
-            var operations = new List<string>();
-            if (lowerGym) operations.Add(nameof(WeeklyPlanOperation.ReduceLowerBody));
-            else if (session.Type != SessionType.Strength)
-            {
-                if (session.Steps.Any(s => s.Zone is Domain.Running.PaceZone.Easy or Domain.Running.PaceZone.LongRun && s.DistanceKm is not null)) operations.Add(nameof(WeeklyPlanOperation.SetDistance));
-                if (Domain.Coaching.WeeklyAssessments.IsLong(session.Type)) operations.Add(nameof(WeeklyPlanOperation.LongRunFormat));
-            }
-            if (operations.Count == 0) continue;
             slots.Add(new WeeklyPlanSlot(key, session.Date.DayOfWeek.ToString(), session.Type.ToString(), session.DistanceKm,
-                Math.Round(WeeklyOperations.WorkMinutes(session), 1), lowerGym, operations));
+                Math.Round(WeeklyOperations.WorkMinutes(session), 1), operations));
         }
 
         refs = map;
+        var deadline = limits.RaceDate.AddDays(-WeeklyPlanner.AssessmentDeadlineDays);
+        var marathon = Math.Abs(evidence.Race.DistanceKm - 42.195) < 0.1 && evidence.ForWeek <= deadline;
+        var (trial, longRun) = WeeklyPlanner.Qualifying(evidence, deadline);
         double? maxWeek = limits.RecentWeeklyKm is { } recent && !limits.NoIncrease ? Math.Round(recent * WeeklyProposalRules.WeeklyGrowth, 1) : null;
         return new WeeklyPlanRequest(limits.RaceDate.DayNumber - evidence.ForWeek.DayNumber, WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek),
             limits.RecentWeeklyKm, limits.LongestRecentKm, maxWeek, limits.NoIncrease, assessment.Speed.Status.ToString(), assessment.Endurance.Status.ToString(),
             assessment.Endurance.Decoupling, assessment.Recovery.Status.ToString(), assessment.Recovery.Observations,
-            assessment.Fuel.LatestTolerated?.CarbsPerHour, slots);
+            marathon && !trial, marathon && !longRun, deadline.DayNumber - evidence.ForWeek.DayNumber, slots);
     }
 
     /// <summary>
@@ -92,7 +91,7 @@ public static class WeeklyPlanEngine
                 { Operation: WeeklyPlanOperation.SetDistance, Km: { } km } when double.IsFinite(km) && km is > 0 and <= WeeklyOperations.MaxLongRunKm
                     => WeeklyOperations.WithDistance(session, Math.Round(km, 1)),
                 { Operation: WeeklyPlanOperation.LongRunFormat, Format: { } f } when Enum.IsDefined(f) => WeeklyOperations.AsLongRun(session, f, evidence.Plan.Paces),
-                { Operation: WeeklyPlanOperation.ReduceLowerBody } => WeeklyOperations.ReduceLowerBody(session),
+                { Operation: WeeklyPlanOperation.ScheduleTimeTrial } => WeeklyOperations.AsTimeTrial(session, evidence.Plan.Paces),
                 _ => throw new DomainException("invalid_operation"),
             };
             if (edit.Operation == WeeklyPlanOperation.LongRunFormat) format = edit.Format;
@@ -102,7 +101,7 @@ public static class WeeklyPlanEngine
         var revised = evidence.Plan with { Sessions = [.. evidence.Plan.Sessions.Select(s => edits.SingleOrDefault(e => e.SessionId == s.Id)?.After ?? s)] };
         return new WeeklyProposal(WeeklyProposal.CurrentVersion, evidence.ForWeek, planStamp, WeeklyPlanner.EvidenceStamp(evidence), ProposalSource.Provider,
             evidence.ForWeek.AddDays(WeeklyPlanner.ExpiryDays), [assessment.Endurance.Summary, assessment.Speed.Summary, .. assessment.Recovery.Reasons],
-            assessment.Coverage, WeeklyPlanner.Goal(evidence, assessment), edits, WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek), WeeklyPlanner.WeekKm(revised, evidence.ForWeek))
+            assessment.Coverage, WeeklyPlanner.Goal(evidence with { Plan = revised }, assessment), edits, WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek), WeeklyPlanner.WeekKm(revised, evidence.ForWeek))
         {
             LongRun = format,
         };
@@ -112,17 +111,14 @@ public static class WeeklyPlanEngine
     public static string Summary(WeeklyProposal proposal)
     {
         ArgumentNullException.ThrowIfNull(proposal);
-        var runs = proposal.Edits.Count(e => e.Before.Type != SessionType.Strength);
-        var gym = proposal.Edits.Count - runs;
-        var parts = new List<string>();
-        if (runs > 0) parts.Add(runs == 1 ? "1 run adjusted" : $"{runs} runs adjusted");
-        if (gym > 0) parts.Add(gym == 1 ? "1 gym session lighter" : $"{gym} gym sessions lighter");
+        var runs = proposal.Edits.Count;
+        var trial = proposal.Edits.Any(e => e.After.IsTimeTrial && !e.Before.IsTimeTrial) ? ", including a 10 km time trial" : "";
         return string.Create(CultureInfo.InvariantCulture,
-            $"Week of {proposal.ForWeek:d MMM}: {proposal.WeekKmBefore:0.#} km to {proposal.WeekKmAfter:0.#} km, {string.Join(", ", parts)}.");
+            $"Week of {proposal.ForWeek:d MMM}: {proposal.WeekKmBefore:0.#} km to {proposal.WeekKmAfter:0.#} km, {(runs == 1 ? "1 run adjusted" : $"{runs} runs adjusted")}{trial}.");
     }
 
-    private static string Reason(PrivateSession before, PrivateSession after) => before.Type == SessionType.Strength
-        ? "Lighter legs work around a key run."
+    private static string Reason(PrivateSession before, PrivateSession after) => after.IsTimeTrial && !before.IsTimeTrial
+        ? $"{before.Title} becomes a 10 km time trial, same total distance."
         : after.Title != before.Title
             ? $"Same distance, new structure: {after.Title.ToLowerInvariant()}."
             : string.Create(CultureInfo.InvariantCulture, $"{before.DistanceKm:0.#} km to {after.DistanceKm:0.#} km.");

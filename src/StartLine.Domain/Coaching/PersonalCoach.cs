@@ -145,6 +145,9 @@ public sealed record PersonalWeekReview(DateOnly WeekStart, PersonalVerdict Verd
     /// <summary>The complete recommendation behind a <see cref="CoachChangeKind.WeeklyPlan"/> change.</summary>
     public WeeklyProposal? Proposal { get; init; }
 
+    /// <summary>How the weekly engine decided, as a reason code (rules_only, provider_used, timeout, …). Null before the engine.</summary>
+    public string? WeeklyOutcome { get; init; }
+
     /// <summary>The Monday of the week the suggestion is for.</summary>
     public DateOnly TargetWeek => WeekStart.AddDays(7);
 }

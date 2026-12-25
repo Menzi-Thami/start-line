@@ -185,7 +185,8 @@ works; on it, Google may use requests to improve its products, which is why the 
 categories. Settings: `PersonalCoach__GeminiKey` (a secret, from aistudio.google.com/api-keys), optional
 `PersonalCoach__GeminiModel` (default `gemini-3.5-flash-lite`, a free-tier model), and `PersonalCoach__AiProvider`
 (`Gemini` or `OpenAI`; empty picks Gemini when its key is set). Gemini reasons add `verification_required` (Google asks
-for account verification in AI Studio) and treat 429 as the free daily allowance being used up.
+for account verification in AI Studio), `payment_required` (402: the key's project is billed with no credit, so the free
+tier isn't used; make the key in a project without billing) and treat 429 as the free daily allowance being used up.
 
 ### Activating the AI in production
 

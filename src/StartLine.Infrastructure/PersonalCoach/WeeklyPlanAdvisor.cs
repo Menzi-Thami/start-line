@@ -27,6 +27,10 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
         + "total km. LongRunFormat changes a long run's structure at the same distance (Easy, Progression, MarathonPaceBlocks, "
         + "FastFinish, DressRehearsal). ScheduleTimeTrial turns a quality run into a 10 km time trial at the same distance: use it "
         + "when trialNeeded is true. When qualifyingLongRunNeeded is true, prefer MarathonPaceBlocks on a long run of 24 km or more. "
+        + "For a speed edit return one edit only, km and format null, with speed from that slot's speedOptions. Otherwise set speed null. "
+        + "SetIntervalFormat: SixtyOneTwenty (60 seconds on, 120 recovery), FourHundreds, EightHundreds or FourByFour (4 minutes). "
+        + "SetThresholdWorkout: Threshold (20 minutes). AdjustTrainingPaces: Faster or Slower. AdjustRecoveryDuration: LongerRecovery. "
+        + "Prefer longer recoveries or slower work for missed reps. Prioritise needed benchmarks over speed. "
         + "Keep the week within maxWeekKm. When "
         + "noIncrease is true, never add distance or intensity. Never raise distance and intensity together. Prefer recovery when "
         + "recovery is Strained or Stop. Treat missing values as unknown. Return change=false to keep the week as written.";
@@ -47,12 +51,13 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
                 {
                     type = "object",
                     additionalProperties = false,
-                    required = new[] { "ref", "operation", "km", "format" },
+                    required = new[] { "ref", "operation", "km", "format", "speed" },
                     properties = new
                     {
                         @ref = new { type = "string", pattern = "^s[0-9]{1,2}$" },
                         operation = new { type = "string", @enum = Enum.GetNames<WeeklyPlanOperation>() },
                         km = new { type = new[] { "number", "null" } },
+                        speed = new { type = new[] { "string", "null" }, @enum = Enum.GetNames<SpeedWorkout>().Cast<string?>().Append(null).ToArray() },
                         format = new { type = new[] { "string", "null" }, @enum = Enum.GetNames<LongRunFormat>().Cast<string?>().Append(null).ToArray() },
                     },
                 },
@@ -153,12 +158,12 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
         if (string.IsNullOrWhiteSpace(text)) return new(null, "malformed");
         var candidate = JsonSerializer.Deserialize<Candidate>(text, Json);
         if (candidate?.Edits is null) return new(null, "malformed");
-        return new(new WeeklyPlanCandidate(candidate.Change, [.. candidate.Edits.Select(e => new WeeklyPlanCandidateEdit(e.Ref ?? "", e.Operation, e.Km, e.Format))]), "ok");
+        return new(new WeeklyPlanCandidate(candidate.Change, [.. candidate.Edits.Select(e => new WeeklyPlanCandidateEdit(e.Ref ?? "", e.Operation, e.Km, e.Format, e.Speed))]), "ok");
     }
 
     internal static string RequestJson(WeeklyPlanRequest request) => JsonSerializer.Serialize(request, Json);
 
     private sealed record Candidate(bool Change, IReadOnlyList<CandidateEdit>? Edits);
 
-    private sealed record CandidateEdit(string? Ref, WeeklyPlanOperation Operation, double? Km, LongRunFormat? Format);
+    private sealed record CandidateEdit(string? Ref, WeeklyPlanOperation Operation, double? Km, LongRunFormat? Format, SpeedWorkout? Speed);
 }

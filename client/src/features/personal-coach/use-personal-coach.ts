@@ -7,7 +7,7 @@ import type { PersonalCoach } from '../../lib/types'
  * Loads the coach's review. `coach` is null when there is none, or the coach isn't switched on for this runner (404).
  * `answer` accepts or declines the review's suggestion and shows the coach as the server returns it.
  */
-export function usePersonalCoach(onPlanChanged?: () => void): {
+export function usePersonalCoach(onPlanChanged?: () => void, refresh?: string): {
   coach: PersonalCoach | null
   answer: (weekStart: string, accept: boolean) => Promise<void>
   undo: (weekStart: string) => Promise<void>
@@ -28,7 +28,8 @@ export function usePersonalCoach(onPlanChanged?: () => void): {
       }
     })()
     return () => { live = false }
-  }, [auth])
+    // A new or changed check-in (refresh) reloads the coach: its after-run feedback and any recommendation it withdraws.
+  }, [auth, refresh])
   const answer = useCallback(async (weekStart: string, accept: boolean) => {
     const token = await auth.getToken()
     if (!token) throw new Error('Sign in again to answer your coach.')

@@ -69,12 +69,14 @@ export function Home(props: HomeProps) {
       restore: async dates => { await api.me.restoreSessions(await signedIn(), planId, dates); retry() },
     },
   } : undefined
+  const { coach: personalCoach, answer: answerCoach, undo: undoCoach } = usePersonalCoach(retry,
+    checkIns.entries?.map(entry => `${entry.date}|${entry.sessionType}|${entry.updatedAt}`).join(','))
   const coach: SessionCoach | undefined = checkIns.ready ? {
     today, units, get: checkIns.get, synced: synced.get, entries: checkIns.entries, adjustments,
     pendingFor: session => checkIns.pending.some(item => item.key === `${session.date}|${session.type}`),
     save: checkIns.save, remove: checkIns.remove, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional,
+    recoveryQuestions: !!personalCoach,
   } : undefined
-  const { coach: personalCoach, answer: answerCoach, undo: undoCoach } = usePersonalCoach(retry)
   const week = plan?.weeks.find(value => value.startDate <= today && today <= weekEnd(value))
   const showWeek = !pending && !afterTraining && !!current && !!plan && !!week && plan.race.date !== today
   return <div className={`home home-simple${afterTraining ? ' is-after-training' : ''}${showWeek ? ' has-week' : ''}`}>

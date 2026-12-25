@@ -77,4 +77,13 @@ describe('Weekly recommendation on Home', () => {
     expect(screen.getByText('Undone.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Undo these changes' })).toBeNull()
   })
+  it('shows provisional feedback after a run and which runs are already on the watch', () => {
+    const value = { ...coach(), afterRun: { date: '2027-01-10', session: 'Long run', at: '2027-01-10T10:00:00Z', lines: ['Felt 8/10 against 4/10 planned: harder than it should have.'], nextWeek: 'Nothing changes yet. Sunday’s review looks at the whole week.' } }
+    value.suggestion = { ...value.suggestion!, onWatch: ['run-2027-01-17'] }
+    render(<PersonalCoachCard coach={value} />)
+    expect(screen.getByRole('heading', { name: 'After your run' })).toBeTruthy()
+    expect(screen.getByText(/harder than it should have/)).toBeTruthy()
+    expect(screen.getByText(/Provisional: Sunday’s review decides any change/)).toBeTruthy()
+    expect(screen.getByText('Already on your watch: download it again after accepting.')).toBeTruthy()
+  })
 })

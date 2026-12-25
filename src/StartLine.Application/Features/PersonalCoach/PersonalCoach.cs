@@ -374,7 +374,11 @@ internal sealed partial class PersonalCoachRunner(
 }
 
 /// <summary>The coach's latest weekly review for Home, its suggestion, and every change the runner has accepted.</summary>
-public sealed record PersonalCoachDto(PersonalWeekReview? Latest, IReadOnlyList<PersonalCoachChangeDto> Changes, PersonalCoachSuggestionDto? Suggestion = null);
+public sealed record PersonalCoachDto(PersonalWeekReview? Latest, IReadOnlyList<PersonalCoachChangeDto> Changes, PersonalCoachSuggestionDto? Suggestion = null)
+{
+    /// <summary>Provisional feedback on the latest checked-in run of the last three days, worked out on every read.</summary>
+    public PostRunNote? AfterRun { get; init; }
+}
 
 public sealed record PersonalCoachChangeDto(DateOnly WeekStart, DateTimeOffset At, CoachChangeKind Kind, string Summary)
 {
@@ -420,6 +424,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         var plan = await db.SavedPlans.AsNoTracking()
             .SingleOrDefaultAsync(p => p.RunnerId == runner.Id && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (plan?.Prescription is not { } prescription) return new PersonalCoachDto(null, []);
+        var afterRun = await AfterRunAsync(db, runner, plan, prescription, time, cancellationToken);
         var latest = await db.PersonalCoachWeeks.AsNoTracking()
             .Where(w => w.RunnerId == runner.Id && w.SavedPlanId == plan.Id && w.Status == PersonalCoachWeekStatus.Done)
             .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
@@ -464,7 +469,34 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
                     && exports.Any(x => x.SessionId == e.SessionId && !x.Matches(now))).Select(e => e.SessionId)],
             })];
         }
-        return new PersonalCoachDto(display, changes, suggestion);
+        return new PersonalCoachDto(display, changes, suggestion) { AfterRun = afterRun };
+    }
+
+    /// <summary>
+    /// Feedback on the runner's most recent check-in in the last three days: their own answers, and an upload of the run
+    /// if one is linked. Never a Strava copy, never a Garmin call on a page load. Provisional until Sunday's review.
+    /// </summary>
+    private static async Task<PostRunNote?> AfterRunAsync(IApplicationDbContext db, Runner runner, SavedPlan plan, PrivatePrescription prescription,
+        TimeProvider time, CancellationToken cancellationToken)
+    {
+        var today = CoachCalls.LocalToday(runner, time);
+        var recent = await db.SessionCheckIns.AsNoTracking()
+            .Where(c => c.SavedPlanId == plan.Id && !c.IsAdditional && c.Date >= today.AddDays(-2) && c.Date <= today)
+            .OrderByDescending(c => c.UpdatedAt).ToListAsync(cancellationToken);
+        foreach (var checkIn in recent)
+        {
+            var session = prescription.Sessions.FirstOrDefault(s => s.Date == checkIn.Date && s.Type == checkIn.SessionType);
+            if (session is null) continue;
+            var evidence = new AfterRunEvidence(checkIn.Status, checkIn.Effort, checkIn.Pain == PainLevel.ChangedRunning, checkIn.Ill, checkIn.Soreness,
+                checkIn.Cramps, checkIn.DistanceKm, checkIn.Duration, checkIn.UpdatedAt);
+            if (checkIn.ActivityId is { } activityId && await db.Activities.AsNoTracking()
+                .Where(a => a.Id == activityId && a.RunnerId == runner.Id && a.Source == Domain.Activities.ActivitySource.Upload)
+                .Select(a => new { a.DistanceMetres, a.MovingTime, a.HeartRateDriftPercent }).SingleOrDefaultAsync(cancellationToken) is { } upload)
+                evidence = evidence with { Upload = (upload.DistanceMetres / 1000, upload.MovingTime, upload.HeartRateDriftPercent) };
+            return PostRunFeedback.For(session, evidence, prescription.Paces);
+        }
+
+        return null;
     }
 
     /// <summary>

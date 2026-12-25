@@ -39,8 +39,12 @@ export type LifeSituation = Schemas['LifeSituation']
 // `type` is additive: when set, the run keeps that steady type (a long run stays a long run) instead of becoming easy.
 export type SessionRevision = Schemas['SessionRevision'] & { type?: SessionType | null }
 export type RecoveryReadiness = Schemas['RecoveryReadiness']
-export type CheckIn = Schemas['CheckInDto']
-export type CheckInRequest = Omit<Schemas['CheckInRequest'], 'independentMetrics' | 'expectMissing'> & { independentMetrics?: boolean; expectMissing?: boolean }
+/** How the legs felt after a run. Optional recovery answers for the private coach. */
+export type LegSoreness = 'None' | 'Mild' | 'Heavy'
+/** The recovery answers the private coach reads (hand-written until the generated schema is refreshed). */
+export interface RecoveryAnswers { soreness?: LegSoreness; ill?: boolean; cramps?: boolean }
+export type CheckIn = Schemas['CheckInDto'] & RecoveryAnswers
+export type CheckInRequest = Omit<Schemas['CheckInRequest'], 'independentMetrics' | 'expectMissing'> & { independentMetrics?: boolean; expectMissing?: boolean } & RecoveryAnswers
 export type CheckInStatus = Schemas['CheckInStatus']
 export type PainLevel = Schemas['PainLevel']
 export type BodyArea = Schemas['BodyArea']
@@ -193,6 +197,8 @@ export interface PersonalCoachSuggestion {
   summary: string
   status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
   proposal?: WeeklyProposal | null
+  /** Edited sessions already downloaded to the watch as they are now. */
+  onWatch?: string[]
 }
 
 export interface PersonalCoachChange {
@@ -203,12 +209,24 @@ export interface PersonalCoachChange {
   undoable?: boolean
   undoneAt?: string | null
   edits?: SessionEdit[]
+  /** Sessions this change rewrote after they were downloaded: the watch still has the old copy. */
+  onWatch?: string[]
+}
+
+/** Provisional feedback on the latest checked-in run; Sunday's review decides any change. */
+export interface PostRunNote {
+  date: string
+  session: string
+  at: string
+  lines: string[]
+  nextWeek: string
 }
 
 export interface PersonalCoach {
   latest: PersonalCoachReview | null
   changes: PersonalCoachChange[]
   suggestion?: PersonalCoachSuggestion | null
+  afterRun?: PostRunNote | null
 }
 
 /** Private owner pilot contract. These results are explicitly recorded elapsed measurements. */

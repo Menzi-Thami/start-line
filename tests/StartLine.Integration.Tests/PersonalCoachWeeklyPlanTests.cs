@@ -149,6 +149,47 @@ public class PersonalCoachWeeklyPlanTests
     }
 
     [Fact]
+    public async Task A_checked_in_run_gets_feedback_straight_away_and_soreness_illness_and_cramps_are_kept()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var owner = runners[0];
+        factory.Time.SetUtcNow(MondayMorning.AddHours(2));
+
+        var saved = await Json(await owner.Client.PutAsJsonAsync(Url($"/api/v1/me/plans/{owner.Plan}/check-ins/2026-10-18/LongRun"),
+            new { status = "Done", effort = 7, soreness = "Heavy", ill = true, cramps = true, distanceKm = 6.2 }));
+        saved.GetProperty("soreness").GetString().ShouldBe("Heavy");
+        saved.GetProperty("ill").GetBoolean().ShouldBeTrue();
+        saved.GetProperty("cramps").GetBoolean().ShouldBeTrue();
+
+        var coach = await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach")));
+        var after = coach.GetProperty("afterRun");
+        after.GetProperty("date").GetString().ShouldBe("2026-10-18");
+        var lines = after.GetProperty("lines").EnumerateArray().Select(l => l.GetString()!).ToList();
+        lines.ShouldContain("6.2 of 6 km.");
+        lines.ShouldContain("Felt 7/10 against 4/10 planned: harder than it should have.");
+        lines.ShouldContain(l => l.Contains("salt problem", StringComparison.Ordinal));
+        after.GetProperty("nextWeek").GetString()!.ShouldStartWith("Increases are paused");
+    }
+
+    [Fact]
+    public async Task A_recommendation_names_the_runs_already_on_the_watch()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var owner = runners[0];
+
+        (await owner.Client.GetAsync(Url($"/api/v1/me/plans/{owner.Plan}/sessions/2026-10-22/Easy/workout.fit"))).EnsureSuccessStatusCode();
+        var coach = await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach")));
+        var onWatch = coach.GetProperty("suggestion").GetProperty("onWatch").EnumerateArray().Select(e => e.GetGuid()).ToList();
+        onWatch.Count.ShouldBe(1);
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Pending");   // a download doesn't make it stale
+
+        var accepted = await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));
+        accepted.GetProperty("changes")[0].GetProperty("onWatch").EnumerateArray().Single().GetGuid().ShouldBe(onWatch[0]);
+    }
+
+    [Fact]
     public async Task Turning_the_engine_off_returns_to_the_single_change_review()
     {
         await using var factory = new PersonalCoachFactory();

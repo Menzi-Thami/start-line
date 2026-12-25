@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { addDays, formatDate, formatDistance, formatPaceRange, type Units } from '../../lib/format'
-import type { PersonalCoach, PersonalCoachChange, PersonalCoachReview, PrivateSession, PrivateStep, SessionEdit, WeeklyProposal } from '../../lib/types'
+import type { PersonalCoach, PersonalCoachChange, PersonalCoachReview, PostRunNote, PrivateSession, PrivateStep, SessionEdit, WeeklyProposal } from '../../lib/types'
 import { ApiError } from '../../lib/api-client'
 
 const VERDICT: Record<PersonalCoachReview['verdict'], string> = {
@@ -37,12 +37,15 @@ function sessionText(session: PrivateSession, units: Units): string {
 }
 
 /** The week's changes, one line per session, old then new; the new steps unfold for the watch. */
-function Diff({ edits, units }: { edits: SessionEdit[]; units: Units }) {
+function Diff({ edits, units, onWatch = [], stale = false }: { edits: SessionEdit[]; units: Units; onWatch?: string[]; stale?: boolean }) {
   return (
     <ul className="personal-coach-diff">
       {edits.map(edit => (
         <li key={edit.sessionId}>
           <strong>{formatDate(edit.before.date)}:</strong> {sessionText(edit.before, units)} → {sessionText(edit.after, units)}
+          {onWatch.includes(edit.sessionId) && (
+            <p className="field-help" role="note">{stale ? 'Your watch still has the old version: download this run again.' : 'Already on your watch: download it again after accepting.'}</p>
+          )}
           {edit.after.type !== 'Strength' && edit.after.steps.length > 0 && (
             <details>
               <summary>New steps</summary>
@@ -99,7 +102,7 @@ function WeeklySuggestion({ coach, proposal, units, onAnswer }: { coach: Persona
       <Outlook proposal={proposal} units={units} />
       <details>
         <summary>What changes ({proposal.edits.length})</summary>
-        <Diff edits={proposal.edits} units={units} />
+        <Diff edits={proposal.edits} units={units} onWatch={suggestion.onWatch} />
       </details>
       {proposal.fuelGuidance && <p>{proposal.fuelGuidance}</p>}
       {proposal.uncertainty.map(line => <p className="field-help" key={line}>{line}</p>)}
@@ -117,6 +120,19 @@ function WeeklySuggestion({ coach, proposal, units, onAnswer }: { coach: Persona
         </>
       )}
       {failed && <p role="alert">{failed}</p>}
+    </div>
+  )
+}
+
+/** Quick feedback on the latest run, from the runner's own answers and any upload. Provisional until Sunday. */
+function AfterRun({ note }: { note: PostRunNote }) {
+  const time = new Date(note.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  return (
+    <div className="personal-coach-after-run">
+      <h3>After your run</h3>
+      <ul>{note.lines.map(line => <li key={line}>{line}</li>)}</ul>
+      <p>{note.nextWeek}</p>
+      <p className="field-help">From your check-in, updated {time}. Provisional: Sunday’s review decides any change.</p>
     </div>
   )
 }
@@ -139,7 +155,7 @@ function History({ changes, units, onUndo }: { changes: PersonalCoachChange[]; u
           <li key={`${change.weekStart}-${change.kind}`}>
             Week of {change.weekStart}: {change.summary}
             {change.undoneAt && <> <em>Undone.</em></>}
-            {change.edits && change.edits.length > 0 && <Diff edits={change.edits} units={units} />}
+            {change.edits && change.edits.length > 0 && <Diff edits={change.edits} units={units} onWatch={change.onWatch} stale />}
             {change.undoable && !change.undoneAt && onUndo && (
               <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void undo(change.weekStart)}>Undo these changes</button>
             )}
@@ -201,6 +217,7 @@ export function PersonalCoachCard({ coach, units = 'km', onAnswer, onUndo }: { c
     <section className="panel home-card personal-coach" aria-labelledby="personal-coach-heading">
       <h2 id="personal-coach-heading" className="home-card-heading">Your coach’s week</h2>
       <p className="field-help">Reviewed: {formatDate(review.weekStart, 'dayMonth')}–{formatDate(end, 'dayMonth')} {formatDate(end, 'year')}</p>
+      {coach.afterRun && <AfterRun note={coach.afterRun} />}
       <p><strong>{VERDICT[review.verdict]}.</strong> Based on the Garmin data available for that week and any check-ins you saved.</p>
       <Suggestion coach={coach} units={units} onAnswer={onAnswer} />
       <p className="field-help">Garmin recorded {formatDistance(signals.doneKm, units)} across the whole week. Matched plan sessions: {matched} of {signals.runsPlanned} ({formatDistance(signals.plannedKm, units)} scheduled).</p>

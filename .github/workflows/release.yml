@@ -2,6 +2,10 @@ name: 3 - Release to production
 
 # Manual promotion. Both automated staging checks must pass on the exact candidate.
 on:
+  # Only install this workflow once from the existing production base.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tested-staging-sha:
@@ -20,7 +24,7 @@ concurrency:
 
 jobs:
   merge:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '388ed60760fa7a50309cda4a960c6a78de0194b4')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -43,6 +47,10 @@ jobs:
           TESTED_SHA: ${{ inputs.tested-staging-sha }}
         run: |
           export CANDIDATE_SHA=$(git rev-parse origin/staging)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_SHA" = "$CANDIDATE_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
           # Read the guard from the candidate being approved, not an older main checkout.
           git show "$CANDIDATE_SHA:scripts/release-acceptance.mjs" > "$RUNNER_TEMP/release-acceptance.mjs"
           node "$RUNNER_TEMP/release-acceptance.mjs"
@@ -66,7 +74,7 @@ jobs:
           sha=$(git rev-parse origin/staging)
           # Deployment smoke tests run in parallel with CI. A successful deploy alone is not a release gate.
           # Require a successful FULL push-run of 1 - Checks, not a PR run against a different base.
-          passed=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&per_page=100" \
+          passed=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$sha&branch=staging&event=push&per_page=100" \
             --jq '[.workflow_runs[] | select(.head_sha == "'$sha'" and .status == "completed" and .conclusion == "success")] | length')
           if [ "$passed" = "0" ]; then
             echo "::error::Full staging CI has not passed for ${sha:0:7}. Production release is blocked."

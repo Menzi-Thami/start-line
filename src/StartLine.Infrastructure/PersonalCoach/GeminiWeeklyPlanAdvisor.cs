@@ -38,12 +38,13 @@ internal sealed partial class GeminiWeeklyPlanAdvisor(HttpClient http, IConfigur
                 {
                     type = "object",
                     additionalProperties = false,
-                    required = new[] { "ref", "operation", "km", "format" },
+                    required = new[] { "ref", "operation", "km", "format", "speed" },
                     properties = new
                     {
                         @ref = new { type = "string" },
                         operation = new { type = "string", @enum = Enum.GetNames<WeeklyPlanOperation>() },
                         km = new { type = new[] { "number", "null" } },
+                        speed = new { type = new[] { "string", "null" }, @enum = Enum.GetNames<SpeedWorkout>().Cast<string?>().Append(null).ToArray() },
                         format = new { type = new[] { "string", "null" }, @enum = Enum.GetNames<LongRunFormat>().Cast<string?>().Append(null).ToArray() },
                     },
                 },

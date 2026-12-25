@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   merge:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '801f35c4f284f733c28e579303256da578b64e25')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '26fc25159732473ff69d41e5dcc0ae848531673c')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

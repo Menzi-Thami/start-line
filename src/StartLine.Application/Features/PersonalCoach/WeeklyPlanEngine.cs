@@ -5,10 +5,10 @@ using StartLine.Domain.Plans;
 
 namespace StartLine.Application.Features.PersonalCoach;
 
-public enum WeeklyPlanOperation { SetDistance, LongRunFormat, ScheduleTimeTrial }
+public enum WeeklyPlanOperation { SetDistance, LongRunFormat, ScheduleTimeTrial, SetIntervalFormat, SetThresholdWorkout, AdjustTrainingPaces, AdjustRecoveryDuration }
 
 /// <summary>A session the provider may change, under a reference that only means something inside one request.</summary>
-public sealed record WeeklyPlanSlot(string Ref, string Day, string Type, double Km, double WorkMinutes, IReadOnlyList<string> Operations);
+public sealed record WeeklyPlanSlot(string Ref, string Day, string Type, double Km, double WorkMinutes, IReadOnlyList<string> Operations, IReadOnlyList<string>? SpeedOptions = null);
 
 /// <summary>
 /// Everything a provider sees: numbers and categories only. No names, email, stable ids, routes, raw traces, free text,
@@ -18,7 +18,7 @@ public sealed record WeeklyPlanRequest(int DaysToRace, double WeekKm, double? Re
     bool NoIncrease, string Speed, string Endurance, double? Decoupling, string Recovery, int RecoveryObservations,
     bool TrialNeeded, bool QualifyingLongRunNeeded, int DaysToQualifyingDeadline, IReadOnlyList<WeeklyPlanSlot> Slots);
 
-public sealed record WeeklyPlanCandidateEdit(string Ref, WeeklyPlanOperation Operation, double? Km, LongRunFormat? Format);
+public sealed record WeeklyPlanCandidateEdit(string Ref, WeeklyPlanOperation Operation, double? Km, LongRunFormat? Format, SpeedWorkout? Speed = null);
 
 public sealed record WeeklyPlanCandidate(bool Change, IReadOnlyList<WeeklyPlanCandidateEdit> Edits);
 
@@ -34,6 +34,14 @@ public interface IWeeklyPlanAdvisor
 /// <summary>Turns evidence into a provider request, and a provider's answer back into a proposal for the domain to check.</summary>
 public static class WeeklyPlanEngine
 {
+    private static WeeklyPlanOperation OperationFor(SpeedWorkout workout) => workout switch
+    {
+        SpeedWorkout.Threshold => WeeklyPlanOperation.SetThresholdWorkout,
+        SpeedWorkout.Faster or SpeedWorkout.Slower => WeeklyPlanOperation.AdjustTrainingPaces,
+        SpeedWorkout.LongerRecovery => WeeklyPlanOperation.AdjustRecoveryDuration,
+        _ => WeeklyPlanOperation.SetIntervalFormat,
+    };
+
     public static WeeklyPlanRequest Request(WeeklyEvidence evidence, WeeklyAssessment assessment, ProposalLimits limits, out IReadOnlyDictionary<string, PrivateSession> refs)
     {
         ArgumentNullException.ThrowIfNull(evidence);
@@ -48,11 +56,36 @@ public static class WeeklyPlanEngine
             if (session.Steps.Any(s => s.Zone is Domain.Running.PaceZone.Easy or Domain.Running.PaceZone.LongRun && s.DistanceKm is not null)) operations.Add(nameof(WeeklyPlanOperation.SetDistance));
             if (WeeklyAssessments.IsLong(session.Type)) operations.Add(nameof(WeeklyPlanOperation.LongRunFormat));
             if (WeeklyOperations.CanHostTimeTrial(session)) operations.Add(nameof(WeeklyPlanOperation.ScheduleTimeTrial));
+            var options = new List<string>();
+            if (WeeklySpeed.Eligible(session) && !limits.NoIncrease && limits.RecentWeeklyKm is not null
+                && assessment.Recovery.Status == RecoveryState.Good && assessment.Speed.Status != SpeedStatus.Unknown
+                && limits.RaceDate.DayNumber - session.Date.DayNumber >= WeeklyProposalRules.TaperDays
+                && !evidence.Plan.Sessions.Any(s => s.Id != session.Id && s.Date >= evidence.ForWeek && s.Date < evidence.ForWeek.AddDays(7)
+                    && (s.IsTimeTrial || WeeklyAssessments.IsLong(s.Type) && WeeklyOperations.WorkMinutes(s) > 0)))
+            {
+                foreach (var workout in Enum.GetValues<SpeedWorkout>())
+                {
+                    if (assessment.Speed.Status == SpeedStatus.Struggling && workout is not (SpeedWorkout.Slower or SpeedWorkout.LongerRecovery)) continue;
+                    if (workout == SpeedWorkout.Faster && assessment.Speed.Status != SpeedStatus.Improving) continue;
+                    try
+                    {
+                        var replacement = WeeklySpeed.Build(session, evidence.Plan.Paces, workout);
+                        if (replacement.DistanceKm != session.DistanceKm) continue;
+                    }
+                    catch (DomainException)
+                    {
+                        continue;
+                    }
+                    options.Add(workout.ToString());
+                    var operation = OperationFor(workout).ToString();
+                    if (!operations.Contains(operation)) operations.Add(operation);
+                }
+            }
             if (operations.Count == 0) continue;
             var key = string.Create(CultureInfo.InvariantCulture, $"s{map.Count + 1}");
             map[key] = session;
             slots.Add(new WeeklyPlanSlot(key, session.Date.DayOfWeek.ToString(), session.Type.ToString(), session.DistanceKm,
-                Math.Round(WeeklyOperations.WorkMinutes(session), 1), operations));
+                Math.Round(WeeklyOperations.WorkMinutes(session), 1), operations, options));
         }
 
         refs = map;
@@ -86,8 +119,12 @@ public static class WeeklyPlanEngine
         {
             if (!refs.TryGetValue(edit.Ref, out var session)) throw new DomainException("unknown_reference");
             if (!slots.Any(s => s.Ref == edit.Ref && s.Operations.Contains(edit.Operation.ToString()))) throw new DomainException("unsupported_operation");
+            if (edit.Speed is { } speed && (candidate.Edits.Count != 1 || edit.Km != null || edit.Format != null
+                || OperationFor(speed) != edit.Operation || !slots.Any(s => s.Ref == edit.Ref && s.SpeedOptions?.Contains(speed.ToString()) == true)))
+                throw new DomainException("invalid_speed_selection");
             var after = edit switch
             {
+                { Speed: { } workout } => WeeklySpeed.Build(session, evidence.Plan.Paces, workout),
                 { Operation: WeeklyPlanOperation.SetDistance, Km: { } km } when double.IsFinite(km) && km is > 0 and <= WeeklyOperations.MaxLongRunKm
                     => WeeklyOperations.WithDistance(session, Math.Round(km, 1)),
                 { Operation: WeeklyPlanOperation.LongRunFormat, Format: { } f } when Enum.IsDefined(f) => WeeklyOperations.AsLongRun(session, f, evidence.Plan.Paces),

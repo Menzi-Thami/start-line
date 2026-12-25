@@ -402,7 +402,7 @@ public static class PersonalCoach
 
     /// <summary>Fresh owner feedback can invalidate an older faster-pace suggestion without changing any plan.</summary>
     public static bool FeedbackBlocksProgression(PrivatePrescription plan, IEnumerable<PersonalFeedback> feedback) =>
-        feedback.Where(f => f.SessionType != SessionType.Strength).Any(f => f.Pain || f.Ill
+        feedback.Where(f => f.SessionType != SessionType.Strength).Any(f => f.Pain || f.Ill || f.Cramps || f.Soreness == LegSoreness.Heavy
             || plan.Sessions.Any(s => MatchesFeedback(s, f) && AbovePlannedEffort(s, f)));
 
     private static bool MatchesFeedback(PrivateSession session, PersonalFeedback feedback) =>

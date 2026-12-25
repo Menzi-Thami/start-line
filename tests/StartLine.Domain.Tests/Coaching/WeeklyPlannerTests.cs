@@ -71,6 +71,15 @@ public class WeeklyPlannerTests
     }
 
     [Fact]
+    public void NewRecoveryFlagsBlockProgression()
+    {
+        var plan = FortyEight().Plan;
+        var feedback = new PersonalFeedback(Today, 4, false, SessionType.LongRun);
+        PersonalCoach.FeedbackBlocksProgression(plan, [feedback with { Cramps = true }]).ShouldBeTrue();
+        PersonalCoach.FeedbackBlocksProgression(plan, [feedback with { Soreness = LegSoreness.Heavy }]).ShouldBeTrue();
+    }
+
+    [Fact]
     public void Coordinated_preview_grows_48_to_51_km_with_the_long_run_and_one_easy_km_and_lighter_legs()
     {
         var week = FortyEight();

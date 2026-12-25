@@ -80,11 +80,13 @@ public static class WeeklyPlanEngine
         ArgumentNullException.ThrowIfNull(assessment);
         if (!candidate.Change || candidate.Edits.Count is 0 or > 7 || candidate.Edits.Select(e => e.Ref).Distinct().Count() != candidate.Edits.Count)
             throw new DomainException("unusable_candidate");
+        var slots = Request(evidence, assessment, WeeklyPlanner.Limits(evidence, assessment), out _).Slots;
         var edits = new List<SessionEdit>();
         LongRunFormat? format = null;
         foreach (var edit in candidate.Edits)
         {
             if (!refs.TryGetValue(edit.Ref, out var session)) throw new DomainException("unknown_reference");
+            if (!slots.Any(s => s.Ref == edit.Ref && s.Operations.Contains(edit.Operation.ToString()))) throw new DomainException("unsupported_operation");
             var after = edit switch
             {
                 { Operation: WeeklyPlanOperation.SetDistance, Km: { } km } when double.IsFinite(km) && km is > 0 and <= WeeklyOperations.MaxLongRunKm

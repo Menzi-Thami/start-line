@@ -14,6 +14,7 @@ const OUTCOME: Record<string, string> = {
   not_configured: 'Not configured',
   no_credit: 'Your OpenAI account has no credit. Add some in OpenAI billing',
   key_refused: 'The key was refused. Make a new one and store it again',
+  verification_required: 'Google asks you to verify your account in AI Studio before the free tier works',
   model_unavailable: 'The AI model isn’t available to your account',
   rejected: 'The AI provider rejected the request',
   outage: 'The provider didn’t respond (an outage on their side). Try again later',

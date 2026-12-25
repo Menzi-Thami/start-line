@@ -36,6 +36,14 @@ internal sealed class PersonalCoachOptions
 
     public string OpenAIModel { get; set; } = "";
 
+    /// <summary>Google Gemini API key (free tier works). A secret: App Service settings only.</summary>
+    public string GeminiKey { get; set; } = "";
+
+    public string GeminiModel { get; set; } = "";
+
+    /// <summary>"Gemini" or "OpenAI"; empty picks Gemini when its key is set.</summary>
+    public string AiProvider { get; set; } = "";
+
     public Uri GarminBaseUrl { get; set; } = new("https://personal.connectapi.garmin.com");
 
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(60);
@@ -51,9 +59,15 @@ internal sealed class PersonalCoachSettings(IOptions<PersonalCoachOptions> optio
 
     public bool WeeklyPlans => Enabled && options.Value.WeeklyPlans;
 
-    public bool AiConfigured => !string.IsNullOrWhiteSpace(options.Value.OpenAIKey) && !string.IsNullOrWhiteSpace(options.Value.OpenAIModel);
+    private bool Gemini => string.Equals(options.Value.AiProvider, "Gemini", StringComparison.OrdinalIgnoreCase)
+        || (string.IsNullOrWhiteSpace(options.Value.AiProvider) && !string.IsNullOrWhiteSpace(options.Value.GeminiKey));
 
-    public string? AiModel => string.IsNullOrWhiteSpace(options.Value.OpenAIModel) ? null : options.Value.OpenAIModel.Trim();
+    public bool AiConfigured => Gemini ? !string.IsNullOrWhiteSpace(options.Value.GeminiKey)
+        : !string.IsNullOrWhiteSpace(options.Value.OpenAIKey) && !string.IsNullOrWhiteSpace(options.Value.OpenAIModel);
+
+    public string? AiModel => Gemini
+        ? $"Gemini, {(string.IsNullOrWhiteSpace(options.Value.GeminiModel) ? GeminiWeeklyPlanAdvisor.DefaultModel : options.Value.GeminiModel.Trim())}"
+        : string.IsNullOrWhiteSpace(options.Value.OpenAIModel) ? null : $"OpenAI, {options.Value.OpenAIModel.Trim()}";
 }
 
 /// <summary>

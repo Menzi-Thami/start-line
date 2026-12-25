@@ -29,7 +29,7 @@ boundaries; none of those tests inspects the production owner's Garmin account.
 
 ## What it does
 
-Every Sunday evening (from 21:00 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
+Every Sunday evening (from 22:00 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
 review the training week that is ending and prepare the next one. On Sunday it waits until the week's last planned run
 has synced, so a run that isn't in yet is never read as missed; Monday 00:00–11:59 catches up whatever Sunday couldn't.
 
@@ -176,6 +176,16 @@ The runner also needs private plans turned on (`Runners.PrivatePrescriptionsEnab
 Garmin personal keys expire (30 days to a year): make a new one and replace the setting before it does. Garmin's Personal
 API only accepts TLS 1.3. To switch the coach off, set `PersonalCoach__Enabled` to `false` or remove the settings.
 Staging has none of these settings, so the coach never runs there.
+
+### Free AI: Gemini
+
+`GeminiWeeklyPlanAdvisor` sends the same numeric request to Google's Gemini API (`generateContent`, JSON schema answer,
+key in the `x-goog-api-key` header, never the URL), with the same parsing and the same domain rules. Gemini's free tier
+works; on it, Google may use requests to improve its products, which is why the request only holds numbers and
+categories. Settings: `PersonalCoach__GeminiKey` (a secret, from aistudio.google.com/api-keys), optional
+`PersonalCoach__GeminiModel` (default `gemini-3.5-flash-lite`, a free-tier model), and `PersonalCoach__AiProvider`
+(`Gemini` or `OpenAI`; empty picks Gemini when its key is set). Gemini reasons add `verification_required` (Google asks
+for account verification in AI Studio) and treat 429 as the free daily allowance being used up.
 
 ### Activating the AI in production
 

@@ -132,7 +132,7 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
         store = false,
         max_output_tokens = MaxOutputTokens,
         instructions = Instructions,
-        input = JsonSerializer.Serialize(request, Json),
+        input = RequestJson(request),
         text = new { format = new { type = "json_schema", name = "weekly_plan", strict = true, schema = Schema } },
     };
 
@@ -144,11 +144,19 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
             .SelectMany(item => item.GetProperty("content").EnumerateArray()).ToList();
         if (parts.Any(part => part.GetProperty("type").GetString() == "refusal")) return new(null, "refused");
         var text = parts.Where(part => part.GetProperty("type").GetString() == "output_text").Select(part => part.GetProperty("text").GetString()).SingleOrDefault();
+        return ParseCandidate(text);
+    }
+
+    /// <summary>The candidate week from a provider's JSON text; anything that doesn't match the schema exactly is malformed.</summary>
+    internal static WeeklyPlanAdvice ParseCandidate(string? text)
+    {
         if (string.IsNullOrWhiteSpace(text)) return new(null, "malformed");
         var candidate = JsonSerializer.Deserialize<Candidate>(text, Json);
         if (candidate?.Edits is null) return new(null, "malformed");
         return new(new WeeklyPlanCandidate(candidate.Change, [.. candidate.Edits.Select(e => new WeeklyPlanCandidateEdit(e.Ref ?? "", e.Operation, e.Km, e.Format))]), "ok");
     }
+
+    internal static string RequestJson(WeeklyPlanRequest request) => JsonSerializer.Serialize(request, Json);
 
     private sealed record Candidate(bool Change, IReadOnlyList<CandidateEdit>? Edits);
 

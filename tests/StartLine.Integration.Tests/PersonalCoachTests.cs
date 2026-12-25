@@ -214,10 +214,10 @@ public class PersonalCoachTests
         await using var factory = new PersonalCoachFactory();
         var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
         factory.Coach.RunnerId = ownerId;
-        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 18, 20, 30, 0, TimeSpan.Zero));
-        (await RunDue(factory)).ShouldBeFalse();                             // before 21:00
-
         factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 18, 21, 30, 0, TimeSpan.Zero));
+        (await RunDue(factory)).ShouldBeFalse();                             // before 22:00
+
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 18, 22, 30, 0, TimeSpan.Zero));
         factory.Data.Missing = new DateOnly(2026, 10, 18);
         (await RunDue(factory)).ShouldBeFalse();                             // Sunday's long run hasn't synced: wait
         await using (var scope = factory.Services.CreateAsyncScope())

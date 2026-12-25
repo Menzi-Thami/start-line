@@ -83,8 +83,8 @@ internal sealed partial class PersonalCoachRunner(
     PlanBuilder builder,
     IWeeklyPlanAdvisor planAdvisor) : IPersonalCoach
 {
-    /// <summary>The review opens at 21:00 on the runner's Sunday.</summary>
-    public const int SundayFromHour = 21;
+    /// <summary>The review opens at 22:00 on the runner's Sunday, once the day's training has synced.</summary>
+    public const int SundayFromHour = 22;
 
     /// <summary>A review the Sunday evening couldn't finish is caught up until noon on Monday.</summary>
     public const int LastHour = 11;

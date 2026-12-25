@@ -66,7 +66,7 @@ keep their before/after prescription and reason, appear in the account export an
 
 ### Suggestions and owner acceptance
 
-Reviews run from Sunday 21:00 in the runner's profile time zone, with Monday morning catch-up. They save the review
+Reviews run from Sunday 22:00 in the runner's profile time zone, with Monday morning catch-up. They save the review
 and at most one suggestion for the next week. **Accept change** applies it; **Keep my plan** declines it. Reading a
 review, receiving its push, connecting an assistant or completing a workout never accepts a change.
 

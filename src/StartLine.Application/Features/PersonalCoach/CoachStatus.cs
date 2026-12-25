@@ -29,7 +29,10 @@ public sealed record CoachStatusDto(
     DateOnly? LastAiReviewWeek,
     bool AiWillRun);
 
-/// <summary>A live check's result: a reason code (ok, not_configured, timeout, rate_limited, unavailable, refused, malformed) and when.</summary>
+/// <summary>
+/// A live check's result and when. Reason codes: ok, not_configured, no_credit, key_refused, model_unavailable, rate_limited,
+/// outage, timeout, rejected, refused, malformed, unavailable.
+/// </summary>
 public sealed record CoachCheckDto(string Check, string Outcome, DateTimeOffset At, int? Runs = null);
 
 public sealed record GetCoachStatusQuery : IRequest<CoachStatusDto>;
@@ -104,9 +107,20 @@ internal sealed class CheckCoachGarminHandler(CurrentRunner current, IPersonalCo
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or TimeoutException or InvalidOperationException)
         {
-            return new CoachCheckDto("garmin", e is HttpRequestException ? "unavailable" : "timeout", time.GetUtcNow());
+            return new CoachCheckDto("garmin", GarminReason(e), time.GetUtcNow());
         }
     }
+
+    /// <summary>A refused key is the runner's to fix; an outage or timeout is Garmin's and usually passes.</summary>
+    internal static string GarminReason(Exception error) => error switch
+    {
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden } => "key_refused",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => "rate_limited",
+        HttpRequestException { StatusCode: { } status } when (int)status >= 500 => "outage",
+        HttpRequestException { StatusCode: null } => "outage",
+        TaskCanceledException or TimeoutException => "timeout",
+        _ => "unavailable",
+    };
 }
 
 /// <summary>

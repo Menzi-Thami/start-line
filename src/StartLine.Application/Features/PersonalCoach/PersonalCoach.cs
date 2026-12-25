@@ -16,12 +16,12 @@ using StartLine.Domain.Runners;
 
 namespace StartLine.Application.Features.PersonalCoach;
 
-/// <summary>The runs and recovery the coach reads, from the runner's own watch account.</summary>
+/// <summary>Permitted background coaching decisions.</summary>
 public enum WeeklyChoice { Build, Hold, Recover }
 
 public interface IWeeklyAdvisor
 {
-    Task<WeeklyChoice?> ChooseAsync(PersonalWeekReview current, PersonalWeekReview previous, CoachChange option,
+    Task<WeeklyChoice?> ChooseAsync(PersonalWeekReview current, PersonalWeekReview previous, CoachChange proposal,
         CancellationToken cancellationToken);
 }
 
@@ -149,8 +149,8 @@ internal sealed partial class PersonalCoachRunner(
                 var blocked = ProtectedDates(saved);
                 blocked.UnionWith(await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= today)
                     .Select(c => c.Date).ToListAsync(cancellationToken));
-                var option = MarathonProgression.Propose(saved.Prescription, review, previous, today, blocked, saved.Inputs.GoalTime);
-                if (option is not null)
+                var proposal = MarathonProgression.Propose(saved.Prescription, review, previous, today, blocked, saved.Inputs.GoalTime);
+                if (proposal is not null)
                 {
                     var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
                     if (!baseline.Weeks.Any(w => w.StartDate >= review.TargetWeek && w.StartDate < review.TargetWeek.AddDays(7)
@@ -158,9 +158,9 @@ internal sealed partial class PersonalCoachRunner(
                     {
                         try
                         {
-                            PrescriptionRevision.Apply(saved.Prescription, option, today, blocked).Validate(baseline, baseline.StartDate);
+                            PrescriptionRevision.Apply(saved.Prescription, proposal, today, blocked).Validate(baseline, baseline.StartDate);
                             var choice = pilot.GarminAssistantRunnerId == runnerId
-                                ? await advisor.ChooseAsync(review, previous, option, cancellationToken) : null;
+                                ? await advisor.ChooseAsync(review, previous, proposal, cancellationToken) : null;
                             var note = choice switch
                             {
                                 WeeklyChoice.Build => "AI review supports this progression based on two weeks of training.",
@@ -173,7 +173,7 @@ internal sealed partial class PersonalCoachRunner(
                             {
                                 Verdict = hold ? PersonalVerdict.Hold : review.Verdict,
                                 Suggestion = hold ? CoachSuggestionStatus.None : CoachSuggestionStatus.Pending,
-                                Change = hold ? CoachChange.None : option with { PlanStamp = Convert.ToBase64String(saved.Version) },
+                                Change = hold ? CoachChange.None : proposal with { PlanStamp = Convert.ToBase64String(saved.Version) },
                                 EvidenceNotes = [.. review.EvidenceNotes, note],
                             };
                         }

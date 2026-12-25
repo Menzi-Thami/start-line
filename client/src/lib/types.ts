@@ -156,6 +156,8 @@ export interface PrivateSession {
   gym?: 'Upper' | 'Lower' | null
   durationMinutes?: number | null
   reducedLoad?: boolean
+  sets?: number | null
+  timeTrial?: boolean | null
 }
 
 /** One future session as it is and as the weekly recommendation would make it. */

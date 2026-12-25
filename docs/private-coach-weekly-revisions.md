@@ -26,20 +26,23 @@ Landed on this branch, behind `PersonalCoach__WeeklyPlans` (off by default):
   malformed, timeout, unknown reference), 4 SQL journeys (bundle accept/undo with a second runner, decline, stale after logging,
   kill switch), 4 client cases.
 
-Not done yet (honest list):
+Added on 25 Dec (second pass):
 
-- [ ] Nutrition capture: optional post-run carbs/fluid/sodium/GI/heat/cramp fields and storage. Fuel maths and guidance exist, but
-  with nothing captured the fuel read is always empty.
-- [ ] Post-run provisional feedback after each run (the weekly worker is the only trigger today).
-- [ ] Rep-level speed analysis (laps, recoveries, repeatability), hills/heat separation, late marathon-pace adherence, soreness,
-  illness and cramp capture.
-- [ ] Explicit workout metadata for trials (title matching remains), and scheduling a feasible qualifying test as an edit.
-- [ ] Outlook shown on weeks with no proposed edits (today it appears only with a proposal).
-- [ ] Gym sets and load history (duration and reduced load stand in for sets).
-- [ ] Watch-export awareness (warn before changing a session already downloaded as .FIT).
-- [ ] Owner pilot/MCP views reconciled with the weekly verdict.
-- [ ] Playwright journey and light/dark screenshots; regenerated `api-schema.ts` (client types are hand-written like the existing coach types).
-- [ ] Live provider check on staging with a synthetic owner, and production settings by the owner.
+- [x] Rep-by-rep speed reads (reps found, spread, fade, recoveries) feeding the speed assessment.
+- [x] Optional soreness, illness and cramp answers on the owner's post-run form, feeding recovery (migration `CoachFeedbackAndWatchExports`, additive).
+- [x] Explicit `timeTrial` session metadata, with title matching kept only as the fallback for older plans.
+- [x] Gym `sets`; lighter legs cut sets as well as time, never up.
+- [x] Provisional post-run feedback on Home, refreshed on every check-in change.
+- [x] Watch-download tracking and warnings on recommendations and accepted changes.
+- [x] Playwright journey (`client/e2e/weekly-plan.spec.ts`) and screenshots in `docs/qa/2026-12-25/weekly-plan/`.
+
+Dropped by the owner: nutrition capture (fuel maths stay, unused).
+
+Still open:
+
+- [ ] Live check on staging: needs this branch on staging (a merge) plus staging coach settings and a synthetic Garmin source.
+- [ ] Regenerated `api-schema.ts` (the local API needs a database to start; types are hand-written meanwhile).
+- [ ] Scheduling a feasible qualifying test as an edit (gaps are shown as text), outlook on weeks without edits, pilot/MCP views agreeing with the weekly verdict.
 
 ## Current code and gaps
 

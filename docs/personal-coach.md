@@ -127,6 +127,16 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
 - **Undo**: `POST /me/personal-coach/changes/{weekStart}/undo` puts back every session the recommendation changed, gym
   included, while all of them are still ahead, unlogged and unchanged since.
 
+- **Rep by rep**: interval and tempo sessions with two or more work reps are read from one complete recording: reps found,
+  pace spread, fade and recoveries (`RepAnalysis`). Uneven reps hold speed progression; even reps count as a win.
+- **Recovery answers**: the owner's post-run form also asks, optionally, about leg soreness, illness and cramps. Illness
+  stops progression and quality like pain does; heavy soreness and cramps hold it. Cramps are never read as a salt problem.
+- **After a run**: the card shows provisional feedback on the latest check-in of the last three days, from the runner's own
+  answers and an uploaded recording if linked (never Strava, no Garmin call on page load). It refreshes when a check-in changes.
+- **Watch copies**: downloading a private run as .FIT is recorded in `WatchExports` (apart from the plan, so a download never
+  makes a recommendation stale). A recommendation names edited runs already on the watch, and an accepted change says which
+  watch copies are now old.
+
 Turning `PersonalCoach__WeeklyPlans` off is the kill switch: the next review goes back to the single-change review.
 A pending weekly recommendation stays visible but can only be accepted while it still validates; nothing is ever written
 without acceptance.

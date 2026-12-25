@@ -29,7 +29,7 @@ function stepText(step: PrivateStep, units: Units): string {
 }
 
 function sessionText(session: PrivateSession, units: Units): string {
-  if (session.type === 'Strength') return `${session.title}, ${session.durationMinutes} min${session.reducedLoad ? ', reduced load' : ''}`
+  if (session.type === 'Strength') return `${session.title}, ${session.sets != null ? `${session.sets} sets, ` : ''}${session.durationMinutes} min${session.reducedLoad ? ', reduced load' : ''}`
   const km = session.steps.reduce(function total(sum: number, step: PrivateStep): number {
     return sum + (step.kind === 'Repeat' ? step.times * step.steps.reduce(total, 0) : step.distanceKm ?? 0)
   }, 0)

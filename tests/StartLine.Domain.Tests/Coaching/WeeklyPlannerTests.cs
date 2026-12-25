@@ -188,6 +188,21 @@ public class WeeklyPlannerTests
     }
 
     [Fact]
+    public void Illness_stops_progression_and_soreness_or_cramps_hold_it()
+    {
+        var week = FortyEight();
+        var ill = Plan(Evidence(week, feedback: [new PersonalFeedback(Today.AddDays(-2), 4, false, SessionType.Easy) { Ill = true }]));
+        var sore = WeeklyAssessments.Assess(Evidence(week, feedback: [new PersonalFeedback(Today.AddDays(-1), 4, false, SessionType.Easy) { Soreness = LegSoreness.Heavy }]));
+        var cramps = WeeklyAssessments.Assess(Evidence(week, feedback: [new PersonalFeedback(Today.AddDays(-1), 4, false, SessionType.LongRun) { Cramps = true }]));
+
+        ill.Limits.NoIncrease.ShouldBeTrue();
+        ill.Proposal.ShouldNotBeNull().Edits.Single(e => e.SessionId == week.Quality.Id).After.Type.ShouldBe(SessionType.Easy);
+        sore.Recovery.Status.ShouldBe(RecoveryState.Strained);
+        cramps.Recovery.Status.ShouldBe(RecoveryState.Strained);
+        cramps.Recovery.Reasons.ShouldContain(r => r.Contains("isn't treated as a salt problem", StringComparison.Ordinal) || r.Contains("salt problem", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Missing_data_shows_the_gap_and_never_increases()
     {
         var week = FortyEight();

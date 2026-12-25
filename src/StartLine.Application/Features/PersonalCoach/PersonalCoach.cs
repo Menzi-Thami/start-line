@@ -223,7 +223,12 @@ internal sealed partial class PersonalCoachRunner(
             .OrderByDescending(w => w.WeekStart).Take(5).Select(w => w.Review).ToListAsync(cancellationToken);
         var feedback = await db.SessionCheckIns.AsNoTracking()
             .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= forWeek.AddDays(-14) && c.Date <= today)
-            .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning, c.SessionType))
+            .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning, c.SessionType)
+            {
+                Soreness = c.Soreness,
+                Ill = c.Ill,
+                Cramps = c.Cramps,
+            })
             .ToListAsync(cancellationToken);
         var blocked = ProtectedDates(saved);
         blocked.UnionWith(await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= today).Select(c => c.Date).ToListAsync(cancellationToken));
@@ -379,6 +384,9 @@ public sealed record PersonalCoachChangeDto(DateOnly WeekStart, DateTimeOffset A
     public DateTimeOffset? UndoneAt { get; init; }
 
     public IReadOnlyList<SessionEdit> Edits { get; init; } = [];
+
+    /// <summary>Sessions this change rewrote after they were downloaded to the watch: the watch still has the old copy.</summary>
+    public IReadOnlyList<Guid> OnWatch { get; init; } = [];
 }
 
 /// <param name="Status">Pending, Accepted, Declined or Expired (still pending after the week it was for).</param>
@@ -386,6 +394,9 @@ public sealed record PersonalCoachSuggestionDto(DateOnly WeekStart, DateOnly For
 {
     /// <summary>The full weekly recommendation, with every session before and after, when the change is a weekly plan.</summary>
     public WeeklyProposal? Proposal { get; init; }
+
+    /// <summary>Edited sessions already downloaded to the watch as they are now: accepting makes that copy out of date.</summary>
+    public IReadOnlyList<Guid> OnWatch { get; init; } = [];
 }
 
 public sealed record GetPersonalCoachQuery : IRequest<PersonalCoachDto>;
@@ -437,6 +448,22 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         }
         else if (suggestion is not null && latest?.Proposal is { } shown)
             suggestion = suggestion with { Proposal = shown };
+
+        var exports = await db.WatchExports.AsNoTracking().Where(e => e.SavedPlanId == plan.Id).ToListAsync(cancellationToken);
+        if (exports.Count > 0)
+        {
+            var current = prescription.Sessions.ToDictionary(s => s.Id);
+            if (suggestion?.Proposal is { } offered)
+                suggestion = suggestion with
+                {
+                    OnWatch = [.. offered.Edits.Where(e => exports.Any(x => x.SessionId == e.SessionId && x.Matches(e.Before))).Select(e => e.SessionId)],
+                };
+            changes = [.. changes.Select(c => c with
+            {
+                OnWatch = [.. c.Edits.Where(e => current.TryGetValue(e.SessionId, out var now) && now.Date > today
+                    && exports.Any(x => x.SessionId == e.SessionId && !x.Matches(now))).Select(e => e.SessionId)],
+            })];
+        }
         return new PersonalCoachDto(display, changes, suggestion);
     }
 
@@ -472,7 +499,8 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         var feedback = await db.SessionCheckIns.AsNoTracking()
             .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= from && c.Date <= today)
             .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null,
-                c.Pain == PainLevel.ChangedRunning, c.SessionType)).ToListAsync(cancellationToken);
+                c.Pain == PainLevel.ChangedRunning, c.SessionType)
+            { Ill = c.Ill }).ToListAsync(cancellationToken);
         return Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.Prescription!, feedback);
     }
 

@@ -177,7 +177,7 @@ public static class WeeklyPlanner
         if (Math.Abs(race.DistanceKm - 42.195) < 0.1)
         {
             var remaining = evidence.Plan.Sessions.Where(s => s.Date >= evidence.Today && s.Date <= deadline).ToList();
-            var trial = remaining.Any(s => s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase)
+            var trial = remaining.Any(s => s.IsTimeTrial
                 && s.Steps.Any(x => x.Zone == PaceZone.Race && x.DistanceKm >= QualifyingTrialKm));
             var longRun = remaining.Any(s => s.Type == SessionType.LongRunRacePace && s.DistanceKm >= QualifyingLongRunKm && WeeklyOperations.WorkMinutes(s) >= QualifyingWorkMinutes);
             if (!trial) gaps.Add(string.Create(CultureInfo.InvariantCulture, $"No {QualifyingTrialKm:0} km time trial is scheduled before {deadline:d MMM}, so a faster goal can't be confirmed."));

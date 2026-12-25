@@ -26,6 +26,16 @@ public enum PainLevel
     ChangedRunning,
 }
 
+/// <summary>How the legs felt after the run, the next day included. Optional; None is the default, not "unknown".</summary>
+public enum LegSoreness
+{
+    None,
+    Mild,
+
+    /// <summary>Sore enough to change how the next run would go.</summary>
+    Heavy,
+}
+
 public enum BodyArea
 {
     Foot,
@@ -57,7 +67,10 @@ public sealed record CheckInAnswers(
     string? Note = null,
     SessionType? ActualSessionType = null,
     bool DistanceUnreported = false,
-    Guid? ActivityId = null);
+    Guid? ActivityId = null,
+    LegSoreness Soreness = LegSoreness.None,
+    bool Ill = false,
+    bool Cramps = false);
 
 /// <summary>
 /// The runner's check-in on one planned run, the coach's main way of knowing how training is landing. A session is
@@ -117,6 +130,13 @@ public sealed class SessionCheckIn
 
     public bool IsAdditional { get; private set; }
 
+    public LegSoreness Soreness { get; private set; }
+
+    /// <summary>The runner said they were ill (a cold, a bug): the coach stops progression and quality until they're well.</summary>
+    public bool Ill { get; private set; }
+
+    public bool Cramps { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -124,7 +144,7 @@ public sealed class SessionCheckIn
     /// <summary>Prevents a queued offline answer overwriting a change made on another device.</summary>
     public byte[] Version { get; private set; } = [];
 
-    public CheckInAnswers Answers => new(Status, Effort, Pain, PainArea, DistanceKm, Duration, Note, ActualSessionType, DistanceUnreported, ActivityId);
+    public CheckInAnswers Answers => new(Status, Effort, Pain, PainArea, DistanceKm, Duration, Note, ActualSessionType, DistanceUnreported, ActivityId, Soreness, Ill, Cramps);
 
     /// <summary>
     /// A run that happened is rated 1–10. "Done" on its own is a tick: the runner says they ran it and nothing more, so it
@@ -171,7 +191,7 @@ public sealed class SessionCheckIn
     public void Answer(CheckInAnswers answers)
     {
         ArgumentNullException.ThrowIfNull(answers);
-        if (!Enum.IsDefined(answers.Status) || !Enum.IsDefined(answers.Pain) || (answers.PainArea is { } area && !Enum.IsDefined(area)))
+        if (!Enum.IsDefined(answers.Status) || !Enum.IsDefined(answers.Pain) || !Enum.IsDefined(answers.Soreness) || (answers.PainArea is { } area && !Enum.IsDefined(area)))
         {
             throw new DomainException("Unknown answer in the check-in.");
         }
@@ -230,6 +250,9 @@ public sealed class SessionCheckIn
         ActualSessionType = answers.ActualSessionType;
         DistanceUnreported = answers.DistanceUnreported;
         ActivityId = answers.ActivityId;
+        Soreness = answers.Soreness;
+        Ill = answers.Ill;
+        Cramps = answers.Cramps;
     }
 
     /// <summary>

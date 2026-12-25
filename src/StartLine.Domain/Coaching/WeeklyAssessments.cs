@@ -130,8 +130,11 @@ public static class WeeklyAssessments
         var onPace = quality.Count(s => s.WorkMinutesAtPace >= PersonalCoach.WorkShareHeld * s.WorkMinutesPlanned);
         var short_ = quality.Count(s => s.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * s.WorkMinutesPlanned);
         var benchmark = reviews.Select(r => r.TimeTrial).FirstOrDefault(t => t is not null);
+        var repped = quality.Where(s => s.Reps is not null).Select(s => s.Reps!).ToList();
+        var faded = repped.Count(r => !r.Repeatable);
         var status = quality.Count == 0 ? SpeedStatus.Unknown
             : short_ > 0 ? SpeedStatus.Struggling
+            : faded > 0 ? SpeedStatus.Holding
             : onPace >= 2 && reviews.Take(2).Count(r => r.Sessions.Any(s => s.WorkMinutesPlanned is > 0 && s.WorkMinutesAtPace >= PersonalCoach.WorkShareHeld * s.WorkMinutesPlanned)) >= 2
                 ? SpeedStatus.Improving
                 : SpeedStatus.Holding;
@@ -142,6 +145,9 @@ public static class WeeklyAssessments
             SpeedStatus.Improving => $"Work pace held in {onPace} of {quality.Count} quality sessions across two weeks.",
             _ => $"Work pace held in {onPace} of {quality.Count} recent quality sessions.",
         };
+        if (repped.FirstOrDefault(r => !r.Repeatable) is { } uneven)
+            summary += string.Create(CultureInfo.InvariantCulture,
+                $" Reps weren't even yet: {uneven.Found} of {uneven.Planned} found{(uneven.FadeSeconds is { } fade ? $", the last {fade:0} s/km slower than the first" : "")}.");
         return new SpeedRead(status, quality.Count, onPace, short_, benchmark, summary);
     }
 
@@ -200,12 +206,20 @@ public static class WeeklyAssessments
     private static RecoveryRead Recovery(WeeklyEvidence evidence, List<PersonalWeekReview> reviews, List<PersonalRecovery> recovery)
     {
         var reasons = new List<string>();
-        var pain = evidence.Feedback.Where(f => f.Pain && f.Date >= evidence.ForWeek.AddDays(-14)).Select(f => f.Date).Distinct().Order().ToList();
-        if (pain.Count > 0)
-        {
-            reasons.Add($"Pain that changed your running on {string.Join(", ", pain.Select(d => d.ToString("ddd d MMM", CultureInfo.InvariantCulture)))}.");
+        static string Days(IEnumerable<DateOnly> days) => string.Join(", ", days.Distinct().Order().Select(d => d.ToString("ddd d MMM", CultureInfo.InvariantCulture)));
+        var pain = evidence.Feedback.Where(f => f.Pain && f.Date >= evidence.ForWeek.AddDays(-14)).Select(f => f.Date).ToList();
+        var ill = evidence.Feedback.Where(f => f.Ill && f.Date >= evidence.ForWeek.AddDays(-7)).Select(f => f.Date).ToList();
+        if (pain.Count > 0) reasons.Add($"Pain that changed your running on {Days(pain)}.");
+        if (ill.Count > 0) reasons.Add($"You were ill on {Days(ill)}: no quality or extra distance until you're well.");
+        if (pain.Count > 0 || ill.Count > 0)
             return new RecoveryRead(RecoveryState.Stop, recovery.Count, null, 0, null, null, reasons);
-        }
+
+        var lastWeek = evidence.Feedback.Where(f => f.Date >= evidence.ForWeek.AddDays(-7)).ToList();
+        var heavy = lastWeek.Where(f => f.Soreness == LegSoreness.Heavy).Select(f => f.Date).ToList();
+        var mild = lastWeek.Count(f => f.Soreness == LegSoreness.Mild);
+        if (heavy.Count > 0) reasons.Add($"Heavy leg soreness on {Days(heavy)}.");
+        else if (mild >= 2) reasons.Add($"Leg soreness after {mild} runs last week.");
+        var cramps = lastWeek.Where(f => f.Cramps).Select(f => f.Date).ToList();
 
         var latest = reviews.FirstOrDefault();
         var signals = latest?.Signals;
@@ -220,6 +234,12 @@ public static class WeeklyAssessments
             || signals is { RestingHeartRateChange: >= PersonalCoach.RestingHeartRateUp } || signals is { HrvOffNights: >= PersonalCoach.HrvOffNights }
             || signals is { SleepHours: < PersonalCoach.ShortSleepHours };
         var status = strained ? RecoveryState.Strained : recovery.Count < MinimumRecoveryObservations ? RecoveryState.Unknown : RecoveryState.Good;
+        // Cramps are recorded, not diagnosed: they hold progression of the long run but say nothing about salt.
+        if (cramps.Count > 0)
+        {
+            reasons.Add($"Cramps on {Days(cramps)}. Pace, heat and fatigue can all cause them; the coach doesn't treat them as a salt problem.");
+            if (status == RecoveryState.Good) status = RecoveryState.Strained;
+        }
         return new RecoveryRead(status, recovery.Count, signals?.RestingHeartRateChange, signals?.HrvOffNights ?? 0, signals?.SleepHours, signals?.LoadRatio, reasons);
     }
 

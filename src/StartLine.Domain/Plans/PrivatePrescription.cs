@@ -36,6 +36,8 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
                 if (session.Gym is null || !Enum.IsDefined(session.Gym.Value) || session.DurationMinutes is not (>= 5 and <= 120)
                     || session.Steps is not { Count: 0 } || session.Zone is not null || session.Date == baseline.RaceDate)
                     Invalid("A gym session needs an upper/lower classification and 5–120 minutes, with no running steps or race-day gym.");
+                if (session.TimeTrial == true || session.Sets is < 1 or > PrivateSession.MaxSets)
+                    Invalid("A gym session can't be a time trial, and has 1–40 sets when given.");
                 var week = baseline.Weeks.Single(w => w.StartDate <= session.Date && session.Date < w.StartDate.AddDays(7));
                 if (session.Gym == GymClass.Lower && (week.IsCutback || week.Phase is TrainingPhase.Taper or TrainingPhase.RaceWeek)
                     && (!session.ReducedLoad || session.TargetRpe > 5))
@@ -43,7 +45,8 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
             }
             else
             {
-                if (session.Gym is not null || session.DurationMinutes is not null || session.ReducedLoad || session.Zone is null || !Enum.IsDefined(session.Zone.Value)
+                if (session.Gym is not null || session.DurationMinutes is not null || session.ReducedLoad || session.Sets is not null
+                    || session.TimeTrial == true && session.Type == SessionType.Race || session.Zone is null || !Enum.IsDefined(session.Zone.Value)
                     || session.Steps is not { Count: > 0 and <= 32 })
                     Invalid("A running session needs a pace zone and 1–32 measured steps; gym fields do not apply.");
                 var total = ValidateSteps(session.Steps, 0);
@@ -166,12 +169,21 @@ public sealed record PrivateStep(StepKind Kind, double? DistanceKm, double? Dura
         FastestSecondsPerKm is { } fast && SlowestSecondsPerKm is { } slow ? new(Pace.FromSecondsPerKilometre(fast), Pace.FromSecondsPerKilometre(slow)) : null,
         Effort, Times, Kind == StepKind.Repeat ? new SessionSteps(Steps.Select(s => s.ToStep())) : null);
 }
+/// <param name="TimeTrial">Explicitly a timed benchmark. Null on older plans, which fall back to "time trial" in the title.</param>
+/// <param name="Sets">Working sets in a gym session, when the plan says.</param>
 public sealed record PrivateSession(Guid Id, DateOnly Date, SessionType Type, string Title, int TargetRpe, PaceZone? Zone,
-    IReadOnlyList<PrivateStep> Steps, string? Notes = null, GymClass? Gym = null, int? DurationMinutes = null, bool ReducedLoad = false)
+    IReadOnlyList<PrivateStep> Steps, string? Notes = null, GymClass? Gym = null, int? DurationMinutes = null, bool ReducedLoad = false,
+    bool? TimeTrial = null, int? Sets = null)
 {
+    public const int MaxSets = 40;
+
     public double DistanceKm => Type == SessionType.Strength ? 0 : Math.Round(Steps.Sum(s => s.Kilometres), 3);
+
+    /// <summary>A timed benchmark: the explicit flag when the plan has one, otherwise the older title convention.</summary>
+    public bool IsTimeTrial => TimeTrial ?? (Type is not (SessionType.Strength or SessionType.Race) && Title.Contains("time trial", StringComparison.OrdinalIgnoreCase));
+
     public PlannedSession ToPlanned() => new(Date, Type, Title,
-        string.Create(CultureInfo.InvariantCulture, $"{(Gym is { } gym ? $"{gym} body · {DurationMinutes} min{(ReducedLoad ? " · Reduced load" : "")}. " : "")}Target effort {TargetRpe}/10.{(Steps.Count == 0 ? "" : $" {string.Join("; ", Steps.Select(s => s.Describe()))}.")}{(Notes is null ? "" : $" {Notes}")}"),
+        string.Create(CultureInfo.InvariantCulture, $"{(Gym is { } gym ? $"{gym} body · {DurationMinutes} min{(Sets is { } sets ? $" · {sets} sets" : "")}{(ReducedLoad ? " · Reduced load" : "")}. " : "")}Target effort {TargetRpe}/10.{(Steps.Count == 0 ? "" : $" {string.Join("; ", Steps.Select(s => s.Describe()))}.")}{(Notes is null ? "" : $" {Notes}")}"),
         "Follow your private prescription; warm-up, recoveries and cool-down are included.", DistanceKm, Zone,
         Type == SessionType.Strength ? null : Steps.Count == 1 && Steps[0].Kind == StepKind.Run
             && Steps[0].FastestSecondsPerKm is not null && Steps[0].SlowestSecondsPerKm is not null ? SessionStructure.Steady : SessionStructure.ByEffort,

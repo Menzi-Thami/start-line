@@ -111,7 +111,7 @@ public static partial class PrescriptionRevision
             {
                 Paces = [.. plan.Paces.Select(p => p.Zone == PaceZone.Race ? new PrivatePace(PaceZone.Race, pace, pace + 5) : p)],
                 Sessions = [.. plan.Sessions.Select(s => s.Date > today && !blocked.Contains(s.Date)
-                    && s.Type is SessionType.Race or SessionType.LongRunRacePace && !s.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase)
+                    && s.Type is SessionType.Race or SessionType.LongRunRacePace && !s.IsTimeTrial
                     ? s with { Steps = [.. s.Steps.Select(AtGoal)] } : s)],
             };
         }
@@ -160,7 +160,8 @@ public static partial class PrescriptionRevision
 
     private static bool SameGymExceptVolume(PrivateSession a, PrivateSession b) =>
         b.Type == SessionType.Strength && a.Date == b.Date && a.Gym == b.Gym && a.Title == b.Title && b.Steps.Count == 0 && b.Zone is null
-        && b.DurationMinutes is >= 5 and <= 120 && b.TargetRpe is >= 1 and <= 10;
+        && b.DurationMinutes is >= 5 and <= 120 && b.TargetRpe is >= 1 and <= 10 && b.TimeTrial == a.TimeTrial
+        && b.Sets is null or (>= 1 and <= PrivateSession.MaxSets) && (a.Sets is null) == (b.Sets is null);
 
     private static bool SameExceptPace(PrivateSession a, PrivateSession b) =>
         a.Date == b.Date && a.Type == b.Type && a.Title == b.Title && a.Steps.Count == b.Steps.Count
@@ -170,6 +171,7 @@ public static partial class PrescriptionRevision
     public static bool Same(PrivateSession a, PrivateSession b) =>
         a.Id == b.Id && a.Date == b.Date && a.Type == b.Type && a.Title == b.Title && a.TargetRpe == b.TargetRpe && a.Zone == b.Zone
         && a.Notes == b.Notes && a.Gym == b.Gym && a.DurationMinutes == b.DurationMinutes && a.ReducedLoad == b.ReducedLoad
+        && a.TimeTrial == b.TimeTrial && a.Sets == b.Sets
         && a.Steps.Count == b.Steps.Count && a.Steps.Zip(b.Steps).All(p => Same(p.First, p.Second));
 
     private static bool Same(PrivateStep a, PrivateStep b) =>

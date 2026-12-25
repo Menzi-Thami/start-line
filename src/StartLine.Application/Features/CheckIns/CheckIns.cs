@@ -33,10 +33,21 @@ public sealed record CheckInDto(
     double? PrescribedKm = null,
     string? Version = null)
 {
+    public LegSoreness Soreness { get; init; }
+
+    public bool Ill { get; init; }
+
+    public bool Cramps { get; init; }
+
     public static CheckInDto From(SessionCheckIn c)
     {
         ArgumentNullException.ThrowIfNull(c);
-        return new(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.PainArea, c.DistanceKm, c.Duration, c.Note, c.UpdatedAt, c.Id, c.ActualSessionType, c.DistanceUnreported, c.ActivityId, c.IsAdditional, c.PrescribedKm, Convert.ToBase64String(c.Version));
+        return new(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.PainArea, c.DistanceKm, c.Duration, c.Note, c.UpdatedAt, c.Id, c.ActualSessionType, c.DistanceUnreported, c.ActivityId, c.IsAdditional, c.PrescribedKm, Convert.ToBase64String(c.Version))
+        {
+            Soreness = c.Soreness,
+            Ill = c.Ill,
+            Cramps = c.Cramps,
+        };
     }
 }
 
@@ -107,7 +118,14 @@ public sealed record SaveCheckInCommand(
     SessionType? ActualSessionType = null,
     bool DistanceUnreported = false,
     Guid? ActivityId = null,
-    Guid? EntryId = null, bool IndependentMetrics = false, string? ExpectedVersion = null, bool ExpectMissing = false) : IRequest<CheckInDto>;
+    Guid? EntryId = null, bool IndependentMetrics = false, string? ExpectedVersion = null, bool ExpectMissing = false) : IRequest<CheckInDto>
+{
+    public LegSoreness Soreness { get; init; }
+
+    public bool Ill { get; init; }
+
+    public bool Cramps { get; init; }
+}
 
 internal sealed class SaveCheckInValidator : AbstractValidator<SaveCheckInCommand>
 {
@@ -120,6 +138,7 @@ internal sealed class SaveCheckInValidator : AbstractValidator<SaveCheckInComman
         RuleFor(c => c.Status).IsInEnum();
         RuleFor(c => c.Pain).IsInEnum();
         RuleFor(c => c.PainArea).IsInEnum();
+        RuleFor(c => c.Soreness).IsInEnum();
         // "Done" alone is a tick, and may say how it felt later. A run cut short or swapped always says.
         RuleFor(c => c.Effort).NotNull().When(c => c.Status is not (CheckInStatus.Skipped or CheckInStatus.Done)).WithMessage("Say how hard it felt, from 1 to 10.");
         RuleFor(c => c.Effort).InclusiveBetween(SessionCheckIn.MinEffort, SessionCheckIn.MaxEffort).When(c => c.Effort is not null);
@@ -195,7 +214,7 @@ internal sealed class SaveCheckInHandler(IApplicationDbContext db, CurrentRunner
         }
 
         var answers = new CheckInAnswers(request.Status, request.Effort, request.Pain, request.PainArea, request.DistanceKm,
-            request.Duration, request.Note, request.ActualSessionType, request.DistanceUnreported, request.ActivityId);
+            request.Duration, request.Note, request.ActualSessionType, request.DistanceUnreported, request.ActivityId, request.Soreness, request.Ill, request.Cramps);
         if (checkIn is null)
         {
             if (additional && await db.SessionCheckIns.AnyAsync(c => c.Id == request.EntryId, cancellationToken))

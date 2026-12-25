@@ -475,6 +475,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("nvarchar(24)");
 
+                    b.Property<bool>("Cramps")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -492,6 +495,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("Effort")
                         .HasColumnType("int");
+
+                    b.Property<bool>("Ill")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsAdditional")
                         .HasColumnType("bit");
@@ -519,6 +525,13 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(24)
                         .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("Soreness")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValueSql("N'None'");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1223,6 +1236,33 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                     b.HasIndex("RunnerId", "Status", "UpdatedAt");
 
                     b.ToTable("SavedPlans", (string)null);
+                });
+
+            modelBuilder.Entity("StartLine.Domain.Plans.WatchExport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExportedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("SavedPlanId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SavedPlanId", "SessionId")
+                        .IsUnique();
+
+                    b.ToTable("WatchExports", (string)null);
                 });
 
             modelBuilder.Entity("StartLine.Domain.Runners.AnnouncementDelivery", b =>
@@ -1937,6 +1977,15 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                     b.HasOne("StartLine.Domain.Runners.Runner", null)
                         .WithMany()
                         .HasForeignKey("RunnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StartLine.Domain.Plans.WatchExport", b =>
+                {
+                    b.HasOne("StartLine.Domain.Plans.SavedPlan", null)
+                        .WithMany()
+                        .HasForeignKey("SavedPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

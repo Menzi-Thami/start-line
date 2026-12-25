@@ -112,7 +112,7 @@ public static class WeeklyOperations
         return session with { Type = shape.Type, Title = shape.Title, TargetRpe = shape.Rpe, Zone = PaceZone.LongRun, Steps = shape.Steps, Notes = shape.Notes ?? session.Notes };
     }
 
-    /// <summary>Lower-body gym, lighter: reduced load, about a quarter less time, effort at most 5.</summary>
+    /// <summary>Lower-body gym, lighter: reduced load, about a quarter fewer sets and less time, effort at most 5.</summary>
     public static PrivateSession ReduceLowerBody(PrivateSession gym)
     {
         ArgumentNullException.ThrowIfNull(gym);
@@ -122,6 +122,7 @@ public static class WeeklyOperations
         {
             ReducedLoad = true,
             DurationMinutes = Math.Max(5, (int)Math.Round(minutes * LowerBodyShare)),
+            Sets = gym.Sets is { } sets ? Math.Max(1, (int)Math.Round(sets * LowerBodyShare)) : null,
             TargetRpe = Math.Min(gym.TargetRpe, 5),
         };
     }
@@ -215,6 +216,7 @@ public static class WeeklyProposalRules
         before is { Type: SessionType.Strength, Gym: GymClass.Lower, DurationMinutes: { } was }
         && after is { Type: SessionType.Strength, Gym: GymClass.Lower, DurationMinutes: { } now }
         && after.Date == before.Date && after.Title == before.Title && now >= 5 && now <= was && after.TargetRpe <= before.TargetRpe
+        && (before.Sets is null ? after.Sets is null : after.Sets is { } s && s >= 1 && s <= before.Sets) && after.TimeTrial == before.TimeTrial
         && (after.ReducedLoad || !before.ReducedLoad) && after.Steps.Count == 0 && after.Zone is null;
 
     private static bool Finite(PrivateStep step) => step.Kind == StepKind.Repeat

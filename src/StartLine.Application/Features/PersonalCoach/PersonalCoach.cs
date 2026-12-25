@@ -258,7 +258,8 @@ internal sealed partial class PersonalCoachRunner(
         if (rules is not null && !Valid(rules)) rules = null;
         var chosen = rules;
         var outcome = "rules_only";
-        if (pilot.Enabled && pilot.RunnerId == runner.Id && pilot.GarminAssistantRunnerId == runner.Id && saved.PilotConsent.AssistantAccess)
+        if (assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained)
+            && pilot.Enabled && pilot.RunnerId == runner.Id && pilot.GarminAssistantRunnerId == runner.Id && saved.PilotConsent.AssistantAccess)
         {
             var request = WeeklyPlanEngine.Request(evidence, assessment, limits, out var refs);
             var advice = await planAdvisor.ProposeAsync(request, cancellationToken);
@@ -280,7 +281,8 @@ internal sealed partial class PersonalCoachRunner(
             {
                 outcome = "provider_hold";
                 // The provider may hold back an increase; it can never hold back easing.
-                if (rules is not null && rules.WeekKmAfter > rules.WeekKmBefore) chosen = null;
+                if (rules is not null && rules.Edits.Any(e => e.After.DistanceKm > e.Before.DistanceKm
+                    || WeeklyOperations.WorkMinutes(e.After) > WeeklyOperations.WorkMinutes(e.Before))) chosen = null;
             }
 
             // Consent can be withdrawn while the provider is working: then its candidate is never used.
@@ -293,6 +295,8 @@ internal sealed partial class PersonalCoachRunner(
         }
 
         LogWeeklyPlan(logger, review.WeekStart, outcome, chosen?.Edits.Count ?? 0);
+        if (chosen is null && (limits.NoIncrease || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
+            return review with { Change = CoachChange.None, Suggestion = CoachSuggestionStatus.None, Verdict = PersonalVerdict.Hold };
         if (chosen is null) return review;
         chosen = chosen with { Limits = limits, ProviderOutcome = outcome };
         return review with
@@ -532,7 +536,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
             .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= from && c.Date <= today)
             .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null,
                 c.Pain == PainLevel.ChangedRunning, c.SessionType)
-            { Ill = c.Ill }).ToListAsync(cancellationToken);
+            { Ill = c.Ill, Cramps = c.Cramps, Soreness = c.Soreness }).ToListAsync(cancellationToken);
         return Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.Prescription!, feedback);
     }
 

@@ -139,7 +139,10 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
 - **Coach status** (owner only, Home): which parts are on (weekly coach, weekly plans, Garmin, AI provider and model,
   pilot, consent), the last review and its reason code, the last AI-designed week, and whether the AI will run next time.
   **Check AI now** sends one made-up week with none of the runner's data and reports the provider's reason code;
-  **Check Garmin now** reads the last seven days. Neither stores anything. Endpoints: `GET /me/personal-coach/status`,
+  **Check Garmin now** reads the last seven days. Neither stores anything. Reasons are specific: `no_credit` (OpenAI answered
+  429 with `insufficient_quota`: add credit in OpenAI billing), `key_refused` (401/403: make and store a new key),
+  `model_unavailable`, `rate_limited` (a real rate limit), `outage` (5xx or no answer: the provider's side, try later),
+  `timeout`, `rejected`. Only the provider's error code and type are read; its message is never logged or shown. Endpoints: `GET /me/personal-coach/status`,
   `POST /me/personal-coach/status/check-ai`, `POST /me/personal-coach/status/check-garmin`.
 
 - **Rep by rep**: interval and tempo sessions with two or more work reps are read from one complete recording: reps found,

@@ -76,11 +76,20 @@ public partial class WeeklyPlanAdvisorTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests, "rate_limited")]
-    [InlineData(HttpStatusCode.ServiceUnavailable, "unavailable")]
-    public async Task Provider_errors_become_reason_codes(HttpStatusCode status, string outcome)
+    [InlineData(HttpStatusCode.TooManyRequests, null, "rate_limited")]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limit_exceeded", "rate_limited")]
+    [InlineData(HttpStatusCode.TooManyRequests, "insufficient_quota", "no_credit")]
+    [InlineData(HttpStatusCode.Unauthorized, "invalid_api_key", "key_refused")]
+    [InlineData(HttpStatusCode.Forbidden, null, "key_refused")]
+    [InlineData(HttpStatusCode.NotFound, "model_not_found", "model_unavailable")]
+    [InlineData(HttpStatusCode.BadRequest, "model_not_found", "model_unavailable")]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_json_schema", "rejected")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, null, "outage")]
+    public async Task Provider_errors_become_reason_codes(HttpStatusCode status, string? code, string outcome)
     {
-        var (advisor, _) = Advisor(_ => Task.FromResult(new HttpResponseMessage(status)));
+        var type = code == "insufficient_quota" ? "insufficient_quota" : "requests";
+        var body = code is null ? "" : "{\"error\":{\"message\":\"synthetic\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}";
+        var (advisor, _) = Advisor(_ => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") }));
         var advice = await advisor.ProposeAsync(Request, CancellationToken.None);
         advice.Candidate.ShouldBeNull();
         advice.Outcome.ShouldBe(outcome);
@@ -123,4 +132,24 @@ public partial class WeeklyPlanAdvisorTests
 
     [GeneratedRegex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
     private static partial Regex Guid();
+}
+
+/// <summary>Garmin check reasons: a refused key is the runner's to fix; an outage or timeout is Garmin's.</summary>
+public class GarminCheckReasonTests
+{
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "key_refused")]
+    [InlineData(HttpStatusCode.Forbidden, "key_refused")]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limited")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "outage")]
+    [InlineData(HttpStatusCode.BadRequest, "unavailable")]
+    public void Status_codes_map_to_reasons(HttpStatusCode status, string reason) =>
+        StartLine.Application.Features.PersonalCoach.CheckCoachGarminHandler.GarminReason(new HttpRequestException("synthetic", null, status)).ShouldBe(reason);
+
+    [Fact]
+    public void Network_failures_and_timeouts_are_named()
+    {
+        StartLine.Application.Features.PersonalCoach.CheckCoachGarminHandler.GarminReason(new HttpRequestException("synthetic")).ShouldBe("outage");
+        StartLine.Application.Features.PersonalCoach.CheckCoachGarminHandler.GarminReason(new TaskCanceledException()).ShouldBe("timeout");
+    }
 }

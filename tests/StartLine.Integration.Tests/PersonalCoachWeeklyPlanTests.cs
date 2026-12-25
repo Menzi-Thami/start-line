@@ -213,7 +213,7 @@ public class PersonalCoachWeeklyPlanTests
         garmin.GetProperty("outcome").GetString().ShouldBe("ok");
         garmin.GetProperty("runs").GetInt32().ShouldBeGreaterThan(0);
         factory.Data.Down = true;
-        (await Json(await owner.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-garmin"), null))).GetProperty("outcome").GetString().ShouldBe("unavailable");
+        (await Json(await owner.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-garmin"), null))).GetProperty("outcome").GetString().ShouldBe("outage");
 
         (await other.Client.GetAsync(Url("/api/v1/me/personal-coach/status"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await other.Client.PostAsync(Url("/api/v1/me/personal-coach/status/check-ai"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);

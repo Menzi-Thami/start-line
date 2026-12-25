@@ -72,8 +72,7 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             message.Content = JsonContent.Create(Body(model, request));
             using var response = await http.SendAsync(message, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) return new(null, "rate_limited");
-            if (!response.IsSuccessStatusCode) return new(null, "unavailable");
+            if (!response.IsSuccessStatusCode) return new(null, await FailureAsync(response, cancellationToken));
             using var result = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken);
             return Read(result);
         }
@@ -90,6 +89,41 @@ internal sealed class WeeklyPlanAdvisor(HttpClient http, IConfiguration configur
         {
             return new(null, "malformed");
         }
+    }
+
+    /// <summary>
+    /// Why the provider said no, as a reason code. OpenAI answers 429 both for a real rate limit and for an account with
+    /// no credit ("insufficient_quota"); only the error code in the body tells them apart. The body is read for its code
+    /// and type only, and never logged or returned.
+    /// </summary>
+    internal static async Task<string> FailureAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        string? code = null, type = null;
+        try
+        {
+            using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+            if (body?.RootElement.TryGetProperty("error", out var error) == true && error.ValueKind == JsonValueKind.Object)
+            {
+                code = error.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                type = error.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            }
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            // No readable body: the status code alone decides.
+        }
+
+        return (int)response.StatusCode switch
+        {
+            429 when code == "insufficient_quota" || type == "insufficient_quota" => "no_credit",
+            429 => "rate_limited",
+            401 or 403 => "key_refused",
+            404 => "model_unavailable",
+            400 when code is "model_not_found" or "unsupported_model" => "model_unavailable",
+            400 => "rejected",
+            >= 500 => "outage",
+            _ => "unavailable",
+        };
     }
 
     internal static object Body(string model, WeeklyPlanRequest request) => new

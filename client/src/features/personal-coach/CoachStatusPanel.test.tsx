@@ -49,6 +49,19 @@ describe('Coach status', () => {
     expect((await screen.findByText(/^AI:/)).textContent).toBe('AI: Not configured.')
   })
 
+  it('tells an empty OpenAI account and a Garmin outage apart from a refused key', async () => {
+    vi.spyOn(api.me, 'coachStatus').mockResolvedValue(status())
+    vi.spyOn(api.me, 'checkCoach').mockImplementation(async (_token, which) =>
+      ({ check: which, outcome: which === 'ai' ? 'no_credit' : 'outage', at: '2027-01-11T08:00:00Z' }))
+    const user = userEvent.setup()
+    view()
+    await user.click(await screen.findByText('Coach status · AI on'))
+    await user.click(screen.getByRole('button', { name: 'Check AI now' }))
+    expect((await screen.findByText(/^AI:/)).textContent).toBe('AI: Your OpenAI account has no credit. Add some in OpenAI billing.')
+    await user.click(screen.getByRole('button', { name: 'Check Garmin now' }))
+    expect((await screen.findByText(/^Garmin:/)).textContent).toBe('Garmin: The provider didn’t respond (an outage on their side). Try again later.')
+  })
+
   it('shows nothing to anyone but the coach’s owner', async () => {
     const read = vi.spyOn(api.me, 'coachStatus').mockRejectedValue(new ApiError('Not found', 404))
     const { container } = view()

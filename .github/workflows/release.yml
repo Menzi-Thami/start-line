@@ -2,7 +2,7 @@ name: 3 - Release to production
 
 # Manual promotion. Both automated staging checks must pass on the exact candidate.
 on:
-  # Only install this workflow once from the existing production base.
+  # One-time coach release pinned to the preceding production commit.
   push:
     branches: [main]
     paths: ['.github/workflows/release.yml']
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   merge:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '388ed60760fa7a50309cda4a960c6a78de0194b4')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '801f35c4f284f733c28e579303256da578b64e25')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

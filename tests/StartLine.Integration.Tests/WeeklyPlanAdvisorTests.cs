@@ -6,6 +6,9 @@ using Microsoft.Extensions.Configuration;
 using Shouldly;
 using StartLine.Application.Features.PersonalCoach;
 using StartLine.Domain.Coaching;
+using StartLine.Domain.Common;
+using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
 using StartLine.Infrastructure.PersonalCoach;
 
 namespace StartLine.Integration.Tests;
@@ -45,6 +48,34 @@ public partial class WeeklyPlanAdvisorTests
                 output = new[] { new { type = "message", content = new[] { new Dictionary<string, string> { ["type"] = type, [type == "refusal" ? "refusal" : "text"] = text } } } },
             }), Encoding.UTF8, "application/json"),
         });
+
+    [Fact]
+    public async Task Provider_can_select_only_an_offered_speed_workout()
+    {
+        var monday = new DateOnly(2027, 1, 11);
+        var paces = Enum.GetValues<PaceZone>().Select(z => new PrivatePace(z, 300, 310)).ToList();
+        var quality = new PrivateSession(Guid.NewGuid(), monday.AddDays(1), SessionType.Intervals, "Intervals", 8, PaceZone.Interval,
+            [new PrivateStep(StepKind.Run, 10, null, PaceZone.Interval, 300, 310, null, 1, [])]);
+        var race = quality with { Id = Guid.NewGuid(), Type = SessionType.Race, Date = monday.AddDays(69) };
+        var evidence = new WeeklyEvidence(monday.AddDays(-1), monday, new PrivatePrescription(1, [quality, race], paces),
+            [], [], [], [], new HashSet<DateOnly>(), 3000);
+        var assessment = new WeeklyAssessment(new SpeedRead(SpeedStatus.Improving, 2, 2, 0, null, "steady"),
+            new EnduranceRead(EnduranceStatus.Durable, 40, 18, null, 0.01, "steady"),
+            new RecoveryRead(RecoveryState.Good, 7, 0, 0, 8, 1, []));
+        var limits = WeeklyPlanner.Limits(evidence, assessment);
+        var request = WeeklyPlanEngine.Request(evidence, assessment, limits, out var refs);
+        request.Slots.Single().SpeedOptions.ShouldNotBeNull().ShouldContain("EightHundreds");
+        var (advisor, _) = Advisor(_ => Reply("""{"change":true,"edits":[{"ref":"s1","operation":"SetIntervalFormat","speed":"EightHundreds","km":null,"format":null}]}"""));
+        var advice = await advisor.ProposeAsync(request, CancellationToken.None);
+        var candidate = advice.Candidate.ShouldNotBeNull();
+        var proposal = WeeklyPlanEngine.FromCandidate(candidate, refs, evidence, assessment, "stamp");
+        proposal.Edits.Single().After.Steps[1].Times.ShouldBe(5);
+        proposal.WeekKmAfter.ShouldBe(10);
+        var mismatch = candidate with { Edits = [candidate.Edits.Single() with { Operation = WeeklyPlanOperation.SetThresholdWorkout }] };
+        Should.Throw<DomainException>(() => WeeklyPlanEngine.FromCandidate(mismatch, refs, evidence, assessment, "stamp"));
+        var held = assessment with { Recovery = assessment.Recovery with { Status = RecoveryState.Strained } };
+        Should.Throw<DomainException>(() => WeeklyPlanEngine.FromCandidate(candidate, refs, evidence, held, "stamp"));
+    }
 
     [Fact]
     public async Task Sends_only_the_allowlisted_numbers_to_the_fixed_endpoint_with_strict_schema_and_nothing_stored()

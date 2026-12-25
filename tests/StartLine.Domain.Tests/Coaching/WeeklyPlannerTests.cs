@@ -82,6 +82,49 @@ public class WeeklyPlannerTests
         return (WeeklyPlanner.Propose(evidence, assessment, "stamp", evidence.Reviews.Count > 0 ? evidence.Reviews[0] : null), WeeklyPlanner.Limits(evidence, assessment));
     }
 
+    [Theory]
+    [InlineData(SpeedWorkout.SixtyOneTwenty, 8)]
+    [InlineData(SpeedWorkout.FourHundreds, 8)]
+    [InlineData(SpeedWorkout.EightHundreds, 5)]
+    [InlineData(SpeedWorkout.FourByFour, 4)]
+    [InlineData(SpeedWorkout.Threshold, 1)]
+    public void Speed_work_replaces_one_quality_run_without_changing_distance(SpeedWorkout workout, int count)
+    {
+        var week = FortyEight();
+        var run = WeeklySpeed.Build(week.Quality, Paces.Paces, workout);
+        run.DistanceKm.ShouldBe(10);
+        run.Steps[0].DistanceKm.ShouldBe(2);
+        run.Steps[1].Times.ShouldBe(count);
+        run.Steps[2].Kilometres.ShouldBeGreaterThanOrEqualTo(1);
+        var (proposal, limits) = Plan(Evidence(week));
+        var speed = proposal.ShouldNotBeNull() with
+        {
+            Edits = [new SessionEdit(run.Id, week.Quality, run, "speed")],
+            WeekKmAfter = 48,
+        };
+        WeeklyProposalRules.Apply(week.Plan, speed, Today, new HashSet<DateOnly>(), limits).Sessions.ShouldContain(run);
+        Should.Throw<DomainException>(() => WeeklyProposalRules.Apply(week.Plan, speed, Today, new HashSet<DateOnly>(), limits with { NoIncrease = true }));
+    }
+
+    [Fact]
+    public void Speed_adjustments_preserve_totals_and_protect_benchmarks()
+    {
+        var week = FortyEight();
+        var run = WeeklySpeed.Build(week.Quality, Paces.Paces, SpeedWorkout.FourByFour);
+        var faster = WeeklySpeed.Build(run, Paces.Paces, SpeedWorkout.Faster);
+        var slower = WeeklySpeed.Build(run, Paces.Paces, SpeedWorkout.Slower);
+        var longer = WeeklySpeed.Build(run, Paces.Paces, SpeedWorkout.LongerRecovery);
+        faster.Steps[1].Steps[0].FastestSecondsPerKm.ShouldBe(288);
+        slower.Steps[1].Steps[0].SlowestSecondsPerKm.ShouldBe(303);
+        longer.Steps[1].Steps[1].DurationSeconds.ShouldBe(210);
+        faster.DistanceKm.ShouldBe(10);
+        slower.DistanceKm.ShouldBe(10);
+        longer.DistanceKm.ShouldBe(10);
+        Should.Throw<DomainException>(() => WeeklySpeed.Build(run with { TimeTrial = true }, Paces.Paces, SpeedWorkout.Threshold));
+        Should.Throw<DomainException>(() => WeeklySpeed.Build(week.Easy, Paces.Paces, SpeedWorkout.Threshold));
+        Should.Throw<DomainException>(() => WeeklySpeed.Build(FortyEight(qualityKm: 6).Quality, Paces.Paces, SpeedWorkout.EightHundreds));
+    }
+
     [Fact]
     public void NewRecoveryFlagsBlockProgression()
     {

@@ -30,7 +30,7 @@ flowchart LR
 
 1. **Pull requests go to `staging`, never to `main`.**
 2. **Merge only when every check is green:** `backend`, `frontend`, the four `end-to-end (Playwright n/4)` parts and `gitleaks`.
-3. **Production changes only through the release button.** A push to `main` deploys nothing.
+3. **Production changes only through the release button.** The only exception is the initial fast-forward from `388ed607` installing PR #387. That one promotion runs the same checks automatically and requires main and staging to match exactly. Later pushes do not deploy.
 4. **Keep database migrations additive.** They run before the new API starts: add columns and tables now, drop old ones in a later release.
 
 ## When something goes red

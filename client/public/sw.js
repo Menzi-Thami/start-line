@@ -3,7 +3,10 @@
 //
 // - The page itself (any navigation): network first, so a new deploy always shows; the last good copy only when offline.
 // - /assets/* (hashed, never change): cache first, kept after the first visit.
-// - Everything else on this host (icons, the manifest): network, untouched.
+// - The boot stylesheet, icons and manifest: network first, kept for offline.
+// - Offline with nothing kept yet: a small "You're offline" page instead of a blank screen.
+// After a good page load, the scripts and styles it names are fetched into the cache too, so the next launch works
+// with no signal even if those files were never opened before.
 //
 // Reminders, if the runner turned them on in Account: a push carries the whole message ({ title, body, url, tag }), so
 // showing it needs nothing fetched. A tap opens Taperday on today's run, and only ever a page of Taperday's own.
@@ -16,8 +19,9 @@
 // Bump VERSION to drop everything stored by an older worker.
 
 // Rotate the shell cache to evict old navigation responses whose metadata could retain callback query parameters.
-const VERSION = 'taperday-v5'
+const VERSION = 'taperday-v6'
 const SHELL = '/'
+const STATIC = ['/boot.css', '/favicon.svg', '/home-icon-192.png', '/manifest.webmanifest']
 const MAX_ASSETS = 60
 const OPENS_AT = '/?view=home'
 const API = apiOrigin(self.location.href)
@@ -26,7 +30,10 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(VERSION)
-      .then((cache) => cache.add(new Request(SHELL, { cache: 'reload' })))
+      .then((cache) => Promise.all([
+        cache.add(new Request(SHELL, { cache: 'reload' })).then(() => keepAssetsOf(cache)),
+        ...STATIC.map((path) => cache.add(new Request(path, { cache: 'reload' })).catch(() => undefined)),
+      ]))
       .catch(() => undefined)
       .then(() => self.skipWaiting()),
   )
@@ -53,6 +60,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (url.pathname.startsWith('/assets/')) event.respondWith(fromCacheThenNetwork(request))
+  else if (STATIC.includes(url.pathname)) event.respondWith(fromNetworkThenCache(request))
 })
 
 async function fromNetworkThenShell(request) {
@@ -69,13 +77,53 @@ async function fromNetworkThenShell(request) {
       headers.delete('content-length')
       const shell = new Response(response.clone().body, { status: response.status, statusText: response.statusText, headers })
       await cache.put(SHELL, shell)
+      // Not awaited by the page: the files are fetched in the background for the next offline launch.
+      keepAssetsOf(cache).catch(() => undefined)
     }
     return response
-  } catch (error) {
+  } catch {
     const kept = await caches.match(SHELL)
+    return kept ?? offlinePage()
+  }
+}
+
+// The hashed scripts, styles and fonts the kept page asks for, so it can start with no signal.
+async function keepAssetsOf(cache) {
+  const page = await cache.match(SHELL)
+  if (!page) return
+  const html = await page.text()
+  const wanted = [...new Set(html.match(/\/assets\/[\w.-]+\.(?:js|css|woff2?)/g) ?? [])]
+  for (const path of wanted) {
+    if (!(await cache.match(path))) await cache.add(path).catch(() => undefined)
+  }
+  await trim(cache)
+}
+
+async function fromNetworkThenCache(request) {
+  try {
+    const response = await fetch(request)
+    if (response.ok && response.type === 'basic') await (await caches.open(VERSION)).put(request, response.clone())
+    return response
+  } catch (error) {
+    const kept = await caches.match(request)
     if (kept) return kept
     throw error
   }
+}
+
+// Shown only when there's no signal and no kept copy of the app yet. Self-contained: no files to fetch.
+function offlinePage() {
+  const html = `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taperday · Offline</title><style>
+html{color-scheme:light dark;background:#e4e4e4;color:#3a3a3a;font:1rem/1.5 system-ui,sans-serif}
+@media (prefers-color-scheme:dark){html{background:#0b0b0b;color:#c9c9c9}h1{color:#f2f2f2}}
+body{margin:0;min-height:100vh;display:grid;place-content:center;gap:1rem;padding:1.5rem;text-align:center}
+h1{margin:0;font-size:1.5rem;color:#111}p{margin:0;max-width:22rem}
+a{justify-self:center;display:inline-block;padding:.75rem 1.5rem;border-radius:999px;background:#b4c7a8;color:#111;font-weight:700;text-decoration:none}
+</style></head><body><h1>You’re offline</h1>
+<p>Taperday needs a connection to open this time. Once it has opened online, your plan opens with no signal too.</p>
+<a href="/">Try again</a></body></html>`
+  return new Response(html, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
 async function fromCacheThenNetwork(request) {

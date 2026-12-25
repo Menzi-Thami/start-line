@@ -23,7 +23,7 @@ export function AchievementShare({ card, text, fileName, kind = 'cabinet' }: { c
           const result = await shareCard(card, text, fileName, needsFile ? prepared?.file : null)
           setNotice(result === 'shared' ? 'Shared.' : result === 'copied' ? 'Copied to the clipboard.' : result === 'cancelled' ? null : 'Sharing isn’t available here. Save the card instead.')
         } finally { setBusy(false) }
-      }}>{busy ? 'Sharing…' : kind === 'race' ? 'Share my race' : 'Share my cabinet'}</button>
+      }} aria-busy={busy}>{busy ? 'Sharing…' : kind === 'race' ? 'Share my race' : 'Share my cabinet'}</button>
       <button type="button" className="button button-quiet" onClick={async () => {
         try { const format = await downloadCard(card, fileName); setNotice(format === 'png' ? 'Card saved as a picture.' : 'Card saved as an SVG picture.') }
         catch { setNotice('The picture couldn’t be saved. Try sharing it instead.') }

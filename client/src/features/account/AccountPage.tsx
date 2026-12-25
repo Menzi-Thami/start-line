@@ -179,7 +179,7 @@ export function AccountPage({ runner, onSaved, onDeleted, onOpenRuns, stravaNoti
             </p>
             {confirmingDelete ? (
               <div className="submit-row">
-                <button type="button" className="button button-danger" onClick={() => void deleteEverything()} disabled={status.kind === 'busy'}>
+                <button type="button" className="button button-danger" onClick={() => void deleteEverything()} disabled={status.kind === 'busy'} aria-busy={status.kind === 'busy'}>
                   {status.kind === 'busy' ? 'Deleting…' : 'Yes, delete everything'}
                 </button>
                 <button type="button" className="button button-quiet" onClick={() => setConfirmingDelete(false)}>

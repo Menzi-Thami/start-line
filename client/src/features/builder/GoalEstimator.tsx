@@ -73,7 +73,7 @@ export function GoalEstimator({ targetKm, value, onChange, onUse }: Props) {
           ))}
         </select>
       </div>
-      <button type="button" className="button button-quiet" onClick={estimate} disabled={state.kind === 'busy'}>
+      <button type="button" className="button button-quiet" onClick={estimate} disabled={state.kind === 'busy'} aria-busy={state.kind === 'busy'}>
         {state.kind === 'busy' ? 'Working it out…' : 'Estimate my goal'}
       </button>
 

@@ -50,7 +50,7 @@ export function StravaCompletion({ session, coach, onTicked, withRating = false 
         <p className="strava-completion-line">
           <strong>You marked this skipped.</strong> Strava has a {ran} run on this day. Your answer stands unless you change it.
         </p>
-        <button type="button" className="button button-quiet strava-completion-button" onClick={() => void keep()} disabled={busy}>
+        <button type="button" className="button button-quiet strava-completion-button" onClick={() => void keep()} disabled={busy} aria-busy={busy}>
           {busy ? 'Saving…' : 'I ran it: mark as done'}
         </button>
         {failed}
@@ -73,7 +73,7 @@ export function StravaCompletion({ session, coach, onTicked, withRating = false 
         ? <p className="field-help">Strava runs stay in Taperday for 7 days. Rate it below and your answer stays on your plan for good.</p>
         : <>
           <p className="field-help">Strava runs stay in Taperday for 7 days. Keep the tick and it stays on your plan for good.</p>
-          <button type="button" className="button strava-completion-button" onClick={() => void keep()} disabled={busy}>
+          <button type="button" className="button strava-completion-button" onClick={() => void keep()} disabled={busy} aria-busy={busy}>
             {busy ? 'Saving…' : 'Keep this tick'}
           </button>
         </>}

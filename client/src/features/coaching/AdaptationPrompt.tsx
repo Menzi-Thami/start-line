@@ -95,7 +95,7 @@ export function AdaptationPrompt({ entry, coach }: { entry: CheckIn; coach: Sess
         </>}
         <div className="post-run-rating-actions">
           {reviewing
-            ? <button type="button" className="button" disabled={busy}
+            ? <button type="button" className="button" disabled={busy} aria-busy={busy}
               onClick={() => void run(async () => {
                 await actions.applyRemaining!(proposal.token, true)
                 setState({ kind: 'applied', dates: proposal.changes.map(c => c.date) })
@@ -115,7 +115,7 @@ export function AdaptationPrompt({ entry, coach }: { entry: CheckIn; coach: Sess
       <p className="adaptation-prompt-result" role="status">
         Rest of this week eased.{' '}
         {actions.life?.restore && (
-          <button type="button" className="link-button" disabled={busy}
+          <button type="button" className="link-button" disabled={busy} aria-busy={busy}
             onClick={() => void run(async () => { await actions.life!.restore(state.dates); setState({ kind: 'undone' }) })}>
             Undo
           </button>

@@ -60,6 +60,8 @@ export function CheckInCard({
   )
   const [note, setNote] = useState(existing?.note ?? '')
   const [busy, setBusy] = useState(false)
+  // Which of the form's two saves is running, so only that button spins.
+  const [quick, setQuick] = useState(false)
   const saving = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLSelectElement>(null)
@@ -124,6 +126,7 @@ export function CheckInCard({
     }
   }
   const submit = (event: FormEvent) => {
+    setQuick(false)
     event.preventDefault()
     if (!ready) return
     void run(
@@ -144,8 +147,10 @@ export function CheckInCard({
       !skipped,
     )
   }
-  const completeWithoutDetails = () =>
+  const completeWithoutDetails = () => {
+    setQuick(true)
     void run(() => coach.save(session, { status: 'Done', effort: null, distanceUnreported: false }), true)
+  }
 
   return (
     <div className="check-in-log">
@@ -198,7 +203,7 @@ export function CheckInCard({
           {/* Ran it as planned? One tap. Everything below is optional detail. */}
           {!additional && !existing && (
             <div className="check-in-quick">
-              <button type="button" className="button button-primary" onClick={completeWithoutDetails} disabled={busy}>Done, as planned</button>
+              <button type="button" className="button button-primary" onClick={completeWithoutDetails} disabled={busy} aria-busy={busy && quick}>Done, as planned</button>
               <span className="field-help">Or add how it went below.</span>
             </div>
           )}
@@ -392,8 +397,8 @@ export function CheckInCard({
             Logging doesn’t change your upcoming training by itself.
           </p>
           <div className="submit-row">
-            <button type="submit" className="button" disabled={busy || !ready}>
-              {busy ? 'Saving…' : 'Save check-in'}
+            <button type="submit" className="button" disabled={busy || !ready} aria-busy={busy && !quick}>
+              {busy && !quick ? 'Saving…' : 'Save check-in'}
             </button>
             <button type="button" className="button button-quiet" onClick={close} disabled={busy}>
               Cancel

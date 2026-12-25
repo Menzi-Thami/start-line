@@ -150,7 +150,7 @@ function PredictTool({ units }: { units: Units }) {
       <p className="field-help">From a recent race or all-out time trial, what the same fitness could run over other distances.</p>
       <DistancePicker label="Your recent race" km={km} onChange={setKm} units={units} />
       <DurationInput legend="Your time" value={time} onChange={setTime} />
-      <button type="button" className="button" disabled={seconds <= 0 || km <= 0 || state.kind === 'busy'} onClick={() => void predict()}>
+      <button type="button" className="button" disabled={seconds <= 0 || km <= 0 || state.kind === 'busy'} onClick={() => void predict()} aria-busy={state.kind === 'busy'}>
         {state.kind === 'busy' ? 'Working it out…' : 'Predict my race times'}
       </button>
       <div aria-live="polite">

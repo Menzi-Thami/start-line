@@ -7,7 +7,11 @@ import type { PersonalCoach } from '../../lib/types'
  * Loads the coach's review. `coach` is null when there is none, or the coach isn't switched on for this runner (404).
  * `answer` accepts or declines the review's suggestion and shows the coach as the server returns it.
  */
-export function usePersonalCoach(): { coach: PersonalCoach | null; answer: (weekStart: string, accept: boolean) => Promise<void> } {
+export function usePersonalCoach(onPlanChanged?: () => void): {
+  coach: PersonalCoach | null
+  answer: (weekStart: string, accept: boolean) => Promise<void>
+  undo: (weekStart: string) => Promise<void>
+} {
   const auth = useAuth()
   const [coach, setCoach] = useState<PersonalCoach | null>(null)
   useEffect(() => {
@@ -29,6 +33,14 @@ export function usePersonalCoach(): { coach: PersonalCoach | null; answer: (week
     const token = await auth.getToken()
     if (!token) throw new Error('Sign in again to answer your coach.')
     setCoach(await api.me.answerCoachSuggestion(token, weekStart, accept))
-  }, [auth])
-  return { coach, answer }
+    // Accepting changes the plan: reload it so Plan, Home and the week's steps agree with the coach.
+    if (accept) onPlanChanged?.()
+  }, [auth, onPlanChanged])
+  const undo = useCallback(async (weekStart: string) => {
+    const token = await auth.getToken()
+    if (!token) throw new Error('Sign in again to change your plan.')
+    setCoach(await api.me.undoCoachChange(token, weekStart))
+    onPlanChanged?.()
+  }, [auth, onPlanChanged])
+  return { coach, answer, undo }
 }

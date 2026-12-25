@@ -122,23 +122,92 @@ export interface PersonalCoachReview {
   flags: string[]
   wins: string[]
   signals: { plannedKm: number; doneKm: number; runsDone: number; runsMatched?: number | null; runsPlanned: number; sleepHours: number | null; restingHeartRateChange: number | null }
-  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal'; summary: string }
+  change: { kind: 'None' | 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal' | 'WeeklyPlan'; summary: string }
   timeTrial: { metres: number; seconds: number; vdot: number; predictedHalfSeconds: number; predictedRaceSeconds?: number | null; raceKm?: number | null } | null
   evidenceNotes?: string[]
+}
+
+/** One step of a private session, as the server stores it. */
+export interface PrivateStep {
+  kind: 'WarmUp' | 'Run' | 'Recover' | 'CoolDown' | 'Repeat'
+  distanceKm: number | null
+  durationSeconds: number | null
+  zone: string | null
+  fastestSecondsPerKm: number | null
+  slowestSecondsPerKm: number | null
+  effort: string | null
+  times: number
+  steps: PrivateStep[]
+}
+
+/** A private session: a run with steps, or a gym session with its class and minutes. */
+export interface PrivateSession {
+  id: string
+  date: string
+  type: string
+  title: string
+  targetRpe: number
+  steps: PrivateStep[]
+  notes?: string | null
+  gym?: 'Upper' | 'Lower' | null
+  durationMinutes?: number | null
+  reducedLoad?: boolean
+}
+
+/** One future session as it is and as the weekly recommendation would make it. */
+export interface SessionEdit {
+  sessionId: string
+  before: PrivateSession
+  after: PrivateSession
+  reason: string
+}
+
+/** The coach's complete recommendation for one week, accepted or declined as a whole. */
+export interface WeeklyProposal {
+  forWeek: string
+  source: 'Rules' | 'Provider'
+  expiresAfter: string
+  rationale: string[]
+  uncertainty: string[]
+  goal: {
+    goalSeconds: number
+    estimateFastSeconds: number | null
+    estimateSlowSeconds: number | null
+    confidence: 'low' | 'medium' | 'high'
+    testPaceSecondsPerKm: number | null
+    gaps: string[]
+  }
+  edits: SessionEdit[]
+  weekKmBefore: number
+  weekKmAfter: number
+  longRun?: string | null
+  fuelGuidance?: string | null
+  providerOutcome?: string | null
 }
 
 /** The coach's suggestion for the week after the one reviewed. Nothing changes in the plan unless the runner accepts. */
 export interface PersonalCoachSuggestion {
   weekStart: string
   forWeek: string
-  kind: 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal'
+  kind: 'LighterWeek' | 'EasyInstead' | 'Paces' | 'AddDistance' | 'MarathonBlock' | 'MarathonGoal' | 'WeeklyPlan'
   summary: string
   status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
+  proposal?: WeeklyProposal | null
+}
+
+export interface PersonalCoachChange {
+  weekStart: string
+  at: string
+  kind: string
+  summary: string
+  undoable?: boolean
+  undoneAt?: string | null
+  edits?: SessionEdit[]
 }
 
 export interface PersonalCoach {
   latest: PersonalCoachReview | null
-  changes: { weekStart: string; at: string; kind: string; summary: string }[]
+  changes: PersonalCoachChange[]
   suggestion?: PersonalCoachSuggestion | null
 }
 

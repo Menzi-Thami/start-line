@@ -12,7 +12,8 @@ Never use a real runner's account. Older release history: [completion handover](
 The runner-facing AI chat and AI provider were retired in PR #295 and stay retired. Runners rate a run in two taps
 ([docs/post-run-rating.md](docs/post-run-rating.md)); only their own answers are stored, and the rules-only coach uses them.
 The owner has since requested a separate, single-owner private coaching pilot: bounded plan changes, an evidence-based
-race outlook and opt-in external MCP tools. It is off by default and does not restore chat or provider calls. See
+race outlook and opt-in external MCP tools. It is off by default and does not restore chat. Its only provider call is the
+owner-consented weekly planner described in docs/personal-coach.md, never for other runners. See
 [docs/private-coach-pilot.md](docs/private-coach-pilot.md), which supersedes the retired MCP brief for this pilot only.
 The private owner app now computes its outlook from available Strava recordings and own effort feedback, without
 copying synced measurements into manual benchmarks or disclosing them through MCP. Source classifications are
@@ -190,8 +191,10 @@ Adaptive training is explicit preview/apply: see `docs/flexible-training-week.md
 
 Personal coach (`Domain/Coaching/PersonalCoach.cs`, `Features/PersonalCoach`, `Infrastructure/PersonalCoach`): one
 runner's own weekly coach for their private prescription, from their own Garmin data, off unless App Service settings
-switch it on for one runner ID. Rules only (no AI); at most one small change a week, made in place on future sessions
-only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). For the configured private pilot owner, this Garmin review
+switch it on for one runner ID. Rules decide; at most one small change a week, made in place on future sessions
+only (`PrescriptionRevision`, `SavedPlan.ReviseByCoach`). With `PersonalCoach__WeeklyPlans` on, the week is instead one
+coordinated recommendation (`WeeklyPlanner`, `WeeklyProposalRules`), accepted or undone as a whole; an optional,
+owner-consented provider may design it but is checked by the same rules (see docs/personal-coach.md). For the configured private pilot owner, this Garmin review
 is advisory and the opt-in pilot presents suggestions only. Every change to paces, sessions or distance requires the
 owner's explicit acceptance; neither assistant access nor historical automatic consent permits plan writes. See
 [docs/personal-coach.md](docs/personal-coach.md) and [docs/private-coach-pilot.md](docs/private-coach-pilot.md).

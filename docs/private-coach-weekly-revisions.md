@@ -8,6 +8,39 @@ The owner authorises replacing the engine for **one explicitly configured privat
 
 Read AGENTS.md, CLAUDE.md, docs/testing.md, docs/qa/test-accounts.md, docs/how-we-ship.md and docs/private-coach-pilot.md. Reconcile outdated statements in CLAUDE.md and docs/personal-coach.md about provider calls. The public chat is retired. The owner-only background provider already exists and is optional.
 
+## Progress (25 Dec 2026)
+
+Landed on this branch, behind `PersonalCoach__WeeklyPlans` (off by default):
+
+- [x] Five pure assessments and a versioned, coordinated weekly proposal (`WeeklyAssessments`, `WeeklyProposal`, `WeeklyPlanner`).
+- [x] One validator for rules and provider candidates (`WeeklyProposalRules`): future unchanged sessions only, recent-not-historical
+  baseline, 2 km / 10% long-run and weekly growth caps, no volume and intensity rise together, no back-to-back hard days, taper
+  and missing data allow no increase, recomputed weekly totals must match, whole candidate rejected on any failure.
+- [x] Five long-run formats with explicit pace bands on every step, chosen by the matrix; never quality on consecutive weekends.
+- [x] Goal outlook kept apart from estimate, confidence and test pace; unreachable qualifying sessions surfaced as gaps.
+- [x] Narrow gym operation: only lower-body sessions named in an accepted proposal may get lighter; the shared guard is unchanged.
+- [x] Worker integration with the owner's consent gate, a strict-schema Responses API adapter, reason-code logging and rules fallback.
+- [x] Atomic accept (one revision, idempotent double tap, 409 on stale/changed plan or new pain), decline, and undo of the whole bundle.
+- [x] Home card: summary, rationale, outlook, before/after diff with new steps, Accept changes / Keep current plan, history with undo.
+- [x] Tests: 20 domain cases mapped to the acceptance file, 5 provider-adapter cases (exact allowlist, 429, outage, refusal,
+  malformed, timeout, unknown reference), 4 SQL journeys (bundle accept/undo with a second runner, decline, stale after logging,
+  kill switch), 4 client cases.
+
+Not done yet (honest list):
+
+- [ ] Nutrition capture: optional post-run carbs/fluid/sodium/GI/heat/cramp fields and storage. Fuel maths and guidance exist, but
+  with nothing captured the fuel read is always empty.
+- [ ] Post-run provisional feedback after each run (the weekly worker is the only trigger today).
+- [ ] Rep-level speed analysis (laps, recoveries, repeatability), hills/heat separation, late marathon-pace adherence, soreness,
+  illness and cramp capture.
+- [ ] Explicit workout metadata for trials (title matching remains), and scheduling a feasible qualifying test as an edit.
+- [ ] Outlook shown on weeks with no proposed edits (today it appears only with a proposal).
+- [ ] Gym sets and load history (duration and reduced load stand in for sets).
+- [ ] Watch-export awareness (warn before changing a session already downloaded as .FIT).
+- [ ] Owner pilot/MCP views reconciled with the weekly verdict.
+- [ ] Playwright journey and light/dark screenshots; regenerated `api-schema.ts` (client types are hand-written like the existing coach types).
+- [ ] Live provider check on staging with a synthetic owner, and production settings by the owner.
+
 ## Current code and gaps
 
 | Area | Inspect | What to change |

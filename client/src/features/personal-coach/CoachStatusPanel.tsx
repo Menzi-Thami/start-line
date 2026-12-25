@@ -12,7 +12,8 @@ const OUTCOME: Record<string, string> = {
   provider_invalid: 'The AI’s suggestion broke a training rule, so the rules were used',
   consent_revoked: 'Assistant consent was withdrawn during the review',
   not_configured: 'Not configured',
-  no_credit: 'Your OpenAI account has no credit. Add some in OpenAI billing',
+  no_credit: 'The AI account has no credit left. Add credit with the provider, or use a free provider',
+  payment_required: 'Google says this key’s project needs payment, so the free tier isn’t being used. Make the key in a project without billing',
   key_refused: 'The key was refused. Make a new one and store it again',
   verification_required: 'Google asks you to verify your account in AI Studio before the free tier works',
   model_unavailable: 'The AI model isn’t available to your account',
@@ -84,7 +85,7 @@ export function CoachStatusPanel() {
         <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void check('ai')}>Check AI now</button>
         <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void check('garmin')}>Check Garmin now</button>
       </div>
-      {checks.ai && <p role="status">AI: {describe(checks.ai.outcome)}.</p>}
+      {checks.ai && <p role="status">AI{status.aiModel ? ` (${status.aiModel.split(',')[0]})` : ''}: {describe(checks.ai.outcome)}.</p>}
       {checks.garmin && <p role="status">Garmin: {describe(checks.garmin.outcome)}{checks.garmin.runs != null ? `, ${checks.garmin.runs} runs in the last week` : ''}.</p>}
       {failed && <p role="alert">{failed}</p>}
       <p className="field-help">The AI check sends one made-up week with none of your data. Nothing is saved.</p>

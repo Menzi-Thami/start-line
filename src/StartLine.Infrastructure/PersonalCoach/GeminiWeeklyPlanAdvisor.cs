@@ -148,7 +148,8 @@ internal sealed partial class GeminiWeeklyPlanAdvisor(HttpClient http, IConfigur
         {
             _ when Has("API_KEY_INVALID") || Has("authentication") => "key_refused",
             _ when Has("FREE_TIER_VERIFICATION_REQUIRED") => "verification_required",
-            402 => "no_credit",
+            // Google answers 402 when the key's project is billed and has no credit left: the free tier doesn't apply to it.
+            402 => "payment_required",
             429 => "rate_limited",
             401 or 403 => "key_refused",
             404 => "model_unavailable",

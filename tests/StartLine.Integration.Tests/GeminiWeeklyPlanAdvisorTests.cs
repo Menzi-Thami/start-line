@@ -74,6 +74,7 @@ public class GeminiWeeklyPlanAdvisorTests
     [InlineData(HttpStatusCode.NotFound, "NOT_FOUND", null, "model_unavailable")]
     [InlineData(HttpStatusCode.BadRequest, "INVALID_ARGUMENT", null, "rejected")]
     [InlineData(HttpStatusCode.ServiceUnavailable, "UNAVAILABLE", null, "outage")]
+    [InlineData(HttpStatusCode.PaymentRequired, "PAYMENT_REQUIRED", null, "payment_required")]
     public async Task Google_errors_become_reason_codes(HttpStatusCode status, string googleStatus, string? reason, string outcome)
     {
         var details = reason is null ? Array.Empty<object>() : [new { reason }];

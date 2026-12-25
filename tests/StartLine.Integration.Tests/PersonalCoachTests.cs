@@ -590,6 +590,8 @@ public sealed class FakePersonalCoachSettings : IPersonalCoachSettings
     public Guid? RunnerId { get; set; }
 
     public int? MaxHeartRate { get; set; } = 196;
+
+    public bool WeeklyPlans { get; set; }
 }
 
 /// <summary>A made-up watch account: four easy weeks, then a week with three times the load and five-hour nights.</summary>

@@ -45,6 +45,9 @@ public sealed record WeeklyProposal(
 
     /// <summary>Why a provider's candidate wasn't used, as a reason code only (never its text).</summary>
     public string? ProviderOutcome { get; init; }
+
+    /// <summary>The limits the proposal was checked against, so showing and accepting it check the same thing.</summary>
+    public ProposalLimits? Limits { get; init; }
 }
 
 /// <summary>The limits a proposal must respect, worked out from the runner's evidence.</summary>

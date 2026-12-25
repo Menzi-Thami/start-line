@@ -245,5 +245,5 @@ public static class WeeklyAssessments
         return new StrengthRead(lower.Count, clashing, summary);
     }
 
-    internal static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
+    public static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
 }

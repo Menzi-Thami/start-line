@@ -1,0 +1,166 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using StartLine.Application.Features.PersonalCoach;
+using StartLine.Domain.Coaching;
+using StartLine.Infrastructure.Persistence;
+
+namespace StartLine.Integration.Tests;
+
+/// <summary>
+/// The coordinated weekly engine end to end on a disposable local database, with synthetic runners, a synthetic private
+/// plan and a fake watch account. Accept applies every edit in one revision; decline and stale accepts change nothing.
+/// </summary>
+[Collection(RemindersInSeries.Name)]
+public class PersonalCoachWeeklyPlanTests
+{
+    private static readonly DateTimeOffset MondayMorning = new(2026, 10, 19, 7, 0, 0, TimeSpan.Zero);
+    private const string Week = "2026-10-12";
+    private static string Url(string path) => "https://localhost" + path;
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.ShouldBeTrue(body);
+        return JsonDocument.Parse(body).RootElement;
+    }
+
+    private static async Task<(HttpClient Client, Guid RunnerId, Guid PlanId)> Runner(PersonalCoachFactory factory)
+    {
+        var subject = Guid.NewGuid().ToString();
+        var client = factory.CreateClient().As(subject);
+        await Json(await client.PutAsJsonAsync(Url("/api/v1/me"), new { displayName = "Synthetic runner", timeZone = "Etc/UTC", units = "Kilometres", weeklyEmails = false, acceptPrivacyNotice = true }));
+        Guid runnerId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var runner = await db.Runners.SingleAsync(r => r.IdentitySubject == subject);
+            runner.SetPrivatePrescriptionsEnabled(true);
+            await db.SaveChangesAsync();
+            runnerId = runner.Id;
+        }
+
+        var preview = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/private-prescriptions/preview"), PrivatePrescriptionTests.Payload()));
+        var activated = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/private-prescriptions/{preview.GetProperty("importId").GetGuid()}/activate"),
+            new { token = preview.GetProperty("token").GetString(), consentToReplace = true }));
+        return (client, runnerId, activated.GetProperty("planId").GetGuid());
+    }
+
+    private static async Task<double> Km(HttpClient client, Guid planId, string date)
+    {
+        var plan = (await Json(await client.GetAsync(Url($"/api/v1/me/plans/{planId}")))).GetProperty("plan");
+        return plan.GetProperty("weeks").EnumerateArray().SelectMany(w => w.GetProperty("sessions").EnumerateArray())
+            .Single(s => s.GetProperty("date").GetString() == date && s.GetProperty("type").GetString() != "Strength").GetProperty("distanceKm").GetDouble();
+    }
+
+    /// <summary>Synthetic runners on the weekly engine, the first one the coach's owner, after Monday's review has run.</summary>
+    private static async Task<(PersonalCoachFactory Factory, List<(HttpClient Client, Guid Id, Guid Plan)> Runners)> Reviewed(int runners = 1)
+    {
+        var factory = new PersonalCoachFactory();
+        factory.Coach.WeeklyPlans = true;
+        var list = new List<(HttpClient, Guid, Guid)>();
+        for (var i = 0; i < runners; i++) list.Add(await Runner(factory));
+        factory.Coach.RunnerId = list[0].Item2;
+        factory.Time.SetUtcNow(MondayMorning);
+        await using var scope = factory.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), CancellationToken.None)).ShouldBeTrue();
+        return (factory, list);
+    }
+
+    [Fact]
+    public async Task A_hard_week_proposes_one_bundle_that_applies_together_once_and_undoes_together()
+    {
+        var (factory, runners) = await Reviewed(2);
+        await using var _ = factory;
+        var (owner, other) = (runners[0], runners[1]);
+
+        var coach = await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("latest").GetProperty("change").GetProperty("kind").GetString().ShouldBe("WeeklyPlan");
+        var suggestion = coach.GetProperty("suggestion");
+        suggestion.GetProperty("status").GetString().ShouldBe("Pending");
+        var proposal = suggestion.GetProperty("proposal");
+        proposal.GetProperty("source").GetString().ShouldBe("Rules");
+        var edits = proposal.GetProperty("edits").EnumerateArray().ToList();
+        edits.Count.ShouldBeGreaterThan(1);
+        edits.ShouldContain(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength");
+        (await Km(owner.Client, owner.Plan, "2026-10-20")).ShouldBe(6);   // shown, not applied
+
+        (await other.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await other.Client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        coach = await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Accepted");
+        var again = await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));   // double tap
+        again.GetProperty("changes").GetArrayLength().ShouldBe(1);
+        (await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/decline"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        foreach (var date in new[] { "2026-10-20", "2026-10-22", "2026-10-25" })
+            (await Km(owner.Client, owner.Plan, date)).ShouldBe(5.1, 0.001);
+        (await Km(owner.Client, owner.Plan, "2026-10-18")).ShouldBe(6);     // past: unchanged
+        (await Km(other.Client, other.Plan, "2026-10-20")).ShouldBe(6);     // someone else's plan: untouched
+        var change = again.GetProperty("changes")[0];
+        change.GetProperty("undoable").GetBoolean().ShouldBeTrue();
+        change.GetProperty("edits").GetArrayLength().ShouldBe(edits.Count);
+
+        var undone = await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null));
+        undone.GetProperty("changes")[0].GetProperty("undoneAt").ValueKind.ShouldBe(JsonValueKind.String);
+        foreach (var date in new[] { "2026-10-20", "2026-10-22", "2026-10-25" })
+            (await Km(owner.Client, owner.Plan, date)).ShouldBe(6);
+        (await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        var gym = (await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == owner.Plan)).Prescription!.Sessions
+            .Single(s => s.Date == new DateOnly(2026, 10, 23) && s.Type == Domain.Plans.SessionType.Strength);
+        gym.DurationMinutes.ShouldBe(40);   // gym restored with everything else
+    }
+
+    [Fact]
+    public async Task Declining_keeps_every_session()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var owner = runners[0];
+
+        var kept = await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/decline"), null));
+        kept.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("Declined");
+        kept.GetProperty("changes").GetArrayLength().ShouldBe(0);
+        (await Km(owner.Client, owner.Plan, "2026-10-20")).ShouldBe(6);
+        (await Km(owner.Client, owner.Plan, "2026-10-25")).ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task Logging_an_edited_session_makes_the_recommendation_stale_and_accepting_it_changes_nothing()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var owner = runners[0];
+        factory.Time.SetUtcNow(MondayMorning.AddHours(3));
+        (await owner.Client.PutAsJsonAsync(Url($"/api/v1/me/plans/{owner.Plan}/check-ins/2026-10-20/Easy"),
+            new { status = "Skipped" })).EnsureSuccessStatusCode();
+
+        var coach = await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("NeedsReview");
+        var rejected = await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await rejected.Content.ReadAsStringAsync()).ShouldContain("suggestion_changed");
+        (await Km(owner.Client, owner.Plan, "2026-10-22")).ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task Turning_the_engine_off_returns_to_the_single_change_review()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, _) = await Runner(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), CancellationToken.None)).ShouldBeTrue();
+
+        var coach = await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("latest").GetProperty("change").GetProperty("kind").GetString().ShouldBe("LighterWeek");
+        coach.GetProperty("suggestion").TryGetProperty("proposal", out var proposal).ShouldBeTrue();
+        proposal.ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+}

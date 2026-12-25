@@ -50,7 +50,7 @@ public class MarathonProgressionTests
         faster.GoalSeconds.ShouldBe(13200);
         var calibrated = PrescriptionRevision.Apply(plan, faster, today, blocked);
         calibrated.Paces.Single().FastestSecondsPerKm.ShouldBe(312);
-        calibrated.Sessions.First().ShouldBe(past);
+        calibrated.Sessions[0].ShouldBe(past);
         Suggest(week with { TimeTrial = trial with { Metres = 5000 } }).ShouldBeNull();
     }
 }

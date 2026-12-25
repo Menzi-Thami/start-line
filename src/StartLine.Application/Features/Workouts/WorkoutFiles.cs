@@ -55,7 +55,28 @@ internal sealed class GetWorkoutFileHandler(IApplicationDbContext db, CurrentRun
             throw new ValidationException(new Dictionary<string, string[]> { ["session"] = [conversion.Reason!] });
         }
 
+        await RememberExportAsync(saved, request, cancellationToken);
         var name = $"taperday-{session.Date:yyyy-MM-dd}-{session.Type.ToString().ToLowerInvariant()}.fit";
         return new WorkoutFileDto(name, WorkoutFileDto.FitContentType, writer.Write(workout, time.GetUtcNow()));
+    }
+
+    /// <summary>
+    /// Notes that a private session is now on the runner's watch, so a later coach change can say the watch copy is old.
+    /// Best effort: a download never fails because this couldn't be saved.
+    /// </summary>
+    private async Task RememberExportAsync(SavedPlan saved, GetWorkoutFileQuery request, CancellationToken cancellationToken)
+    {
+        if (saved.Prescription?.Sessions.SingleOrDefault(s => s.Date == request.Date && s.Type == request.Type && s.Type != SessionType.Strength) is not { } session) return;
+        try
+        {
+            var existing = await db.WatchExports.SingleOrDefaultAsync(e => e.SavedPlanId == saved.Id && e.SessionId == session.Id, cancellationToken);
+            if (existing is null) db.WatchExports.Add(WatchExport.Record(saved.Id, session, time.GetUtcNow()));
+            else existing.Refresh(session, time.GetUtcNow());
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two downloads at once: the other one recorded it.
+        }
     }
 }

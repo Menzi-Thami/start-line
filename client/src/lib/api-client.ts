@@ -381,6 +381,9 @@ export const api = {
     /** Accept or decline the coach's suggestion for the week after the one reviewed; returns the coach as it now stands. */
     answerCoachSuggestion: (token: string, weekStart: string, accept: boolean) =>
       request<PersonalCoach>(`/api/v1/me/personal-coach/suggestions/${encodeURIComponent(weekStart)}/${accept ? 'accept' : 'decline'}`, { method: 'POST' }, token),
+    /** Undo an accepted weekly recommendation: every session it changed goes back together. */
+    undoCoachChange: (token: string, weekStart: string) =>
+      request<PersonalCoach>(`/api/v1/me/personal-coach/changes/${encodeURIComponent(weekStart)}/undo`, { method: 'POST' }, token),
     /** One planned run of the runner's own saved plan as a .FIT workout, built on the server from the saved plan. */
     workoutFile: async (token: string, planId: string, date: string, type: string): Promise<Blob> => {
       const response = await fetch(`${BASE_URL}/api/v1/me/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(date)}/${encodeURIComponent(type)}/workout.fit`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })

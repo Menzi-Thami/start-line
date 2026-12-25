@@ -45,6 +45,8 @@ public interface IApplicationDbContext
 
     DbSet<PersonalCoachWeek> PersonalCoachWeeks { get; }
 
+    DbSet<WatchExport> WatchExports { get; }
+
     DbSet<OnboardingDelivery> OnboardingDeliveries { get; }
 
     DbSet<AnnouncementDelivery> AnnouncementDeliveries { get; }

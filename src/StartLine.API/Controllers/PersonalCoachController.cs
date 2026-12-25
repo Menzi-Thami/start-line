@@ -38,4 +38,13 @@ public sealed class PersonalCoachController(IDispatcher dispatcher) : Controller
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Decline(DateOnly weekStart, CancellationToken cancellationToken) =>
         Ok(await dispatcher.Send(new AnswerPersonalCoachSuggestionCommand(weekStart, Accept: false), cancellationToken));
+
+    /// <summary>Undo an accepted weekly recommendation: every session it changed goes back, while all of them are still ahead.</summary>
+    [HttpPost("changes/{weekStart}/undo")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [ProducesResponseType<PersonalCoachDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Undo(DateOnly weekStart, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new UndoPersonalCoachChangeCommand(weekStart), cancellationToken));
 }

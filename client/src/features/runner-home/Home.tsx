@@ -69,12 +69,14 @@ export function Home(props: HomeProps) {
       restore: async dates => { await api.me.restoreSessions(await signedIn(), planId, dates); retry() },
     },
   } : undefined
+  const { coach: personalCoach, answer: answerCoach, undo: undoCoach } = usePersonalCoach(retry,
+    checkIns.entries?.map(entry => `${entry.date}|${entry.sessionType}|${entry.updatedAt}`).join(','))
   const coach: SessionCoach | undefined = checkIns.ready ? {
     today, units, get: checkIns.get, synced: synced.get, entries: checkIns.entries, adjustments,
     pendingFor: session => checkIns.pending.some(item => item.key === `${session.date}|${session.type}`),
     save: checkIns.save, remove: checkIns.remove, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional,
+    recoveryQuestions: !!personalCoach,
   } : undefined
-  const { coach: personalCoach, answer: answerCoach } = usePersonalCoach()
   const week = plan?.weeks.find(value => value.startDate <= today && today <= weekEnd(value))
   const showWeek = !pending && !afterTraining && !!current && !!plan && !!week && plan.race.date !== today
   return <div className={`home home-simple${afterTraining ? ' is-after-training' : ''}${showWeek ? ' has-week' : ''}`}>
@@ -92,7 +94,7 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && !current && <BeginnerHomeCard today={today} primary onAvailable={setBeginnerActive} onOpenProgramme={props.onOpenBeginner ?? onBuildPlan} />}
         {!pending && !afterTraining && current && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
-        {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} />}
+        {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && plan && coach && <NotificationTick plan={plan} today={today} coach={coach} />}
         {!pending && <LatestRun runs={available} strava={strava} units={units} today={today} onOpenRun={onOpenRun} onOpenRuns={onOpenRuns} />}

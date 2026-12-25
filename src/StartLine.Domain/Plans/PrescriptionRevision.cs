@@ -120,10 +120,15 @@ public static partial class PrescriptionRevision
             CoachChangeKind.AddDistance when run.Type == SessionType.Easy && run.DistanceKm is >= 5 and <= 12 =>
                 run with { Title = "Easy run", Steps = [step with { DistanceKm = run.DistanceKm + 1 }] },
             CoachChangeKind.MarathonBlock when run.Type == SessionType.LongRun && run.DistanceKm is >= 18 and <= 30 =>
-                run with { Type = SessionType.LongRunRacePace, Title = "Long run with 4 km at marathon pace", TargetRpe = 6,
+                run with
+                {
+                    Type = SessionType.LongRunRacePace,
+                    Title = "Long run with 4 km at marathon pace",
+                    TargetRpe = 6,
                     Steps = [step with { DistanceKm = run.DistanceKm - 6 },
                         new PrivateStep(StepKind.Run, 4, null, PaceZone.Race, pace, pace + 5, "marathon pace", 1, []),
-                        step with { DistanceKm = 2 }] },
+                        step with { DistanceKm = 2 }]
+                },
             _ => throw new DomainException("The suggested run has changed."),
         };
         return plan with { Sessions = [.. plan.Sessions.Select(s => s.Id == run.Id ? updated : s)] };

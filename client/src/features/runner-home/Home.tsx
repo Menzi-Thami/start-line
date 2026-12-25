@@ -17,6 +17,7 @@ import { BeginnerHomeCard } from './BeginnerHomeCard'
 import { LatestRun } from './LatestRun'
 import { TodayFocus } from './TodayFocus'
 import { PersonalCoachCard } from '../personal-coach/PersonalCoachCard'
+import { CoachStatusPanel } from '../personal-coach/CoachStatusPanel'
 import { usePersonalCoach } from '../personal-coach/use-personal-coach'
 import { PrivateCoachPilotPanel } from '../private-coach/PrivateCoachPilotPanel'
 import { useHomePlan, useAvailableRecordings, type HomePlan } from './home-data'
@@ -95,6 +96,7 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && current && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
+        {!pending && !afterTraining && current && personalCoach && <CoachStatusPanel />}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && plan && coach && <NotificationTick plan={plan} today={today} coach={coach} />}
         {!pending && <LatestRun runs={available} strava={strava} units={units} today={today} onOpenRun={onOpenRun} onOpenRuns={onOpenRuns} />}

@@ -61,6 +61,9 @@ public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent 
 
     /// <summary>Owner-app only. Never included in external MCP context, previews or receipts.</summary>
     public PrivateTrainingSnapshot? ImportedTraining { get; init; }
+
+    /// <summary>The weekly coach's current verdict, the same one Home shows, for the owner and the MCP tools alike.</summary>
+    public PersonalCoach.WeeklyCoachView? WeeklyCoach { get; init; }
 }
 public sealed record PrivateCoachPilotPreviewDto(string Token, DateTimeOffset ExpiresAt, bool ReviewRequired,
     string Summary, TrainingPlanDto Before, TrainingPlanDto Proposed, string Reason, bool FromAssistant);
@@ -160,6 +163,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
     {
         var access = await RequireAsync(assistant, true, cancellationToken);
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
+        await EnsureAgreesWithWeeklyCoachAsync(access, input, cancellationToken);
         var revised = Propose(access, input, protectedDates);
         var expires = access.Now.Add(PreviewLifetime);
         var proof = new Proof(access.Runner.Id, access.Saved.Id, access.Today, expires,
@@ -182,6 +186,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
+        await EnsureAgreesWithWeeklyCoachAsync(access, proof.Request, cancellationToken);
         var revised = Propose(access, proof.Request, protectedDates);
         return new(token, proof.ExpiresAt, true, Summary(proof.Request), builder.Build(access.Saved, paceDate: access.Today),
             Describe(access, revised), proof.Request.Reason.Trim(), proof.FromAssistant);
@@ -200,6 +205,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (proof.ExpiresAt <= access.Now || proof.ExpiresAt > access.Now.Add(PreviewLifetime) || proof.Today != access.Today) throw Changed();
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
+        await EnsureAgreesWithWeeklyCoachAsync(access, proof.Request, cancellationToken);
         var revised = Propose(access, proof.Request, protectedDates);
         if (assistant)
             return new(false, true, null, "Only the owner can apply this. Give them the preview's review link: it opens this exact proposal in Taperday, where they can check it and choose Apply.", await ContextAsync(access, cancellationToken, assistant: true));
@@ -359,7 +365,25 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
             entries.Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds)).ToList(),
             uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)
-        { ImportedTraining = observed?.Training, GarminWeeks = weeks };
+        {
+            ImportedTraining = observed?.Training,
+            GarminWeeks = weeks,
+            WeeklyCoach = await PersonalCoach.WeeklyCoachConsistency.ViewAsync(db, access.Saved, access.Today, cancellationToken),
+        };
+    }
+
+    /// <summary>
+    /// The pilot and its MCP tools can ease, but never make paces quicker while the weekly coach has paused increases:
+    /// the same pain, illness, soreness, cramp and effort holds apply to every way of changing the plan.
+    /// </summary>
+    private async Task EnsureAgreesWithWeeklyCoachAsync(Access access, PrivateCoachPilotPreviewRequest input, CancellationToken cancellationToken)
+    {
+        if (input is not { Kind: PilotChangeKind.CalibratePaces, PaceShiftSeconds: > 0 }) return;
+        var latest = await db.PersonalCoachWeeks.AsNoTracking()
+            .Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)
+            .OrderByDescending(w => w.WeekStart).Select(w => w.Review).FirstOrDefaultAsync(cancellationToken);
+        if (await PersonalCoach.WeeklyCoachConsistency.IncreasesPausedAsync(db, access.Saved, latest, access.Today, cancellationToken))
+            throw new ConflictException("weekly_coach_hold", "The weekly coach has paused increases after your recent feedback or recovery. Quicker paces wait for the next review; easing is still allowed.");
     }
 
     private static PrivateCoachPilotRevision MakeRevision(Access access, PrivatePrescription revised, Guid id, PilotChangeKind kind,

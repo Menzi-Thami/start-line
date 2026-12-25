@@ -31,6 +31,11 @@ internal sealed class PersonalCoachOptions
     /// <summary>The coordinated weekly engine for this runner's private plan. Off unless set; turning it off is the kill switch.</summary>
     public bool WeeklyPlans { get; set; }
 
+    /// <summary>OpenAI API key for the optional weekly planner. A secret: App Service settings only.</summary>
+    public string OpenAIKey { get; set; } = "";
+
+    public string OpenAIModel { get; set; } = "";
+
     public Uri GarminBaseUrl { get; set; } = new("https://personal.connectapi.garmin.com");
 
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(60);
@@ -45,6 +50,10 @@ internal sealed class PersonalCoachSettings(IOptions<PersonalCoachOptions> optio
     public int? MaxHeartRate => options.Value.MaxHeartRate;
 
     public bool WeeklyPlans => Enabled && options.Value.WeeklyPlans;
+
+    public bool AiConfigured => !string.IsNullOrWhiteSpace(options.Value.OpenAIKey) && !string.IsNullOrWhiteSpace(options.Value.OpenAIModel);
+
+    public string? AiModel => string.IsNullOrWhiteSpace(options.Value.OpenAIModel) ? null : options.Value.OpenAIModel.Trim();
 }
 
 /// <summary>

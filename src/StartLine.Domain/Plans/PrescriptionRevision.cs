@@ -161,7 +161,7 @@ public static partial class PrescriptionRevision
     public static bool Same(PrivateSession a, PrivateSession b) =>
         a.Id == b.Id && a.Date == b.Date && a.Type == b.Type && a.Title == b.Title && a.TargetRpe == b.TargetRpe && a.Zone == b.Zone
         && a.Notes == b.Notes && a.Gym == b.Gym && a.DurationMinutes == b.DurationMinutes && a.ReducedLoad == b.ReducedLoad
-        && a.TimeTrial == b.TimeTrial
+        && a.TimeTrial == b.TimeTrial && a.Sets == b.Sets
         && a.Steps.Count == b.Steps.Count && a.Steps.Zip(b.Steps).All(p => Same(p.First, p.Second));
 
     private static bool Same(PrivateStep a, PrivateStep b) =>

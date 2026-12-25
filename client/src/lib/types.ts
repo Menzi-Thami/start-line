@@ -187,7 +187,6 @@ export interface WeeklyProposal {
   weekKmBefore: number
   weekKmAfter: number
   longRun?: string | null
-  fuelGuidance?: string | null
   providerOutcome?: string | null
 }
 
@@ -213,6 +212,31 @@ export interface PersonalCoachChange {
   edits?: SessionEdit[]
   /** Sessions this change rewrote after they were downloaded: the watch still has the old copy. */
   onWatch?: string[]
+}
+
+/** Owner-only: whether each part of the coach is switched on and working. Yes/no and names only. */
+export interface CoachStatus {
+  coachOn: boolean
+  weeklyEngineOn: boolean
+  garminConfigured: boolean
+  aiConfigured: boolean
+  aiModel: string | null
+  pilotOn: boolean
+  assistantConsent: boolean
+  privatePlan: boolean
+  lastReviewWeek: string | null
+  lastReviewAt: string | null
+  lastOutcome: string | null
+  lastAiReviewWeek: string | null
+  aiWillRun: boolean
+}
+
+/** A live check: a reason code (ok, not_configured, timeout, rate_limited, unavailable, refused, malformed) and when. */
+export interface CoachCheck {
+  check: 'ai' | 'garmin'
+  outcome: string
+  at: string
+  runs?: number | null
 }
 
 /** Provisional feedback on the latest checked-in run; Sunday's review decides any change. */

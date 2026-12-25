@@ -51,6 +51,12 @@ public interface IPersonalCoachSettings
     /// turning it off is the kill switch back to the single-change review, and leaves no pending write behind.
     /// </summary>
     bool WeeklyPlans => false;
+
+    /// <summary>An OpenAI API key and model are both set. Never the values themselves.</summary>
+    bool AiConfigured => false;
+
+    /// <summary>The configured model name (not a secret), for the owner's status check.</summary>
+    string? AiModel => null;
 }
 
 /// <summary>Runs the week's review when it is due. The hosted worker calls it on a timer.</summary>

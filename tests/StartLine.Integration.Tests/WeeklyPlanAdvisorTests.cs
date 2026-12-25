@@ -54,9 +54,9 @@ public partial class WeeklyPlanAdvisorTests
     {
         var monday = new DateOnly(2027, 1, 11);
         var paces = Enum.GetValues<PaceZone>().Select(z => new PrivatePace(z, 300, 310)).ToList();
-        var quality = new PrivateSession(Guid.NewGuid(), monday.AddDays(1), SessionType.Intervals, "Intervals", 8, PaceZone.Interval,
+        var quality = new PrivateSession(System.Guid.NewGuid(), monday.AddDays(1), SessionType.Intervals, "Intervals", 8, PaceZone.Interval,
             [new PrivateStep(StepKind.Run, 10, null, PaceZone.Interval, 300, 310, null, 1, [])]);
-        var race = quality with { Id = Guid.NewGuid(), Type = SessionType.Race, Date = monday.AddDays(69) };
+        var race = quality with { Id = System.Guid.NewGuid(), Type = SessionType.Race, Date = monday.AddDays(69) };
         var evidence = new WeeklyEvidence(monday.AddDays(-1), monday, new PrivatePrescription(1, [quality, race], paces),
             [], [], [], [], new HashSet<DateOnly>(), 3000);
         var assessment = new WeeklyAssessment(new SpeedRead(SpeedStatus.Improving, 2, 2, 0, null, "steady"),
@@ -143,9 +143,9 @@ public partial class WeeklyPlanAdvisorTests
     public void An_unknown_reference_or_operation_rejects_the_whole_candidate()
     {
         var monday = new DateOnly(2027, 1, 11);
-        var easy = new Domain.Plans.PrivateSession(System.Guid.NewGuid(), monday.AddDays(2), Domain.Plans.SessionType.Easy, "Easy", 4, Domain.Running.PaceZone.Easy,
+        var easy = new Domain.Plans.PrivateSession(System.System.Guid.NewGuid(), monday.AddDays(2), Domain.Plans.SessionType.Easy, "Easy", 4, Domain.Running.PaceZone.Easy,
             [new Domain.Plans.PrivateStep(Domain.Plans.StepKind.Run, 8, null, Domain.Running.PaceZone.Easy, 370, 400, "easy", 1, [])]);
-        var race = easy with { Id = System.Guid.NewGuid(), Date = new DateOnly(2027, 3, 21), Type = Domain.Plans.SessionType.Race };
+        var race = easy with { Id = System.System.Guid.NewGuid(), Date = new DateOnly(2027, 3, 21), Type = Domain.Plans.SessionType.Race };
         var plan = new Domain.Plans.PrivatePrescription(1, [easy, race], []);
         var evidence = new WeeklyEvidence(monday.AddDays(-1), monday, plan, [], [], [], [], new HashSet<DateOnly>(), 13800);
         var assessment = WeeklyAssessments.Assess(evidence);

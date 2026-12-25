@@ -2,9 +2,11 @@
 
 A weekly coach for **one** runner's private prescription plan, built from that runner's own watch data. It is the
 owner's own coach: switched on in App Service settings for one runner ID, and invisible to everyone else (the API answers
-404, Home shows nothing, the worker does nothing). This weekly Garmin review uses rules only and makes no AI-provider calls.
-The separately enabled [private coaching pilot](private-coach-pilot.md) can expose bounded external MCP tools; it does
-not change how Garmin data is fetched or introduce an AI service.
+404, Home shows nothing, the worker does nothing). The weekly Garmin review is decided by rules. An optional AI provider
+can be asked to design the week (see [Weekly plans](#weekly-plans-coordinated-recommendations)) only when the owner has
+configured a key and given assistant consent; its answer is checked by the same rules and never written without the owner's
+acceptance. The separately enabled [private coaching pilot](private-coach-pilot.md) can expose bounded external MCP tools;
+it does not change how Garmin data is fetched.
 
 ## Reading a weekly review
 
@@ -27,7 +29,7 @@ boundaries; none of those tests inspects the production owner's Garmin account.
 
 ## What it does
 
-Every Sunday evening (from 21:00 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
+Every Sunday evening (from 22:00 in the runner's own time zone) `PersonalCoachWorker` asks `PersonalCoachRunner` to
 review the training week that is ending and prepare the next one. On Sunday it waits until the week's last planned run
 has synced, so a run that isn't in yet is never read as missed; Monday 00:00–11:59 catches up whatever Sunday couldn't.
 
@@ -90,6 +92,73 @@ the owner's own Garmin data, switched on by the owner. The rules-only weekly coa
 The weekly review no longer hands a change to the pilot's automatic easing: whatever the pilot consent says, the weekly
 review only suggests. The pilot's assistant tools (preview, owner-reviewed apply) are unchanged.
 
+## Weekly plans (coordinated recommendations)
+
+With `PersonalCoach__WeeklyPlans` on, the Sunday review replaces the single change with one coordinated recommendation for
+the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach/WeeklyPlanEngine.cs`):
+
+- **Three reads** (`WeeklyAssessments`): speed (work pace held across recent quality sessions, latest time trial),
+  endurance (recorded weekly km, longest run in 30 days, pace-to-heart-rate drift on the longest run when its trace allows;
+  an older peak is shown, never used as the starting point), recovery (pain stops progression; load, resting heart rate,
+  HRV, sleep and harder-than-planned efforts strain it; too few readings is unknown). Fuelling and gym are not part of the
+  weekly coach: it never edits a gym session, and the plan guard protects gym without exception.
+- **Rules proposal**: ease when recovery is strained or stopped (lighter easy and long running, a quality session made
+  easy on pain). Grow after two progressing reviews: the long run by up to 2 km, never past the
+  recent longest + 2 km, plus one easy km, within 10% of recent weekly running; or, with distance held, a new long-run
+  format (easy, progression, marathon-pace blocks, fast finish, dress rehearsal about three weeks out). Never two quality
+  long runs on consecutive weekends, never more volume and more intensity together, nothing added in the last 21 days or
+  when evidence is missing.
+- **Goal outlook**: the saved goal, an estimated range, confidence and a test pace stay separate. A test pace is a
+  workout; nothing rewrites the goal. Missing qualifying sessions (a 10 km trial and a 24 km marathon-pace long run before
+  the assessment deadline, 28 days before the race) are listed as gaps.
+- **Benchmark scheduling**: when one of those is missing, recovery is good and nothing is on hold, the next week's
+  recommendation schedules it in place of an existing session: a quality run of 12 km or more becomes a 10 km time trial
+  (`timeTrial: true`, same total distance), or a long run of 24 km or more gets marathon-pace blocks (at least 30 minutes
+  at marathon pace). Missed or not, it's only ever a suggestion. With both done and nothing else to change, the existing
+  faster-goal check (5 minutes quicker, `MarathonGoal`) is offered as its own suggestion.
+- **Optional provider**: with `PersonalCoach__OpenAIKey`, `PersonalCoach__OpenAIModel`, the private coach pilot on for the
+  same runner and the owner's assistant consent (Plan → Private coach controls), `WeeklyPlanAdvisor` asks the OpenAI Responses API for a candidate week using
+  strict structured output, `store: false`, 600 output tokens and a 30 s timeout, with no tools. It receives numbers and
+  categories only, with per-request references instead of IDs; never names, email, IDs, routes, raw traces, free text or
+  Strava data. Its candidate goes through the same operations and rules; a refusal, timeout, 429, malformed answer,
+  unknown reference or rule failure drops it whole, and the rules proposal stands. Consent is checked again before saving.
+  Only a reason code is logged (`Weekly plan for the week after …: outcome …`). A ChatGPT subscription or MCP sign-in does
+  not provide API access: the key must be an OpenAI API key.
+- **Accept**: Home shows the week before and after, the outlook, and **Accept changes** / **Keep current plan**. Read and
+  accept run the same check (plan version, every edited session unchanged, future and not logged, pain since the review
+  blocks increases), so a stale recommendation shows as needing review and accepting it returns 409 without writing.
+  Accept writes every edit in one revision (`SavedPlan.ReviseByWeeklyPlan`); a double tap is the same answer. Plan,
+  calendar feed and .FIT downloads read the same prescription, so they change together.
+- **Undo**: `POST /me/personal-coach/changes/{weekStart}/undo` puts back every session the recommendation changed,
+  while all of them are still ahead, unlogged and unchanged since.
+- **One verdict everywhere**: the private coach pilot's context (Plan and the MCP `get_coaching_context` tool) carries
+  `weeklyCoach`: the latest verdict, the recommendation's status, weekly km before and after, the goal outlook, whether a
+  trial or qualifying long run is still needed, and `increasesPaused`. While increases are paused (an easing review, a
+  recommendation checked under a hold, or new pain, illness, heavy soreness, cramps or a harder-than-planned run), pilot
+  and MCP previews that would make paces quicker are refused with `weekly_coach_hold`; easing stays allowed.
+- **Coach status** (owner only, Home): which parts are on (weekly coach, weekly plans, Garmin, AI provider and model,
+  pilot, consent), the last review and its reason code, the last AI-designed week, and whether the AI will run next time.
+  **Check AI now** sends one made-up week with none of the runner's data and reports the provider's reason code;
+  **Check Garmin now** reads the last seven days. Neither stores anything. Reasons are specific: `no_credit` (OpenAI answered
+  429 with `insufficient_quota`: add credit in OpenAI billing), `key_refused` (401/403: make and store a new key),
+  `model_unavailable`, `rate_limited` (a real rate limit), `outage` (5xx or no answer: the provider's side, try later),
+  `timeout`, `rejected`. Only the provider's error code and type are read; its message is never logged or shown. Endpoints: `GET /me/personal-coach/status`,
+  `POST /me/personal-coach/status/check-ai`, `POST /me/personal-coach/status/check-garmin`.
+
+- **Rep by rep**: interval and tempo sessions with two or more work reps are read from one complete recording: reps found,
+  pace spread, fade and recoveries (`RepAnalysis`). Uneven reps hold speed progression; even reps count as a win.
+- **Recovery answers**: the owner's post-run form also asks, optionally, about leg soreness, illness and cramps. Illness
+  stops progression and quality like pain does; heavy soreness and cramps hold it. Cramps are never read as a salt problem.
+- **After a run**: the card shows provisional feedback on the latest check-in of the last three days, from the runner's own
+  answers and an uploaded recording if linked (never Strava, no Garmin call on page load). It refreshes when a check-in changes.
+- **Watch copies**: downloading a private run as .FIT is recorded in `WatchExports` (apart from the plan, so a download never
+  makes a recommendation stale). A recommendation names edited runs already on the watch, and an accepted change says which
+  watch copies are now old.
+
+Turning `PersonalCoach__WeeklyPlans` off is the kill switch: the next review goes back to the single-change review.
+A pending weekly recommendation stays visible but can only be accepted while it still validates; nothing is ever written
+without acceptance.
+
 ## Switching it on (production only)
 
 App Service settings on the production API (never in the repository):
@@ -100,8 +169,33 @@ App Service settings on the production API (never in the repository):
 | `PersonalCoach__RunnerId` | the runner's Taperday ID (Runners.Id) |
 | `PersonalCoach__GarminApiKey` | the runner's Garmin Connect Personal API key (Garmin Connect, Settings, Personal API token): a secret |
 | `PersonalCoach__MaxHeartRate` | optional, used when the runner hasn't set one in Taperday |
+| `PersonalCoach__WeeklyPlans` | optional, `true` for the coordinated weekly recommendation; off by default |
+| `PersonalCoach__OpenAIKey`, `PersonalCoach__OpenAIModel` | optional OpenAI API key (a secret; the owner sets it, never in chat or the repo) and a model that supports strict JSON schema output |
 
 The runner also needs private plans turned on (`Runners.PrivatePrescriptionsEnabled`) and a current private plan.
 Garmin personal keys expire (30 days to a year): make a new one and replace the setting before it does. Garmin's Personal
 API only accepts TLS 1.3. To switch the coach off, set `PersonalCoach__Enabled` to `false` or remove the settings.
 Staging has none of these settings, so the coach never runs there.
+
+### Free AI: Gemini
+
+`GeminiWeeklyPlanAdvisor` sends the same numeric request to Google's Gemini API (`generateContent`, JSON schema answer,
+key in the `x-goog-api-key` header, never the URL), with the same parsing and the same domain rules. Gemini's free tier
+works; on it, Google may use requests to improve its products, which is why the request only holds numbers and
+categories. Settings: `PersonalCoach__GeminiKey` (a secret, from aistudio.google.com/api-keys), optional
+`PersonalCoach__GeminiModel` (default `gemini-3.5-flash-lite`, a free-tier model), and `PersonalCoach__AiProvider`
+(`Gemini` or `OpenAI`; empty picks Gemini when its key is set). Gemini reasons add `verification_required` (Google asks
+for account verification in AI Studio) and treat 429 as the free daily allowance being used up.
+
+### Activating the AI in production
+
+1. The owner creates an OpenAI API key (billing on; a ChatGPT subscription doesn't include API use) and stores it as
+   `PersonalCoach__OpenAIKey` on the production App Service, without pasting it anywhere else.
+2. Set `PersonalCoach__OpenAIModel` (a model with strict JSON schema output) and `PersonalCoach__WeeklyPlans=true`.
+3. In Taperday: Plan → Private coach controls → allow assistant access.
+4. Home → Coach status: everything on, **Check AI now** says Working, **Check Garmin now** says Working.
+5. The next Sunday review records `provider_used` (or a fallback reason) in Coach status and in Application Insights
+   (`Weekly plan for the week after …: outcome …`).
+
+Cost: one small request a week plus any manual checks. Turning `PersonalCoach__WeeklyPlans` off, or removing the key,
+stops all provider calls.

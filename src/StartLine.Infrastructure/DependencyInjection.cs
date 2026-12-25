@@ -141,6 +141,23 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<PushTestOptions>, PushTestOptionsValidator>();
         services.AddScoped<PushTestRunner>();
         services.AddHostedService<PushTestWorker>();
+        services.AddHttpClient<Application.Features.PersonalCoach.IWeeklyAdvisor, PersonalCoach.WeeklyAdvisor>(http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(15);
+            http.MaxResponseContentBufferSize = 128 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        // No request logging: the provider key travels in a header.
+        services.AddHttpClient<PersonalCoach.WeeklyPlanAdvisor>(http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(30);
+            http.MaxResponseContentBufferSize = 128 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddHttpClient<PersonalCoach.GeminiWeeklyPlanAdvisor>(http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(45);
+            http.MaxResponseContentBufferSize = 256 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddTransient<Application.Features.PersonalCoach.IWeeklyPlanAdvisor, PersonalCoach.WeeklyPlanAdvisorSelector>();
         AddPersonalCoach(services);
     }
 

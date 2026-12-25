@@ -1,0 +1,237 @@
+using System.Globalization;
+using StartLine.Domain.Common;
+using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
+
+namespace StartLine.Domain.Coaching;
+
+public enum ProposalSource { Rules, Provider }
+
+public enum LongRunFormat { Easy, Progression, MarathonPaceBlocks, FastFinish, DressRehearsal }
+
+/// <summary>One future session, as it is and as the proposal would make it. The id never changes.</summary>
+public sealed record SessionEdit(Guid SessionId, PrivateSession Before, PrivateSession After, string Reason);
+
+/// <summary>
+/// The race goal and what the evidence says about it, kept apart: the saved goal, an estimated range, how sure that is,
+/// and a pace worth testing. A test pace is a workout; it never rewrites the goal.
+/// </summary>
+public sealed record GoalRead(int GoalSeconds, int? EstimateFastSeconds, int? EstimateSlowSeconds, string Confidence,
+    IReadOnlyList<DateOnly> EvidenceDates, int? TestPaceSecondsPerKm, IReadOnlyList<string> Gaps);
+
+/// <summary>
+/// A complete weekly recommendation for one private plan: every edit for one week, decided together and applied together
+/// or not at all. It is only ever a suggestion until the runner accepts it in Taperday.
+/// </summary>
+public sealed record WeeklyProposal(
+    int Version,
+    DateOnly ForWeek,
+    string PlanStamp,
+    string EvidenceStamp,
+    ProposalSource Source,
+    DateOnly ExpiresAfter,
+    IReadOnlyList<string> Rationale,
+    IReadOnlyList<string> Uncertainty,
+    GoalRead Goal,
+    IReadOnlyList<SessionEdit> Edits,
+    double WeekKmBefore,
+    double WeekKmAfter)
+{
+    public const int CurrentVersion = 1;
+
+    public LongRunFormat? LongRun { get; init; }
+
+    /// <summary>Why a provider's candidate wasn't used, as a reason code only (never its text).</summary>
+    public string? ProviderOutcome { get; init; }
+
+    /// <summary>The limits the proposal was checked against, so showing and accepting it check the same thing.</summary>
+    public ProposalLimits? Limits { get; init; }
+}
+
+/// <summary>The limits a proposal must respect, worked out from the runner's evidence.</summary>
+/// <param name="RecentWeeklyKm">Recorded weekly running; null means unknown, and then nothing may increase.</param>
+/// <param name="LongestRecentKm">Longest recorded run in 30 days; a long run may grow at most 2 km past it.</param>
+/// <param name="NoIncrease">Taper, pain, strain or missing data: only easing or holding is allowed.</param>
+public sealed record ProposalLimits(double? RecentWeeklyKm, double? LongestRecentKm, bool NoIncrease, DateOnly RaceDate);
+
+/// <summary>
+/// Builds the sessions a weekly proposal may contain. The rules planner and the AI provider both go through these, so
+/// whichever designs the week, the sessions are written the same way and checked the same way.
+/// </summary>
+public static class WeeklyOperations
+{
+    public const double LongRunStepKm = 2;
+    public const double LongRunStepShare = 0.10;
+    public const double MaxLongRunKm = 35;
+
+    public static PrivateSession WithDistance(PrivateSession session, double km)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (session.Type == SessionType.Strength || !double.IsFinite(km) || km <= 0) throw new DomainException("Only a run's distance can change.");
+        var delta = Math.Round(km - session.DistanceKm, 2);
+        var index = session.Steps.ToList().FindIndex(s => s.Kind is StepKind.Run or StepKind.WarmUp && s.DistanceKm is not null && s.Zone is PaceZone.Easy or PaceZone.LongRun or PaceZone.Recovery);
+        if (index < 0 || session.Steps[index].DistanceKm!.Value + delta < 0.5)
+            throw new DomainException("This run has no easy distance to change.");
+        var step = session.Steps[index];
+        return session with { Steps = [.. session.Steps.Select((s, i) => i == index ? step with { DistanceKm = Math.Round(step.DistanceKm!.Value + delta, 2) } : s)] };
+    }
+
+    /// <summary>A long run written in one of the five formats, at the same total distance, with explicit pace bands on every step.</summary>
+    public static PrivateSession AsLongRun(PrivateSession session, LongRunFormat format, IReadOnlyList<PrivatePace> paces)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paces);
+        if (!WeeklyAssessments.IsLong(session.Type)) throw new DomainException("Only a long run can change format.");
+        var total = session.DistanceKm;
+        var easy = paces.Single(p => p.Zone == PaceZone.LongRun);
+        var race = paces.Single(p => p.Zone == PaceZone.Race);
+        PrivateStep Easy(double km, string effort = "easy, conversational") => new(StepKind.Run, Math.Round(km, 2), null, PaceZone.LongRun, easy.FastestSecondsPerKm, easy.SlowestSecondsPerKm, effort, 1, []);
+        PrivateStep AtRace(double km, string effort) => new(StepKind.Run, km, null, PaceZone.Race, race.FastestSecondsPerKm, race.SlowestSecondsPerKm, effort, 1, []);
+        (SessionType Type, string Title, int Rpe, IReadOnlyList<PrivateStep> Steps, string? Notes) shape = format switch
+        {
+            LongRunFormat.Easy => (SessionType.LongRun, "Long run", 4, [Easy(total)], null),
+            LongRunFormat.Progression when total >= 16 => (SessionType.LongRunFastFinish, "Progression long run", 6,
+                [Easy(total - 5), new PrivateStep(StepKind.Run, 5, null, PaceZone.Tempo, race.SlowestSecondsPerKm + 10, race.SlowestSecondsPerKm + 20,
+                    string.Create(CultureInfo.InvariantCulture, $"steady, no quicker than {PersonalCoach.Clock(race.SlowestSecondsPerKm + 10)}/km"), 1, [])],
+                "Only speed up if the first part felt easy."),
+            LongRunFormat.MarathonPaceBlocks when total >= 20 => (SessionType.LongRunRacePace, "Long run with marathon-pace blocks", 6,
+                [Easy(2, "easy warm-up"), new PrivateStep(StepKind.Repeat, null, null, null, null, null, null, total >= 26 ? 3 : 2,
+                    [AtRace(3, "marathon pace"), Easy(1, "easy between blocks")]), Easy(total - 2 - (total >= 26 ? 12 : 8), "easy")],
+                null),
+            LongRunFormat.FastFinish when total >= 18 => (SessionType.LongRunFastFinish, "Long run with a fast finish", 6,
+                [Easy(total - 4), AtRace(4, "marathon pace to finish")],
+                "If your form or pace slips in the finish, finish easy instead."),
+            LongRunFormat.DressRehearsal when total >= 24 => (SessionType.LongRunRacePace, "Race dress rehearsal", 7,
+                [Easy(4, "easy start"), AtRace(Math.Min(16, Math.Round(total - 8)), "marathon pace"), Easy(total - 4 - Math.Min(16, Math.Round(total - 8)), "easy")],
+                "Race kit, race breakfast and your race-day routine, all as you plan to on the day."),
+            _ => throw new DomainException("This long run is too short for that format."),
+        };
+        return session with { Type = shape.Type, Title = shape.Title, TargetRpe = shape.Rpe, Zone = PaceZone.LongRun, Steps = shape.Steps, Notes = shape.Notes ?? session.Notes };
+    }
+
+    /// <summary>
+    /// A quality session rewritten as a 10 km time trial at the same total distance: warm-up, 10 km at 10 km effort,
+    /// cool-down. Explicitly marked as a trial, so the coach reads the result as a benchmark, not a workout.
+    /// </summary>
+    public static PrivateSession AsTimeTrial(PrivateSession session, IReadOnlyList<PrivatePace> paces)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paces);
+        if (!CanHostTimeTrial(session)) throw new DomainException("Only a future quality run of at least 12 km can become a time trial.");
+        var interval = paces.Single(p => p.Zone == PaceZone.Interval);
+        var tempo = paces.Single(p => p.Zone == PaceZone.Tempo);
+        var easy = paces.Single(p => p.Zone == PaceZone.Easy);
+        var (fast, slow) = (Math.Min(interval.SlowestSecondsPerKm, tempo.FastestSecondsPerKm), Math.Max(interval.SlowestSecondsPerKm, tempo.FastestSecondsPerKm));
+        var around = Math.Round((session.DistanceKm - TimeTrialKm) / 2, 2);
+        return session with
+        {
+            Type = SessionType.Tempo,
+            Title = "10 km time trial",
+            TargetRpe = 9,
+            Zone = PaceZone.Race,
+            TimeTrial = true,
+            Notes = "Run it evenly and hard. The result decides whether a faster race goal is justified.",
+            Steps =
+            [
+                new PrivateStep(StepKind.WarmUp, around, null, PaceZone.Easy, easy.FastestSecondsPerKm, easy.SlowestSecondsPerKm, "easy, with a few strides", 1, []),
+                new PrivateStep(StepKind.Run, TimeTrialKm, null, PaceZone.Race, fast, slow, "10 km effort, even pacing", 1, []),
+                new PrivateStep(StepKind.CoolDown, Math.Round(session.DistanceKm - TimeTrialKm - around, 2), null, PaceZone.Easy, easy.FastestSecondsPerKm, easy.SlowestSecondsPerKm, "easy", 1, []),
+            ],
+        };
+    }
+
+    public const double TimeTrialKm = 10;
+
+    public static bool CanHostTimeTrial(PrivateSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Type is SessionType.Tempo or SessionType.Intervals or SessionType.CruiseIntervals or SessionType.Fartlek
+            or SessionType.RacePace or SessionType.ProgressionRun && !session.IsTimeTrial && session.DistanceKm >= TimeTrialKm + 2;
+    }
+
+    /// <summary>Minutes of tempo, interval and race-pace running, repeats included.</summary>
+    public static double WorkMinutes(PrivateSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        static double Of(IReadOnlyList<PrivateStep> steps) => steps.Sum(s => s.Kind == StepKind.Repeat ? s.Times * Of(s.Steps)
+            : s.Zone is PaceZone.Tempo or PaceZone.Interval or PaceZone.Race && s.FastestSecondsPerKm is { } f && s.SlowestSecondsPerKm is { } w
+                ? (s.DurationSeconds ?? s.DistanceKm!.Value * (f + w) / 2) / 60 : 0);
+        return Of(session.Steps);
+    }
+}
+
+/// <summary>
+/// Checks a weekly proposal against the plan as it is now and returns the plan with every edit applied, or throws and
+/// changes nothing. The same check runs when the proposal is made, when it is shown and when it is accepted.
+/// </summary>
+public static class WeeklyProposalRules
+{
+    public const double WeeklyGrowth = 1.10;
+    public const int TaperDays = 21;
+
+    public static PrivatePrescription Apply(PrivatePrescription plan, WeeklyProposal proposal, DateOnly today,
+        IReadOnlySet<DateOnly> protectedDates, ProposalLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(proposal);
+        ArgumentNullException.ThrowIfNull(protectedDates);
+        ArgumentNullException.ThrowIfNull(limits);
+        if (proposal.Version != WeeklyProposal.CurrentVersion) throw new DomainException("This recommendation was made by an older coach. Wait for the next one.");
+        if (today > proposal.ExpiresAfter) throw new DomainException("This recommendation has expired.");
+        if (proposal.Edits.Count == 0 || proposal.Edits.Select(e => e.SessionId).Distinct().Count() != proposal.Edits.Count)
+            throw new DomainException("A recommendation changes each session at most once.");
+        var current = plan.Sessions.ToDictionary(s => s.Id);
+        var weekEnd = proposal.ForWeek.AddDays(7);
+        var noIncrease = limits.NoIncrease || limits.RecentWeeklyKm is null || limits.RaceDate.DayNumber - proposal.ForWeek.DayNumber < TaperDays;
+        foreach (var edit in proposal.Edits)
+        {
+            if (!current.TryGetValue(edit.SessionId, out var now) || edit.Before.Id != edit.SessionId || edit.After.Id != edit.SessionId)
+                throw new DomainException("A session in this recommendation is no longer in your plan.");
+            if (!PrescriptionRevision.Same(now, edit.Before))
+                throw new DomainException("Your plan changed after this recommendation was made.");
+            if (now.Date <= today || protectedDates.Contains(now.Date) || now.Type == SessionType.Race || edit.After.Date != now.Date
+                || now.Date < proposal.ForWeek || now.Date >= weekEnd)
+                throw new DomainException("A recommendation only changes future, unchanged sessions in its own week.");
+            if (now.Type == SessionType.Strength) throw new DomainException("The weekly coach doesn't change gym sessions.");
+            if (edit.After.Type is SessionType.Strength or SessionType.Race || !edit.After.Steps.All(Finite))
+                throw new DomainException("A run must stay a run, with finite distances and paces.");
+            var grew = edit.After.DistanceKm - now.DistanceKm;
+            var harder = WeeklyOperations.WorkMinutes(edit.After) - WeeklyOperations.WorkMinutes(now);
+            if (grew > 0.01 && harder > 0.5) throw new DomainException("A run can't get longer and harder in the same week.");
+            if (noIncrease && (grew > 0.01 || harder > 0.5)) throw new DomainException("Nothing can increase this week.");
+            if (WeeklyAssessments.IsLong(now.Type) && grew > Math.Max(WeeklyOperations.LongRunStepKm, WeeklyOperations.LongRunStepShare * now.DistanceKm) + 0.01)
+                throw new DomainException("A long run grows by 2 km or 10% at most.");
+            if (grew > 0.01 && (limits.LongestRecentKm is not { } longest || edit.After.DistanceKm > Math.Max(now.DistanceKm, longest + WeeklyOperations.LongRunStepKm) + 0.01
+                || edit.After.DistanceKm > WeeklyOperations.MaxLongRunKm))
+                throw new DomainException("A run can only grow from what you have run recently, not from an older peak.");
+        }
+
+        var edits = proposal.Edits.ToDictionary(e => e.SessionId, e => e.After);
+        var revised = plan with { Sessions = [.. plan.Sessions.Select(s => edits.GetValueOrDefault(s.Id) ?? s)] };
+        double Week(PrivatePrescription p) => Math.Round(p.Sessions.Where(s => s.Date >= proposal.ForWeek && s.Date < weekEnd).Sum(s => s.DistanceKm), 2);
+        var before = Week(plan);
+        var after = Week(revised);
+        if (Math.Abs(before - proposal.WeekKmBefore) > 0.05 || Math.Abs(after - proposal.WeekKmAfter) > 0.05)
+            throw new DomainException("The weekly total in this recommendation doesn't match its sessions.");
+        if (after > before + 0.01 && (noIncrease || after > Math.Max(before, limits.RecentWeeklyKm!.Value * WeeklyGrowth) + 0.01))
+            throw new DomainException("This week would grow more than 10% on your recent running.");
+        var workBefore = plan.Sessions.Where(s => s.Date >= proposal.ForWeek && s.Date < weekEnd).Sum(WeeklyOperations.WorkMinutes);
+        var workAfter = revised.Sessions.Where(s => s.Date >= proposal.ForWeek && s.Date < weekEnd).Sum(WeeklyOperations.WorkMinutes);
+        if (after > before + 0.01 && workAfter > workBefore + 0.5)
+            throw new DomainException("Volume and intensity can't both rise in the same week.");
+        var runs = revised.Sessions.Where(s => s.Type != SessionType.Strength).OrderBy(s => s.Date).ToList();
+        if (runs.Zip(runs.Skip(1)).Any(p => p.Second.Date.DayNumber - p.First.Date.DayNumber == 1 && PrivatePrescription.IsHard(p.First) && PrivatePrescription.IsHard(p.Second)
+            && (edits.ContainsKey(p.First.Id) || edits.ContainsKey(p.Second.Id))))
+            throw new DomainException("This would put two hard days back to back.");
+        PrescriptionRevision.EnsureOnlyFutureChanged(plan, revised, today);
+        return revised;
+    }
+
+    private static bool Finite(PrivateStep step) => step.Kind == StepKind.Repeat
+        ? step.Times is >= 2 and <= 30 && step.Steps.All(Finite)
+        : (step.DistanceKm is null || double.IsFinite(step.DistanceKm.Value) && step.DistanceKm > 0)
+            && (step.DurationSeconds is null || double.IsFinite(step.DurationSeconds.Value) && step.DurationSeconds > 0)
+            && (step.FastestSecondsPerKm is null || double.IsFinite(step.FastestSecondsPerKm.Value))
+            && (step.SlowestSecondsPerKm is null || double.IsFinite(step.SlowestSecondsPerKm.Value))
+            && !(step.FastestSecondsPerKm > step.SlowestSecondsPerKm);
+}

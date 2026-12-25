@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../lib/api-client'
-import type { BodyArea, CheckIn, CheckInRequest, CheckInStatus, PainLevel, Session } from '../../lib/types'
+import type { BodyArea, CheckIn, CheckInRequest, CheckInStatus, LegSoreness, PainLevel, Session } from '../../lib/types'
 import { BODY_AREAS, EFFORT_WORDS, EXPECTED_EFFORT, PAIN, ratingSummary, STATUSES } from './check-in-copy'
 import { AdaptationPrompt } from './AdaptationPrompt'
 import type { SessionCoach } from './useCheckIns'
@@ -44,6 +44,12 @@ const hasDetails = (entry: CheckIn) =>
  * pain, note); never Strava's distance, time, pace, heart rate or activity id (docs/strava-sync.md). Anything else goes
  * through the full run log.
  */
+const SORENESS: { value: LegSoreness; label: string }[] = [
+  { value: 'None', label: 'Fine' },
+  { value: 'Mild', label: 'A bit sore' },
+  { value: 'Heavy', label: 'Very sore' },
+]
+
 export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick = false, onSaved }: Props) {
   const id = useId()
   const existing = coach.get(session)
@@ -54,6 +60,10 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
   const [pain, setPain] = useState<PainLevel>(existing?.pain ?? 'None')
   const [painArea, setPainArea] = useState<BodyArea | ''>(existing?.painArea ?? '')
   const [note, setNote] = useState(existing?.note ?? '')
+  const [soreness, setSoreness] = useState<LegSoreness>(existing?.soreness ?? 'None')
+  const [ill, setIll] = useState(existing?.ill ?? false)
+  const [cramps, setCramps] = useState(existing?.cramps ?? false)
+  const hadRecovery = !!existing && ((existing.soreness ?? 'None') !== 'None' || !!existing.ill || !!existing.cramps)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -125,6 +135,9 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
       note: note.trim() || null,
       actualSessionType: status === 'SwappedForEasy' ? 'Easy' : null,
       distanceUnreported: status === 'SwappedForEasy',
+      // Recovery answers travel only when there is one to save or an earlier one to clear: ordinary ratings stay as they were.
+      ...(coach.recoveryQuestions && (soreness !== 'None' || ill || cramps || hadRecovery)
+        ? { soreness: skipped ? 'None' : soreness, ill, cramps: !skipped && cramps } : {}),
     })
   }
 
@@ -136,6 +149,9 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
     setPain(existing?.pain ?? 'None')
     setPainArea(existing?.painArea ?? '')
     setNote(existing?.note ?? '')
+    setSoreness(existing?.soreness ?? 'None')
+    setIll(existing?.ill ?? false)
+    setCramps(existing?.cramps ?? false)
     setError(null)
     setEditing(true)
     setFocusTarget('scale')
@@ -221,6 +237,25 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
                 {pain === 'ChangedRunning' && <span className="field-help">Pain that changes how you run is a reason to rest. If it’s still there tomorrow, get it checked.</span>}
               </div>
             )}
+          </>
+        )}
+        {coach.recoveryQuestions && (
+          <>
+            {!skipped && (
+              <fieldset className="field">
+                <legend className="field-label">How do your legs feel?</legend>
+                <div className="pills" role="radiogroup">
+                  {SORENESS.map(s => (
+                    <label className="pill" key={s.value}>
+                      <input type="radio" name={`${id}-soreness`} checked={soreness === s.value} onChange={() => setSoreness(s.value)} disabled={busy} />
+                      {s.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            <label className="session-done"><input type="checkbox" checked={ill} onChange={event => setIll(event.target.checked)} disabled={busy} /> I’m ill (a cold, a bug)</label>
+            {!skipped && <label className="session-done"><input type="checkbox" checked={cramps} onChange={event => setCramps(event.target.checked)} disabled={busy} /> I had cramps</label>}
           </>
         )}
         <div className="field">

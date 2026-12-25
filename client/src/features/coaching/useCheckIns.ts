@@ -22,6 +22,8 @@ export interface SessionCoach {
   synced?: (session: Pick<Session, 'date' | 'type'>) => SyncedCompletion | undefined
   /** Whether this session's answer is saved on this device and still waiting to reach the account. */
   pendingFor?: (session: Pick<Session, 'date' | 'type'>) => boolean
+  /** Ask the private coach's optional recovery questions (soreness, illness, cramps). Only the private coach owner sees them. */
+  recoveryQuestions?: boolean
 }
 
 const key = (date: string, type: string) => `${date}|${type}`

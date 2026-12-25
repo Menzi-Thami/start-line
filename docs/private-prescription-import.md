@@ -33,7 +33,7 @@ Its dates belong to the isolated test clock (8 October 2026), not an activation 
 | Warm-up / work / recovery / cool-down | Separate `steps` with named `kind` (`WarmUp`, `Run`, `Recover`, `CoolDown`). Each leaf has exactly one of `distanceKm` or `durationSeconds`, `zone`, `times: 1` and `steps: []`. Supply an explicit ordered `fastestSecondsPerKm`/`slowestSecondsPerKm` pair, or omit both pace fields on a distance step and supply nonempty `effort` instructions. Timed steps still need both pace values to estimate their distance. All parts contribute to total distance. Do not add a conflicting supplied total. |
 | Repeated intervals | `kind: "Repeat"`, `times: 2..30`, nested `steps` (1..16); no measurement, zone or pace on the repeat container. At most two repeat levels. |
 | Pace zones | `prescription.paces`, exactly one of Recovery/Easy/LongRun/Tempo/Interval/Race; finite ordered 90..1800 seconds/km. Session and step zones are explicit. |
-| Upper/lower gym | `type: "Strength"`, `gym: "Upper"` or `"Lower"`, `durationMinutes: 5..120`, `targetRpe`, `steps: []`, optional instructions in `notes`. No running zone or distance. At most four gym sessions per Monday–Sunday week. Lower-body cutback/taper/race-week work must have `reducedLoad: true` and RPE ≤5. No race-day gym. |
+| Upper/lower gym | `type: "Strength"`, `gym: "Upper"` or `"Lower"`, `durationMinutes: 5..120`, `targetRpe`, `steps: []`, optional instructions in `notes`, optional `sets: 1..40`. No running zone or distance. At most four gym sessions per Monday–Sunday week. Lower-body cutback/taper/race-week work must have `reducedLoad: true` and RPE ≤5. No race-day gym. |
 | Rest / race exceptions | Omit sessions for full rest. Include exactly one `Race` on the race date with the exact race distance; nothing after race day. A Saturday race and Sunday long runs are supported. Race-week running before the race is capped at half the preceding week's running. Consecutive hard running days are refused, including Sunday/Monday. |
 
 `prescription.schemaVersion` is **1**. There are 1–800 sessions, 1–32 steps per run, at most 100 km per complete run and 300 km per week. JSON numbers must be finite. Incomplete, invalid, out-of-range or structurally inconsistent inputs fail without changing the current plan. Upper-body instructions can be supplied in notes; this pilot does not invent exercise routines from an unfamiliar source schema.
@@ -74,3 +74,9 @@ Staging deployment requires merging #332; the handover requires approval for tha
 Private run adjustments are deliberately not composed with moves: undo upcoming run changes before moving a run, and undo a move before easing/changing that moved run. The existing revision model cannot safely compose those operations without risking a generic or earlier prescription. The API refuses the combination with `private_move_restore_required`; Undo restores the exact private steps. Gym moves/completion stay independent. Eased workouts cap target RPE at the existing easy-effort range, and restoring either end of a run move protects check-ins at both ends.
 
 Training-story card sharing is disabled for private current and archived chapters because a tick-only story can contain prescribed distance or schedule totals. Actual recorded-run stickers remain available. The owner can still view the private story and export their account data.
+
+### Optional session metadata
+
+- `timeTrial: true` marks a running session as a timed benchmark. The coach reads it instead of looking for "time trial" in
+  the title; plans without the field keep the old title rule. Not allowed on gym sessions or the race.
+- `sets` on a gym session lets the weekly coach cut sets as well as time when it lightens legs work around a key run.

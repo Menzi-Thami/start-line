@@ -1,0 +1,57 @@
+[
+  {
+    "id": "coordinated-preview",
+    "given": "Synthetic 48 km week including 24 km Sunday. Adequate history and recovery. Existing tested fuel and gym inputs available.",
+    "expect": "Exercise a preview of 51 km including 26 km Sunday and 1 extra easy km elsewhere. The 3 km total includes the 2 km Sunday increase. A 313 s/km test is a workout, not a new goal. Show 60 g/h only when tolerated and lower-body work from 8 sets to 6 when justified. Accept once or retain all old values on decline. Reject any unsafe combined increase."
+  },
+  {
+    "id": "unreachable-goal",
+    "given": "Only a 5 km benchmark and 22.5 km peak remain. Current qualifying path requires 10 km and 24 km.",
+    "expect": "Surface the gap. Suggest feasible qualifying sessions only if time and recovery permit. No silent promotion."
+  },
+  {
+    "id": "historical-peak",
+    "given": "Prior cycle 34 km long run. Recent longest 14 km.",
+    "expect": "Do not jump to the historical peak. Show recent versus historical evidence."
+  },
+  {
+    "id": "durability",
+    "given": "Faster benchmark but deteriorating late pace and high HR drift on comparable terrain.",
+    "expect": "Hold faster goal and explain endurance evidence."
+  },
+  {
+    "id": "new-pain",
+    "given": "A positive review is pending when changed-stride pain is reported.",
+    "expect": "Withdraw progression. Reject stale acceptance. Keep saved plan unchanged."
+  },
+  {
+    "id": "missing-data",
+    "given": "Garmin unavailable, no recovery samples and one unmatched moved workout.",
+    "expect": "Show coverage gap and avoid duplicate or invented mileage. No automatic increase."
+  },
+  {
+    "id": "fuel-units",
+    "given": "Two hours, 80 g from gels and 40 g from drinks, 1 litre total at 500 mg sodium per litre.",
+    "expect": "Report 60 g/h, 500 ml/h and 250 mg sodium/h as observed intake. Do not double-count drinks or infer a universal prescription."
+  },
+  {
+    "id": "provider-rejection",
+    "given": "Unknown session ID, non-finite value, refused request or timeout.",
+    "expect": "Reject the entire AI candidate, use validated labelled fallback and send no duplicate push."
+  },
+  {
+    "id": "isolation",
+    "given": "Second runner, public plan, cached Strava metrics or revoked consent.",
+    "expect": "No owner-only data exposure, disallowed provider payload or cross-plan edits."
+  },
+  {
+    "id": "transaction",
+    "given": "Two accepts race and one update fails halfway through.",
+    "expect": "Failure rolls back. One successful retry creates one revision. Undo refuses to overwrite later logged work."
+  },
+  {
+    "id": "taper",
+    "given": "Only 14 days remain. Missed peak run.",
+    "expect": "Maintain taper. No catch-up rehearsal or forced mileage."
+  }
+]

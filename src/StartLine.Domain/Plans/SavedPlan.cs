@@ -223,6 +223,61 @@ public sealed class SavedPlan
         PrescriptionChanges = [.. PrescriptionChanges, change];
     }
 
+    /// <summary>
+    /// The runner accepts a weekly recommendation: every edit lands in one revision, or none does. Each edit was checked
+    /// against this plan by <see cref="WeeklyProposalRules"/>; the revision keeps the sessions before and after for undo.
+    /// </summary>
+    public void ReviseByWeeklyPlan(PrivatePrescription revised, WeeklyProposal proposal, DateOnly reviewWeek, DateTimeOffset now, string summary, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(revised);
+        ArgumentNullException.ThrowIfNull(proposal);
+        if (Prescription is null || Status != SavedPlanStatus.Active)
+            throw new DomainException("Only the current private plan can be revised by the coach.");
+        if (PrescriptionChanges.Any(c => c.WeekStart == reviewWeek && c.UndoneAt is null))
+            throw new DomainException("The coach has already changed this week.");
+        var gym = proposal.Edits.Where(e => e.Before.Type == SessionType.Strength).Select(e => e.SessionId).ToHashSet();
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today, gym);
+        var ids = proposal.Edits.Select(e => e.SessionId).ToHashSet();
+        PrescriptionChanges = [.. PrescriptionChanges, new PrescriptionChange(reviewWeek, now, Coaching.CoachChangeKind.WeeklyPlan, summary,
+            [.. Prescription.Sessions.Where(s => ids.Contains(s.Id))], Prescription.Paces)
+        {
+            After = [.. revised.Sessions.Where(s => ids.Contains(s.Id))],
+        }];
+        Prescription = revised;
+    }
+
+    /// <summary>
+    /// Puts back every session a weekly recommendation changed, together. Refused when any of them is today or past, has
+    /// been logged, or was changed again since: undo never overwrites newer work.
+    /// </summary>
+    public void UndoWeeklyPlan(DateOnly reviewWeek, DateOnly today, IReadOnlySet<DateOnly> logged, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(logged);
+        if (Prescription is null || Status != SavedPlanStatus.Active)
+            throw new DomainException("Only the current private plan can be changed.");
+        var index = PrescriptionChanges.ToList().FindIndex(c => c.WeekStart == reviewWeek && c.Kind == Coaching.CoachChangeKind.WeeklyPlan && c.UndoneAt is null);
+        if (index < 0 || PrescriptionChanges[index].After is not { } after)
+            throw new DomainException("There is no coach change for that week to undo.");
+        var change = PrescriptionChanges[index];
+        var ids = change.Before.Select(s => s.Id).ToHashSet();
+        if (PrescriptionChanges.Skip(index + 1).Any(c => c.UndoneAt is null && c.Before.Any(s => ids.Contains(s.Id))))
+            throw new DomainException("A newer change touched the same sessions. Undo that first.");
+        var current = Prescription.Sessions.ToDictionary(s => s.Id);
+        foreach (var written in after)
+        {
+            if (!current.TryGetValue(written.Id, out var now_) || !PrescriptionRevision.Same(now_, written))
+                throw new DomainException("These sessions have changed since. Undo isn't possible.");
+            if (now_.Date <= today || logged.Contains(now_.Date) || Adjustments.Any(a => a.Date == now_.Date))
+                throw new DomainException("A changed session is today, past or already logged. Undo isn't possible.");
+        }
+
+        var before = change.Before.ToDictionary(s => s.Id);
+        var restored = Prescription with { Sessions = [.. Prescription.Sessions.Select(s => before.GetValueOrDefault(s.Id) ?? s)] };
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, restored, today, change.Before.Where(s => s.Type == SessionType.Strength).Select(s => s.Id).ToHashSet());
+        Prescription = restored;
+        PrescriptionChanges = [.. PrescriptionChanges.Select((c, i) => i == index ? c with { UndoneAt = now } : c)];
+    }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }

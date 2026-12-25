@@ -49,6 +49,9 @@ public enum CoachChangeKind
     AddDistance,
     MarathonBlock,
     MarathonGoal,
+
+    /// <summary>A coordinated set of edits for one week (<see cref="WeeklyProposal"/>), accepted or declined as one.</summary>
+    WeeklyPlan,
 }
 
 /// <summary>A run from the runner's watch: when, how far, the watch's training load and its samples.</summary>
@@ -127,6 +130,9 @@ public sealed record PersonalWeekReview(DateOnly WeekStart, PersonalVerdict Verd
     public CoachSuggestionStatus Suggestion { get; init; }
 
     public DateTimeOffset? SuggestionAnsweredAt { get; init; }
+
+    /// <summary>The complete recommendation behind a <see cref="CoachChangeKind.WeeklyPlan"/> change.</summary>
+    public WeeklyProposal? Proposal { get; init; }
 
     /// <summary>The Monday of the week the suggestion is for.</summary>
     public DateOnly TargetWeek => WeekStart.AddDays(7);

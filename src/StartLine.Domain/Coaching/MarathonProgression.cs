@@ -11,8 +11,11 @@ public static class MarathonProgression
 
     private static bool Ready(PersonalWeekReview week) =>
         week.Verdict == PersonalVerdict.Progress && week.Flags.Count == 0 && week.EaseSignals.Count == 0
-        && week.Signals is { DoneKm: >= 35, RunsDone: >= 3, LoadRatio: >= 0.8 and <= 1.2,
-            HrvOffNights: < 3, SleepHours: >= 6, RestingHeartRateChange: < 4 }
+        && week.Signals is
+        {
+            DoneKm: >= 35, RunsDone: >= 3, LoadRatio: >= 0.8 and <= 1.2,
+            HrvOffNights: < 3, SleepHours: >= 6, RestingHeartRateChange: < 4
+        }
         && week.Signals.DoneKm >= week.Signals.PlannedKm * 0.9
         && week.Sessions.Any(s => s.DoneKm >= 16 && s.DoneKm >= s.PlannedKm * 0.95);
 

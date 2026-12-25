@@ -143,9 +143,9 @@ public partial class WeeklyPlanAdvisorTests
     public void An_unknown_reference_or_operation_rejects_the_whole_candidate()
     {
         var monday = new DateOnly(2027, 1, 11);
-        var easy = new Domain.Plans.PrivateSession(System.System.Guid.NewGuid(), monday.AddDays(2), Domain.Plans.SessionType.Easy, "Easy", 4, Domain.Running.PaceZone.Easy,
+        var easy = new Domain.Plans.PrivateSession(System.Guid.NewGuid(), monday.AddDays(2), Domain.Plans.SessionType.Easy, "Easy", 4, Domain.Running.PaceZone.Easy,
             [new Domain.Plans.PrivateStep(Domain.Plans.StepKind.Run, 8, null, Domain.Running.PaceZone.Easy, 370, 400, "easy", 1, [])]);
-        var race = easy with { Id = System.System.Guid.NewGuid(), Date = new DateOnly(2027, 3, 21), Type = Domain.Plans.SessionType.Race };
+        var race = easy with { Id = System.Guid.NewGuid(), Date = new DateOnly(2027, 3, 21), Type = Domain.Plans.SessionType.Race };
         var plan = new Domain.Plans.PrivatePrescription(1, [easy, race], []);
         var evidence = new WeeklyEvidence(monday.AddDays(-1), monday, plan, [], [], [], [], new HashSet<DateOnly>(), 13800);
         var assessment = WeeklyAssessments.Assess(evidence);

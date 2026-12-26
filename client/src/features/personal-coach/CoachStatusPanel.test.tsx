@@ -32,7 +32,7 @@ describe('Coach status', () => {
     expect(screen.getByText('The AI will design your next weekly review, checked by the training rules.')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Check AI now' }))
-    expect((await screen.findByText(/^AI: Working/)).textContent).toBe('AI: Working.')
+    expect((await screen.findByText(/^AI \(synthetic-model\): Working/)).textContent).toBe('AI (synthetic-model): Working.')
     await user.click(screen.getByRole('button', { name: 'Check Garmin now' }))
     expect((await screen.findByText(/^Garmin:/)).textContent).toBe('Garmin: Working, 5 runs in the last week.')
     expect(check).toHaveBeenCalledTimes(2)
@@ -49,6 +49,19 @@ describe('Coach status', () => {
     expect((await screen.findByText(/^AI:/)).textContent).toBe('AI: Not configured.')
   })
 
+  it('names the provider and says when a Gemini key’s project is billed instead of free', async () => {
+    vi.spyOn(api.me, 'coachStatus').mockResolvedValue(status({ aiModel: 'Gemini, gemini-3.5-flash-lite' }))
+    vi.spyOn(api.me, 'checkCoach').mockResolvedValue({ check: 'ai', outcome: 'payment_required', at: '2027-01-11T08:00:00Z' })
+    const user = userEvent.setup()
+    view()
+    await user.click(await screen.findByText('Coach status · AI on'))
+    expect(screen.getByText(/AI provider \(Gemini, gemini-3.5-flash-lite\)/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Check AI now' }))
+    const result = (await screen.findByText(/^AI \(Gemini\):/)).textContent
+    expect(result).toContain('needs payment')
+    expect(result).not.toContain('OpenAI')
+  })
+
   it('tells an empty OpenAI account and a Garmin outage apart from a refused key', async () => {
     vi.spyOn(api.me, 'coachStatus').mockResolvedValue(status())
     vi.spyOn(api.me, 'checkCoach').mockImplementation(async (_token, which) =>
@@ -57,7 +70,7 @@ describe('Coach status', () => {
     view()
     await user.click(await screen.findByText('Coach status · AI on'))
     await user.click(screen.getByRole('button', { name: 'Check AI now' }))
-    expect((await screen.findByText(/^AI:/)).textContent).toBe('AI: Your OpenAI account has no credit. Add some in OpenAI billing.')
+    expect((await screen.findByText(/^AI \(synthetic-model\):/)).textContent).toBe('AI (synthetic-model): The AI account has no credit left. Add credit with the provider, or use a free provider.')
     await user.click(screen.getByRole('button', { name: 'Check Garmin now' }))
     expect((await screen.findByText(/^Garmin:/)).textContent).toBe('Garmin: The provider didn’t respond (an outage on their side). Try again later.')
   })

@@ -127,7 +127,7 @@ export function RecoveryOffer({ planId, eventName = '', distanceKm, raceDate, to
       <RedFlagPicker flags={flags} onChange={setFlags} />
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="journey-actions">
-        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Starting…' : 'Start my recovery'}</button>
+        <button type="submit" className="button button-primary" disabled={busy} aria-busy={busy}>{busy ? 'Starting…' : 'Start my recovery'}</button>
         {onDecline && <button type="button" className="button button-quiet" onClick={onDecline}>Not now</button>}
       </div>
     </form>
@@ -256,7 +256,7 @@ export function RecoveryDashboard({ recovery, today, onCheckIn, onChange, next, 
           <div className="recovery-feelings">
             {FEELINGS.map(option => (
               <button key={option.value} type="button" className={`button${option.value === 'GoodToGo' ? ' button-primary' : ''}`}
-                aria-pressed={checkedToday?.feeling === option.value} disabled={!!busy} onClick={() => void checkIn(option.value)}>
+                aria-pressed={checkedToday?.feeling === option.value} disabled={!!busy} onClick={() => void checkIn(option.value)} aria-busy={busy === option.value}>
                 {busy === option.value ? 'Saving…' : option.label}
               </button>
             ))}

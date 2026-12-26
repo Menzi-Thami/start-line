@@ -5,6 +5,106 @@ using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Coaching;
 
+public enum SpeedWorkout { SixtyOneTwenty, FourHundreds, EightHundreds, FourByFour, Threshold, Faster, Slower, LongerRecovery }
+
+public static class WeeklySpeed
+{
+    public static bool Eligible(PrivateSession session) => session is not null &&
+        session.Type is SessionType.Intervals or SessionType.Tempo or SessionType.CruiseIntervals or SessionType.Fartlek
+        && !session.IsTimeTrial && WeeklyOperations.WorkMinutes(session) >= 8;
+
+    public static PrivateSession Build(PrivateSession session, IReadOnlyList<PrivatePace> paces, SpeedWorkout workout)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paces);
+        if (!Eligible(session)) throw new DomainException("Only existing quality sessions can change.");
+        PrivateStep Step(StepKind kind, PaceZone zone, double? km, double? seconds)
+        {
+            var pace = paces.Single(p => p.Zone == zone);
+            return new PrivateStep(kind, km, seconds, zone, pace.FastestSecondsPerKm, pace.SlowestSecondsPerKm, null, 1, []);
+        }
+
+        if (workout is SpeedWorkout.Faster or SpeedWorkout.Slower or SpeedWorkout.LongerRecovery)
+        {
+            var changed = false;
+            PrivateStep Adjust(PrivateStep step)
+            {
+                if (step.Kind == StepKind.Repeat) return step with { Steps = [.. step.Steps.Select(Adjust)] };
+                if (step.FastestSecondsPerKm is not { } fast || step.SlowestSecondsPerKm is not { } slow) return step;
+                if (workout == SpeedWorkout.LongerRecovery)
+                {
+                    if (step.Kind != StepKind.Recover || step.Zone is not (PaceZone.Recovery or PaceZone.Easy)) return step;
+                    var seconds = step.DurationSeconds ?? step.Kilometres * (fast + slow) / 2;
+                    if (seconds is < 30 or > 210) return step;
+                    changed = true;
+                    return step with { DistanceKm = null, DurationSeconds = Math.Ceiling(seconds) + 30, Effort = null };
+                }
+                if (step.Kind != StepKind.Run || step.Zone is not (PaceZone.Interval or PaceZone.Tempo)) return step;
+                var shift = workout == SpeedWorkout.Faster ? -2 : 3;
+                if (fast + shift < 90 || slow + shift > 1800) throw new DomainException("Pace out of range.");
+                changed = true;
+                return step with { FastestSecondsPerKm = fast + shift, SlowestSecondsPerKm = slow + shift, Effort = null };
+            }
+
+            var steps = session.Steps.Select(Adjust).ToArray();
+            if (!changed) throw new DomainException("No matching measured step.");
+            var delta = session.DistanceKm - steps.Sum(s => s.Kilometres);
+            if (Math.Abs(delta) > 0.00049)
+            {
+                var i = Array.FindLastIndex(steps, s => s.Kind == StepKind.CoolDown && s.Zone == PaceZone.Easy && s.DistanceKm != null);
+                if (i < 0 || steps[i].Kilometres + delta < 1) throw new DomainException("Keep at least one kilometre to cool down.");
+                steps[i] = steps[i] with { DistanceKm = Math.Round(steps[i].Kilometres + delta, 3), Effort = null };
+            }
+            return session with
+            {
+                Title = workout switch
+                {
+                    SpeedWorkout.Faster => "Work reps 2 seconds per km faster",
+                    SpeedWorkout.Slower => "Work reps 3 seconds per km slower",
+                    _ => "Extra 30 seconds between reps",
+                },
+                Steps = steps,
+                Notes = "Follow the revised lap targets. Stop if pain changes your stride.",
+            };
+        }
+
+        PrivateStep Reps(int count, double? km, double? seconds, int recovery) =>
+            new(StepKind.Repeat, null, null, null, null, null, null, count,
+                [Step(StepKind.Run, PaceZone.Interval, km, seconds), Step(StepKind.Recover, PaceZone.Recovery, null, recovery)]);
+        var (title, block) = workout switch
+        {
+            SpeedWorkout.SixtyOneTwenty => ("8 x 60 seconds with 120 seconds recovery", Reps(8, null, 60, 120)),
+            SpeedWorkout.FourHundreds => ("8 x 400 m with 90 seconds recovery", Reps(8, 0.4, null, 90)),
+            SpeedWorkout.EightHundreds => ("5 x 800 m with 2 minutes recovery", Reps(5, 0.8, null, 120)),
+            SpeedWorkout.FourByFour => ("4 x 4 minutes with 3 minutes recovery", Reps(4, null, 240, 180)),
+            SpeedWorkout.Threshold => ("20 minutes at threshold", Step(StepKind.Run, PaceZone.Tempo, null, 1200)),
+            _ => throw new DomainException("Unknown speed workout."),
+        };
+        var cool = Math.Round(session.DistanceKm - 2 - block.Kilometres, 3);
+        if (cool < 1) throw new DomainException("Too little room for warm-up and cool-down.");
+        var tempo = workout == SpeedWorkout.Threshold;
+        var result = session with
+        {
+            Type = tempo ? SessionType.Tempo : SessionType.Intervals,
+            Zone = tempo ? PaceZone.Tempo : PaceZone.Interval,
+            Title = title,
+            TargetRpe = tempo ? 7 : 8,
+            Notes = "Use lap pace and keep the work even. Stop if pain changes your stride.",
+            Steps = [Step(StepKind.WarmUp, PaceZone.Easy, 2, null), block, Step(StepKind.CoolDown, PaceZone.Easy, cool, null)],
+        };
+        if (WeeklyOperations.WorkMinutes(result) > WeeklyOperations.WorkMinutes(session) + 2)
+            throw new DomainException("Too much additional fast running.");
+        static bool SameTargets(IReadOnlyList<PrivateStep> left, IReadOnlyList<PrivateStep> right) =>
+            left.Count == right.Count && left.Zip(right).All(pair =>
+                pair.First.Kind == pair.Second.Kind && pair.First.Zone == pair.Second.Zone && pair.First.Times == pair.Second.Times
+                && pair.First.DistanceKm == pair.Second.DistanceKm && pair.First.DurationSeconds == pair.Second.DurationSeconds
+                && pair.First.FastestSecondsPerKm == pair.Second.FastestSecondsPerKm && pair.First.SlowestSecondsPerKm == pair.Second.SlowestSecondsPerKm
+                && SameTargets(pair.First.Steps, pair.Second.Steps));
+        if (SameTargets(session.Steps, result.Steps)) throw new DomainException("Workout already scheduled.");
+        return result;
+    }
+}
+
 public enum ProposalSource { Rules, Provider }
 
 public enum LongRunFormat { Easy, Progression, MarathonPaceBlocks, FastFinish, DressRehearsal }
@@ -195,6 +295,9 @@ public static class WeeklyProposalRules
             if (now.Type == SessionType.Strength) throw new DomainException("The weekly coach doesn't change gym sessions.");
             if (edit.After.Type is SessionType.Strength or SessionType.Race || !edit.After.Steps.All(Finite))
                 throw new DomainException("A run must stay a run, with finite distances and paces.");
+            if (WeeklySpeed.Eligible(now) && now.DistanceKm == edit.After.DistanceKm
+                && !edit.After.IsTimeTrial && (noIncrease || proposal.Edits.Count != 1))
+                throw new DomainException("Speed changes need a recovered week without other edits.");
             var grew = edit.After.DistanceKm - now.DistanceKm;
             var harder = WeeklyOperations.WorkMinutes(edit.After) - WeeklyOperations.WorkMinutes(now);
             if (grew > 0.01 && harder > 0.5) throw new DomainException("A run can't get longer and harder in the same week.");

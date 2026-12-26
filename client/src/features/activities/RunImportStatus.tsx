@@ -36,6 +36,6 @@ export function RunImportStatus({ status, error, busy, onCheck, onConnect, show 
     <p className="field-help" role="status">{arriving ? `Importing recordings · ${status.pending} ${status.pending === 1 ? 'check' : 'checks'} remaining.`
       : `${status.syncedRuns} synced ${status.syncedRuns === 1 ? 'recording' : 'recordings'} available.`}{lastSync && ` Last synced ${lastSync}.`}</p>
     {failed > 0 && <p className="field-error">{failed} earlier import {failed === 1 ? 'check' : 'checks'} could not finish. You can try them again in Account, under Your data.</p>}
-    <button type="button" className="link-button" disabled={busy} onClick={onCheck}>{busy ? 'Checking imports…' : 'Check for runs'}</button>
+    <button type="button" className="link-button" disabled={busy} onClick={onCheck} aria-busy={busy}>{busy ? 'Checking imports…' : 'Check for runs'}</button>
   </section>
 }

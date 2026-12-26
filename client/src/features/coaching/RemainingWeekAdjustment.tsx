@@ -67,7 +67,7 @@ export function RemainingWeekAdjustment({
           className="button button-quiet"
           disabled={!confirmed || busy}
           onClick={() => void run(async () => setProposal(await actions.reviewRemaining()))}
-        >
+         aria-busy={busy}>
           {busy ? 'Reviewing…' : 'Preview the rest of this week'}
         </button>
       ) : (
@@ -96,7 +96,7 @@ export function RemainingWeekAdjustment({
                     setMessage('Remaining week updated. Original workouts and actual runs are kept in the history.')
                   })
                 }
-              >
+               aria-busy={busy}>
                 {busy ? 'Applying…' : 'Apply this easier week'}
               </button>
             )}

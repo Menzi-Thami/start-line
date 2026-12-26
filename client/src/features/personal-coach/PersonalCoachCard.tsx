@@ -84,11 +84,12 @@ function Outlook({ proposal, units }: { proposal: WeeklyProposal; units: Units }
 
 function WeeklySuggestion({ coach, proposal, units, onAnswer }: { coach: PersonalCoach; proposal: WeeklyProposal; units: Units; onAnswer?: Answer }) {
   const [busy, setBusy] = useState(false)
+  const [choice, setChoice] = useState<boolean | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const suggestion = coach.suggestion!
   const respond = async (accept: boolean) => {
     if (!onAnswer) return
-    setBusy(true); setFailed(null)
+    setBusy(true); setChoice(accept); setFailed(null)
     try { await onAnswer(suggestion.weekStart, accept) }
     catch (reason) { setFailed(reason instanceof ApiError && reason.status === 409 ? reason.message : 'That didn’t save. Try again in a moment.') }
     finally { setBusy(false) }
@@ -113,8 +114,8 @@ function WeeklySuggestion({ coach, proposal, units, onAnswer }: { coach: Persona
         <>
           <p className="field-help">Nothing changes unless you accept. Accepting changes every session listed, together.</p>
           <div className="submit-row">
-            <button type="button" className="button" disabled={busy || !onAnswer} onClick={() => void respond(true)}>Accept changes</button>
-            <button type="button" className="button button-quiet" disabled={busy || !onAnswer} onClick={() => void respond(false)}>Keep current plan</button>
+            <button type="button" className="button" disabled={busy || !onAnswer} aria-busy={busy && choice === true} onClick={() => void respond(true)}>{busy && choice === true ? 'Accepting…' : 'Accept changes'}</button>
+            <button type="button" className="button button-quiet" disabled={busy || !onAnswer} aria-busy={busy && choice === false} onClick={() => void respond(false)}>Keep current plan</button>
           </div>
         </>
       )}
@@ -156,7 +157,7 @@ function History({ changes, units, onUndo }: { changes: PersonalCoachChange[]; u
             {change.undoneAt && <> <em>Undone.</em></>}
             {change.edits && change.edits.length > 0 && <Diff edits={change.edits} units={units} onWatch={change.onWatch} stale />}
             {change.undoable && !change.undoneAt && onUndo && (
-              <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void undo(change.weekStart)}>Undo these changes</button>
+              <button type="button" className="button button-quiet" disabled={busy !== null} aria-busy={busy === change.weekStart} onClick={() => void undo(change.weekStart)}>{busy === change.weekStart ? 'Undoing…' : 'Undo these changes'}</button>
             )}
           </li>
         ))}
@@ -173,6 +174,7 @@ function duration(seconds: number): string {
 
 function Suggestion({ coach, units, onAnswer }: { coach: PersonalCoach; units: Units; onAnswer?: Answer }) {
   const [busy, setBusy] = useState(false)
+  const [choice, setChoice] = useState<boolean | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const review = coach.latest!
   const suggestion = coach.suggestion
@@ -185,7 +187,7 @@ function Suggestion({ coach, units, onAnswer }: { coach: PersonalCoach; units: U
   if (suggestion.status === 'Expired') return <p className="field-help">The suggestion for the week of {week} wasn’t used. Your plan stayed as written.</p>
   const respond = async (accept: boolean) => {
     if (!onAnswer) return
-    setBusy(true); setFailed(null)
+    setBusy(true); setChoice(accept); setFailed(null)
     try { await onAnswer(suggestion.weekStart, accept) }
     catch (reason) { setFailed(reason instanceof ApiError && reason.status === 409 ? reason.message : 'That didn’t save. Try again in a moment.') }
     finally { setBusy(false) }
@@ -195,8 +197,8 @@ function Suggestion({ coach, units, onAnswer }: { coach: PersonalCoach; units: U
       <p><strong>{suggestion.status === 'NeedsReview' ? 'Review needed' : `Suggested for the week of ${week}`}:</strong> {suggestion.summary}</p>
       <p className="field-help">Nothing changes unless you accept.</p>
       <div className="submit-row">
-        {suggestion.status !== 'NeedsReview' && <button type="button" className="button" disabled={busy || !onAnswer} onClick={() => void respond(true)}>Accept change</button>}
-        <button type="button" className="button button-quiet" disabled={busy || !onAnswer} onClick={() => void respond(false)}>Keep my plan</button>
+        {suggestion.status !== 'NeedsReview' && <button type="button" className="button" disabled={busy || !onAnswer} aria-busy={busy && choice === true} onClick={() => void respond(true)}>Accept change</button>}
+        <button type="button" className="button button-quiet" disabled={busy || !onAnswer} aria-busy={busy && choice === false} onClick={() => void respond(false)}>Keep my plan</button>
       </div>
       {failed && <p role="alert">{failed}</p>}
     </div>

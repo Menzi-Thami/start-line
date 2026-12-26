@@ -195,7 +195,7 @@ export function MoveRunDialog({ from, to, plan, units, actions, onClose }: Props
             <p className="field-help">{swapping ? 'Both workouts stay the same. They trade days.' : 'Your workout stays the same. The original day becomes a rest day.'}</p>
             <div className="move-run-actions">
               <button type="button" className="button button-quiet" disabled={busy} onClick={onClose}>Cancel</button>
-              <button type="button" className="button" disabled={busy} onClick={() => void confirm()}>{busy ? (swapping ? 'Swapping…' : 'Moving…') : swapping ? 'Swap runs' : 'Move run'}</button>
+              <button type="button" className="button" disabled={busy} onClick={() => void confirm()} aria-busy={busy}>{busy ? (swapping ? 'Swapping…' : 'Moving…') : swapping ? 'Swap runs' : 'Move run'}</button>
             </div>
           </>
         )}

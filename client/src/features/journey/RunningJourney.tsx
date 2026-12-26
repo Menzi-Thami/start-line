@@ -220,7 +220,7 @@ export function RunningJourney({ units, today, onArchived, onOpenRecovery }: { u
         setPaging(true); setPageError(null)
         try { await actions.loadMore?.() } catch (reason) { setPageError(reason instanceof Error ? reason.message : 'Older chapters couldn’t load. Try again.') }
         finally { setPaging(false) }
-      }}>{paging ? 'Loading older chapters…' : 'Load older chapters'}</button>}
+      }} aria-busy={paging}>{paging ? 'Loading older chapters…' : 'Load older chapters'}</button>}
       {pageError && <p className="field-error" role="alert">{pageError}</p>}
     </div>
   )

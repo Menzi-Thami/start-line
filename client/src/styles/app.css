@@ -1485,6 +1485,33 @@ select {
   animation: wait-spin 0.8s linear infinite;
 }
 
+/* A file picker dressed as a button (label.button holding a visually hidden input): same press, focus and busy states. */
+label.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+label.button:focus-within {
+  box-shadow: var(--focus);
+}
+
+.button.is-busy {
+  cursor: progress;
+}
+
+.button.is-busy::before,
+.link-button[aria-busy='true']::before {
+  content: '';
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: wait-spin 0.8s linear infinite;
+}
+
 /* A confirmation arriving: "Saved" springs in beside the action that caused it. */
 .pop-in {
   animation: pop-in var(--dur-emphasis) var(--ease-spring) both;
@@ -3302,6 +3329,44 @@ a.menu-item {
   padding: 0;
   color: var(--accent-strong);
   text-decoration-color: currentColor;
+}
+
+/* Link-style buttons are still buttons: they answer hover, press and focus, look unavailable when disabled,
+   and spin while their action runs. */
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm, 4px);
+  transition: color var(--dur-quick) var(--ease-standard), opacity var(--dur-quick) var(--ease-standard),
+    transform var(--dur-quick) var(--ease-standard), text-decoration-thickness var(--dur-quick) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .link-button:hover:not([disabled]) {
+    color: var(--ink);
+    text-decoration-thickness: 2px;
+  }
+}
+
+.link-button:active:not([disabled]) {
+  transform: translateY(1px);
+  opacity: 0.75;
+}
+
+.link-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.link-button[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.link-button[aria-busy='true'] {
+  opacity: 0.85;
+  cursor: progress;
 }
 
 .nav-link:hover,

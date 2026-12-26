@@ -32,7 +32,7 @@ export function ArchiveChapter({ planId, version, onArchived }: { planId: string
       : <div className="journey-state">
         <p>Your chapter, logged runs, race result and trophies stay here. Recovery continues. This clears your current training plan.</p>
         <div className="journey-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => void archive()}>{busy ? 'Archiving…' : 'Keep chapter and archive'}</button>
+          <button type="button" className="button" disabled={busy} onClick={() => void archive()} aria-busy={busy}>{busy ? 'Archiving…' : 'Keep chapter and archive'}</button>
           <button type="button" className="button button-quiet" disabled={busy} onClick={() => { setConfirm(false); setError(null) }}>Keep current plan</button>
         </div>
       </div>}

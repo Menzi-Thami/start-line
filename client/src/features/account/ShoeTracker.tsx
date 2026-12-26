@@ -61,7 +61,7 @@ function ShoeForm({ initial, submitLabel, busy, onSubmit, onCancel }: {
         Remind me when it reaches its limit
       </label>
       <div className="submit-row">
-        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>
+        <button type="submit" className="button button-primary" disabled={busy} aria-busy={busy}>{busy ? 'Saving…' : submitLabel}</button>
         {onCancel && <button type="button" className="button button-quiet" onClick={onCancel}>Cancel</button>}
       </div>
     </form>

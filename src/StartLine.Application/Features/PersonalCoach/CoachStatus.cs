@@ -30,7 +30,7 @@ public sealed record CoachStatusDto(
     bool AiWillRun);
 
 /// <summary>
-/// A live check's result and when. Reason codes: ok, not_configured, no_credit, key_refused, model_unavailable, rate_limited,
+/// A live check's result and when. Reason codes: ok, not_configured, no_credit, payment_required, key_refused, model_unavailable, rate_limited,
 /// outage, timeout, rejected, refused, malformed, unavailable.
 /// </summary>
 public sealed record CoachCheckDto(string Check, string Outcome, DateTimeOffset At, int? Runs = null);

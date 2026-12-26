@@ -88,7 +88,7 @@ function MaintenanceForm({ runDays, onStart, onCancel }: { runDays: DayOfWeek[];
       </label>
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="journey-actions">
-        <button type="button" className="button button-primary" disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Start easy running'}</button>
+        <button type="button" className="button button-primary" disabled={busy} onClick={() => void start()} aria-busy={busy}>{busy ? 'Starting…' : 'Start easy running'}</button>
         <button type="button" className="button button-quiet" onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -140,7 +140,7 @@ export function MaintenanceCard({ maintenance, today, onEnd, onNewRace, compact 
       {confirm && (
         <div className="journey-confirm" role="group" aria-label="Stop easy running">
           <p>Stop your easy-running schedule? Your runs and history stay.</p>
-          <button type="button" className="button" disabled={busy} onClick={() => void end()}>{busy ? 'Stopping…' : 'Stop'}</button>
+          <button type="button" className="button" disabled={busy} onClick={() => void end()} aria-busy={busy}>{busy ? 'Stopping…' : 'Stop'}</button>
           <button type="button" className="button button-quiet" onClick={() => setConfirm(false)}>Keep it</button>
         </div>
       )}

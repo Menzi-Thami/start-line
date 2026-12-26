@@ -89,7 +89,7 @@ export function CoachNote({ note, onInjuryReplan, fasterGoal, onUseGoal, preview
         <>
           <p>Rest until it settles. If it’s an injury, rebuild your plan from here so you come back gently.</p>
           {onInjuryReplan && (
-            <button type="button" className="button" onClick={() => void replan()} disabled={busy}>
+            <button type="button" className="button" onClick={() => void replan()} disabled={busy} aria-busy={busy}>
               {busy ? 'Rebuilding…' : 'Rebuild my plan after an injury'}
             </button>
           )}

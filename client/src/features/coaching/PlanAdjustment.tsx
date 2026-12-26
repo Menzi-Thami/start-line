@@ -78,7 +78,7 @@ export function PlanAdjustment({ current, units, actions }: { current: TrainingP
           className="button button-quiet"
           disabled={busy}
           onClick={() => void run(async () => setProposal(await actions.review(recovery)))}
-        >
+         aria-busy={busy}>
           {busy ? 'Reviewing…' : 'Review my week'}
         </button>
       ) : (
@@ -183,7 +183,7 @@ export function PlanAdjustment({ current, units, actions }: { current: TrainingP
                     setProposal(null)
                   })
                 }
-              >
+               aria-busy={busy}>
                 {busy ? 'Applying…' : proposal.hasChanges ? 'Apply this adjustment' : 'Keep this week as planned'}
               </button>
             )}

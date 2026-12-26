@@ -36,7 +36,7 @@ export function WorkoutDownload({ planId, session }: { planId: string; session: 
   }
 
   return <div className="workout-actions">
-    <button type="button" className="button button-quiet" onClick={() => void download()} disabled={state === 'busy'}>
+    <button type="button" className="button button-quiet" onClick={() => void download()} disabled={state === 'busy'} aria-busy={state === 'busy'}>
       {state === 'busy' ? 'Preparing file…' : 'Download workout (.FIT)'}
     </button>
     {state === 'done' && <p className="field-help" role="status">Saved as a .FIT file.</p>}

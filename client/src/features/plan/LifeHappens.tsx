@@ -168,7 +168,7 @@ export function LifeHappens({ plan, today, units, actions, situation }: { plan: 
       )}
 
       {!result && (
-        <button type="button" className="button button-quiet" disabled={busy || !change} onClick={() => preview()}>
+        <button type="button" className="button button-quiet" disabled={busy || !change} onClick={() => preview()} aria-busy={busy}>
           {busy ? 'Working it out…' : 'Show what changes'}
         </button>
       )}
@@ -198,7 +198,7 @@ export function LifeHappens({ plan, today, units, actions, situation }: { plan: 
               </ul>
               <p className="field-help">This is a preview. Your plan hasn’t changed.</p>
               <div className="submit-row">
-                <button type="button" className="button" disabled={busy} onClick={apply}>{busy ? 'Applying…' : 'Apply these changes'}</button>
+                <button type="button" className="button" disabled={busy} aria-busy={busy} onClick={apply}>{busy ? 'Applying…' : 'Apply these changes'}</button>
                 <button type="button" className="button button-quiet" disabled={busy} onClick={edit}>Cancel</button>
               </div>
             </>

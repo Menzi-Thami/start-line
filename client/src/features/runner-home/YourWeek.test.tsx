@@ -109,7 +109,7 @@ describe('Home with a plan', () => {
     renderHome('2026-10-20')
 
     const todayCard = await screen.findByRole('region', { name: 'Today' })
-    expect(await within(todayCard).findByText('Fartlek')).toBeInTheDocument()
+    expect(await within(todayCard).findByRole('heading', { name: 'Fartlek' })).toBeInTheDocument()
     expect(todayCard).toHaveTextContent('6.5 km')
     expect(todayCard).toHaveTextContent('Warm up, then 8 × 1 min brisk / 1 min easy.')
     expect(within(todayCard).getByRole('button', { name: 'Open your plan' })).toBeInTheDocument()

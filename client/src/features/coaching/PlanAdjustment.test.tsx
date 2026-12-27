@@ -65,7 +65,7 @@ it('declines a reviewed change without applying it and says the plan stays as it
 it('requests optional guidance only on explicit action and never applies it', async () => {
   const focus = vi.fn().mockResolvedValue({ assisted: true, tip: 'Stay consistent.' })
   const actions = { focus, review: vi.fn(), apply: vi.fn() }
-  render(<PlanAdjustment current={planFixture} units="km" actions={actions} initial={proposal} />)
+  render(<PlanAdjustment current={planFixture} units="km" actions={actions} initial={{ ...proposal, aiTips: true }} />)
   const user = userEvent.setup()
   await user.click(screen.getByText('What should I focus on?'))
   expect(focus).not.toHaveBeenCalled()

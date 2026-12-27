@@ -191,11 +191,11 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
 public sealed record WeeklyReviewDto(DateOnly ReviewedWeek, DateOnly TargetWeek, int RunsPlanned, int RunsCompleted, int Skipped,
     int MissingCheckIns, int Substitutions, double PlannedKm, double ReportedKm, int UnknownDistances, RecoveryReadiness Recovery,
     bool RecoveryFromCheckIn = false);
-public sealed record CoachingProposalDto(string Token, bool HasChanges, bool CanApply, SavedPlanDto Proposed, WeeklyReviewDto? Review = null, string? UnsupportedReason = null);
+public sealed record CoachingProposalDto(string Token, bool HasChanges, bool CanApply, SavedPlanDto Proposed, WeeklyReviewDto? Review = null, string? UnsupportedReason = null, bool AiTips = false);
 
 public sealed record ReviewCoachingCommand(Guid Id, string? AcceptToken = null, RecoveryReadiness Recovery = RecoveryReadiness.NotReported, bool Decline = false) : IRequest<CoachingProposalDto>;
 
-internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder, PlanCoach coach, TimeProvider time)
+internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder, PlanCoach coach, TimeProvider time, ICoachFocus focus)
     : IRequestHandler<ReviewCoachingCommand, CoachingProposalDto>
 {
     public async Task<CoachingProposalDto> Handle(ReviewCoachingCommand request, CancellationToken cancellationToken)
@@ -266,6 +266,6 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
         }
 
         return new(token, changed, canApply, dto, review, saved.Prescription is null ? null :
-            "Weekly regeneration is unavailable for private prescriptions. Rate your runs and preview Ease the rest of this week for a safe reduction, or import a reviewed replacement.");
+            "Weekly regeneration is unavailable for private prescriptions. Rate your runs and preview Ease the rest of this week for a safe reduction, or import a reviewed replacement.", AiTips: focus.UsesProvider);
     }
 }

@@ -32,6 +32,8 @@ export type CoachNote = Schemas['CoachNoteDto']
 export type CoachVerdict = Schemas['CoachVerdict']
 export type CoachReason = Schemas['CoachReason']
 export type CoachingProposal = Schemas['CoachingProposalDto']
+/** A goal the rules suggest, with the plan now and the plan it would give. No suggestion: only the current goal. */
+export type GoalReview = Schemas['GoalReviewDto']
 export type RemainingWeekProposal = Schemas['RemainingWeekProposalDto']
 export type LifeChange = Schemas['LifeChange']
 export type LifeProposal = Schemas['LifeProposalDto']

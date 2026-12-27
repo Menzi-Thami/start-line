@@ -15,6 +15,7 @@ import type {
   BulkImport,
   CalendarLink,
   CoachingProposal,
+  GoalReview,
   RemainingWeekProposal,
   RecoveryReadiness,
   Feeling,
@@ -301,6 +302,9 @@ export const api = {
       request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach`, { method: 'POST' }, token),
     reviewCoaching: (token: string, id: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/proposal?recovery=${encodeURIComponent(recovery)}`, {}, token),
     coachingFocus: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<{ tip: string; assisted: boolean }>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/focus`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    /** A faster or slower goal the rules suggest, previewed. Nothing changes until it's applied with its token. */
+    reviewGoal: (token: string, id: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/proposal`, {}, token),
+    applyGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
     applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
     /** Declines the reviewed suggestion: nothing changes, and the answer goes into the coaching history. */
     declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),

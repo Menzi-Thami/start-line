@@ -15,7 +15,10 @@ open Plan for a separate decision. The optional focus button can ask Gemini to s
 Configure StandardCoach__GeminiKey as a server secret with a provider quota. Without it the local tip wins.
 Only workload bands, interruption flags and approved options go to this provider after a tap. Never pass
 raw recordings, names, IDs, notes, tokens or private credentials. A provider failure cannot block a review.
- Runners rate a run in two taps
+Until that key is set, tips are Taperday's own and nothing is sent. The privacy notice says Taperday doesn't use AI:
+update it (and its version) before setting the key.
+Home also offers a new goal, faster or slower (`GoalOffer`, `GET/POST /me/plans/{id}/goal`): only on the coach's own calls,
+previewed first, and applied in place so check-ins, race and running days stay. Runners rate a run in two taps
 ([docs/post-run-rating.md](docs/post-run-rating.md)); only their own answers are stored, and the rules-only coach uses them.
 The owner has since requested a separate, single-owner private coaching pilot: bounded plan changes, an evidence-based
 race outlook and opt-in external MCP tools. It is off by default and does not restore chat. Its only provider call is the

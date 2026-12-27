@@ -80,6 +80,7 @@ public static partial class TrainingPlanGenerator
         if (plan.SuggestedGoal is null
             && recent.Count == StrongWeeksForAFasterGoal
             && recent.All(c => c.Verdict == CoachVerdict.Thriving)
+            && recent[^1].WeekStart.DayNumber - recent[0].WeekStart.DayNumber == 7 * (StrongWeeksForAFasterGoal - 1)
             && recent[^1].Fitness is { } fitness
             && fitness.TotalSeconds < p.GoalTime.TotalSeconds * (1 - FasterGoalMargin))
         {

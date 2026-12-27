@@ -1,13 +1,25 @@
-import { formatDuration, parseTimeSpan } from '../../lib/format'
+import { formatPaceRange, formatDistance, parseTimeSpan, type Units } from '../../lib/format'
 import type { TrainingPlan } from '../../lib/types'
 
-export function goalPrompt(plan: TrainingPlan, today: string) {
-  const week = plan.weeks.find(w => w.startDate <= today && Date.parse(today) - Date.parse(w.startDate) < 7 * 86400000)
-  if (plan.isPrivate || !week || week.phase === 'RaceWeek' || week.phase === 'Taper' || plan.race.date <= today) return null
-  const goal = parseTimeSpan(plan.goalTime)
-  const suggestion = plan.suggestedGoal ?? plan.outlook?.suggestedGoal
-  const target = suggestion && parseTimeSpan(suggestion)
-  if (!goal || !target || goal === target) return null
-  if (target < goal && (week.isCutback || plan.replan || plan.outlook?.verdict === 'AtRisk' || plan.outlook?.verdict === 'Stretch')) return null
-  return { faster: target < goal, label: formatDuration(goal) + ' → ' + formatDuration(target) }
+/** Whether to ask the server for a goal review. It holds the evidence rules; this only saves a call when nothing is suggested. */
+export function mayOfferGoal(plan: TrainingPlan, today: string): boolean {
+  const suggested = plan.outlook?.suggestedGoal
+  return !plan.isPrivate && !plan.replan && plan.race.date > today && !!suggested && parseTimeSpan(suggested) !== parseTimeSpan(plan.goalTime)
+}
+
+const PACES = [['Race', 'Race pace'], ['Tempo', 'Threshold pace']] as const
+
+/** What the new goal changes from today on, from the two real plans. Only differences the runner would notice are listed. */
+export function goalChanges(current: TrainingPlan, proposed: TrainingPlan, today: string, units: Units): string[] {
+  const biggest = (plan: TrainingPlan) => Math.max(0, ...plan.weeks.filter(w => w.startDate >= today && w.phase !== 'RaceWeek').map(w => w.plannedKm))
+  const changes = PACES.flatMap(([zone, name]) => {
+    const pace = (plan: TrainingPlan) => {
+      const found = plan.paces.find(p => p.zone === zone)
+      return found && formatPaceRange(found.fastestSecondsPerKm, found.slowestSecondsPerKm, units)
+    }
+    const [from, to] = [pace(current), pace(proposed)]
+    return from && to && from !== to ? [`${name}: ${from} → ${to}`] : []
+  })
+  const [from, to] = [formatDistance(biggest(current), units), formatDistance(biggest(proposed), units)]
+  return [...changes, from === to ? `Biggest week stays at ${from}` : `Biggest week: ${from} → ${to}`]
 }

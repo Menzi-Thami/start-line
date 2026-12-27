@@ -126,7 +126,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
           </p>
           {proposal.canApply && proposal.proposed.coaching?.at(-1) && <CoachNote note={proposal.proposed.coaching.at(-1)!} preview />}
           {proposal.canApply && !proposal.unsupportedReason && actions.focus && (
-            <FocusTip key={proposal.token} ask={() => actions.focus!(proposal.token, recovery)} />
+            <FocusTip key={proposal.token} ai={!!proposal.aiTips} ask={() => actions.focus!(proposal.token, recovery)} />
           )}
           {proposal.hasChanges && (
             <ul>
@@ -223,14 +223,14 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
   )
 }
 
-function FocusTip({ ask }: { ask: () => Promise<{ tip: string; assisted: boolean }> }) {
+function FocusTip({ ai, ask }: { ai: boolean; ask: () => Promise<{ tip: string; assisted: boolean }> }) {
   const [answer, setAnswer] = useState<{ tip: string; assisted: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   if (answer) return <p role="status"><strong>{answer.assisted ? 'AI pick' : 'Coach tip'}</strong> · {answer.tip}</p>
   return (
     <details>
       <summary>What should I focus on?</summary>
-      <p className="field-help">Gemini can choose a tip using broad workload and attendance categories and a shortlist of tips. No names, routes or run files. You can skip this.</p>
+      {ai && <p className="field-help">Gemini can choose a tip using broad workload and attendance categories and a shortlist of tips. No names, routes or run files. You can skip this.</p>}
       <button type="button" className="button button-quiet" disabled={busy} onClick={async () => {
         setBusy(true)
         try {
@@ -240,7 +240,7 @@ function FocusTip({ ask }: { ask: () => Promise<{ tip: string; assisted: boolean
         } finally {
           setBusy(false)
         }
-      }}>{busy ? 'Choosing…' : 'Get an AI tip'}</button>
+      }}>{busy ? 'Choosing…' : ai ? 'Get an AI tip' : 'Get a tip'}</button>
     </details>
   )
 }

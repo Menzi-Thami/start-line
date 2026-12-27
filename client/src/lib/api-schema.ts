@@ -2325,6 +2325,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/plans/{id}/goal/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["GoalReviewDto"];
+                        "application/json": components["schemas"]["GoalReviewDto"];
+                        "text/json": components["schemas"]["GoalReviewDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/goal/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApplyGoalRequest"];
+                    "text/json": components["schemas"]["ApplyGoalRequest"];
+                    "application/*+json": components["schemas"]["ApplyGoalRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["GoalReviewDto"];
+                        "application/json": components["schemas"]["GoalReviewDto"];
+                        "text/json": components["schemas"]["GoalReviewDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plans/{id}/progress": {
         parameters: {
             query?: never;
@@ -5656,6 +5773,9 @@ export interface components {
             token: string;
             recovery?: components["schemas"]["RecoveryReadiness"];
         };
+        ApplyGoalRequest: {
+            token: string;
+        };
         ApplyLifeChangeRequest: {
             change: components["schemas"]["LifeChange"];
             token: string;
@@ -5843,6 +5963,8 @@ export interface components {
             proposed: components["schemas"]["SavedPlanDto"];
             review?: null | components["schemas"]["WeeklyReviewDto"];
             unsupportedReason?: null | string;
+            /** @default false */
+            aiTips: boolean;
         };
         CoachNoteDto: {
             /** Format: date */
@@ -5988,6 +6110,13 @@ export interface components {
             reasons: components["schemas"]["OutlookReasonDto"][];
             suggestedGoal: null | string;
             fitnessToday: null | string;
+        };
+        GoalReviewDto: {
+            currentGoal: string;
+            token?: null | string;
+            suggestedGoal?: null | string;
+            current?: null | components["schemas"]["TrainingPlanDto"];
+            proposed?: null | components["schemas"]["TrainingPlanDto"];
         };
         /** @enum {unknown} */
         GoalVerdict: "NotAssessed" | "AheadOfGoal" | "OnTrack" | "Stretch" | "AtRisk";

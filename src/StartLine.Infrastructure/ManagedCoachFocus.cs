@@ -7,6 +7,8 @@ namespace StartLine.Infrastructure;
 
 internal sealed class ManagedCoachFocus(HttpClient http, IConfiguration configuration) : ICoachFocus
 {
+    public bool UsesProvider => !string.IsNullOrWhiteSpace(configuration["StandardCoach:GeminiKey"]);
+
     public async Task<CoachFocusDto> ExplainAsync(CoachingProposalDto proposal, CancellationToken cancellationToken)
     {
         var options = WeeklyFocus.Options(proposal);

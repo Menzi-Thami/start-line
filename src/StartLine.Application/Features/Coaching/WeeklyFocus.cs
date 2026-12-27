@@ -6,6 +6,9 @@ public sealed record CoachFocusDto(string Tip, bool Assisted);
 
 public interface ICoachFocus
 {
+    /// <summary>Whether a tip may be chosen by the managed provider. Without its key every tip is Taperday's own and nothing leaves the server.</summary>
+    bool UsesProvider { get; }
+
     Task<CoachFocusDto> ExplainAsync(CoachingProposalDto proposal, CancellationToken cancellationToken);
 }
 

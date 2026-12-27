@@ -48,7 +48,8 @@ export function SavePlanButton({ runner, request, onFinishSignUp, onDeleted, aut
     try {
       const token = await auth.getToken()
       if (!token) throw new ApiError('Your sign-in has expired. Sign in again to carry on.', 401)
-      await api.me.savePlan(token, request, undefined, replaceCurrent, current && sameRace(request, current.inputs) ? current.id : undefined)
+      const same = current && sameRace(request, current.inputs) ? current : undefined
+      await api.me.savePlan(token, request, undefined, replaceCurrent, same?.id, undefined, same?.answers)
       setStatus({ kind: 'saved' })
       onSaved?.()
     } catch (error) {

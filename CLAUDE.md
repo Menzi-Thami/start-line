@@ -111,6 +111,12 @@ Training rules worth knowing before changing the generator: weekly volume grows 
 week is a cutback, hard days are never back to back when the chosen days allow it, long runs are capped by
 distance *and* time, and race week is light with one sharpener and a shakeout. Each rule has a test.
 
+**Past sessions never change.** A plan is rebuilt from its answers, so anything that changes them (a goal, days, a replan)
+first calls `PlanHistory.RememberAsync`, which stores the days gone by as they were asked for, with their paces, in
+`SavedPlan.Past` (`PastTraining`); `PlanBuilder` lays them back over every rebuild. Show a session's own `targetPace` when it
+has one, never its zone's pace in `plan.paces`. Edits also send back the plan's `answers` stamp, so one made from an old copy
+is refused rather than undoing a newer one.
+
 "Replan from here" (`PlanReplan`, `TrainingPlanGenerator.Replan.cs`) keeps the weeks already run and rebuilds the
 rest from a share of what the runner had built (missed 80%, ill 60%, injured 50%, behind: last week's km), with the
 same rules plus easy-only return weeks (ill 1, injured 2). Rebuilt weeks keep their phase, restart the cutback count

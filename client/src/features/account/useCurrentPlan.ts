@@ -13,6 +13,8 @@ export interface CurrentPlan {
   inputs: GeneratePlanRequest
   isPrivate?: boolean
   raceDate?: string
+  /** Which answers these are. Sent back with an edit, so one made from an old copy can't undo a newer one. */
+  answers?: string | null
 }
 
 /** Training ends after race day, including a copy opened offline or an older server response. */
@@ -49,7 +51,7 @@ async function fetchCurrent(getToken: () => Promise<string | null>, today: strin
   onActive?.(active.id)
   const plan = await api.me.plan(token, active.id)
   if (plan.status !== 'Active' || plan.plan.race.date < today) return null
-  return { id: plan.id, name: plan.name, inputs: plan.inputs, isPrivate: plan.plan.isPrivate, raceDate: plan.plan.race.date }
+  return { id: plan.id, name: plan.name, inputs: plan.inputs, isPrivate: plan.plan.isPrivate, raceDate: plan.plan.race.date, answers: plan.answers }
 }
 
 /**

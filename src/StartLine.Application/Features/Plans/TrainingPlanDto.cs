@@ -42,7 +42,8 @@ public sealed record TrainingPlanDto(
                 [.. w.Sessions.Select(s => new SessionDto(s.Date, s.Type, s.Title, s.Detail, s.Purpose, s.DistanceKm, s.Zone,
                     [.. (s.Exercises ?? []).Select(e => new StrengthExerciseDto(e.Exercise, e.Sets, e.Reps, e.Unit, e.Summary))],
                     s.Steps?.Select(SessionStepDto.From).ToList() ?? [],
-                    s.RunWalk is { } ratio ? new RunWalkDto(ratio.RunSeconds, ratio.WalkSeconds) : null))],
+                    s.RunWalk is { } ratio ? new RunWalkDto(ratio.RunSeconds, ratio.WalkSeconds) : null)
+                    { TargetPace = s is { Target: { } target, Zone: { } zone } ? new PaceZoneDto(zone, Math.Round(target.Fastest.SecondsPerKilometre), Math.Round(target.Slowest.SecondsPerKilometre)) : null })],
                 w.IsReplanned, WeekGuidance.For(w)))],
             [.. plan.Warnings.Select(w => new PlanWarningDto(w.Code, w.Message))],
             plan.Replan is { } replan ? new ReplanDto(replan.From, replan.Setback, replan.RecentWeeklyKm) : null,
@@ -100,6 +101,9 @@ public sealed record SessionDto(
     IReadOnlyList<SessionStepDto> Steps,
     RunWalkDto? RunWalk = null)
 {
+    /// <summary>What a session already behind the runner asked for, when the plan has changed since. Otherwise the plan's pace for its zone.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PaceZoneDto? TargetPace { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? PrescriptionId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

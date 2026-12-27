@@ -322,7 +322,9 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var from = access.Today.AddDays(-42);
         var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id && c.Date >= from && c.Date <= access.Today)
             .OrderByDescending(c => c.Date).Take(60).ToListAsync(cancellationToken);
-        var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today)
+        var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today
+                // Runs fetched from Garmin are Garmin data too: an assistant sees them only with Garmin sharing on.
+                && (!assistant || !a.RecordedOnGarmin || settings.GarminAssistantRunnerId == access.Runner.Id))
             .OrderByDescending(a => a.LocalDate).Take(60).ToListAsync(cancellationToken);
         // Provider-derived Garmin disclosure has not been verified for this pilot. Keep it in the owner app only.
         var reviews = db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == access.Runner.Id && w.SavedPlanId == access.Saved.Id && w.Status == PersonalCoachWeekStatus.Done)

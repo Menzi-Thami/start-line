@@ -353,9 +353,9 @@ export function App() {
         const token = await auth.getToken()
         signal.throwIfAborted()
         if (!token) throw new ApiError('Sign in again to save your updated plan.', 401)
-        const saved = await api.me.savePlan(token, request, own.name, true, own.id, signal)
+        const saved = await api.me.savePlan(token, request, own.name, true, own.id, signal, own.answers)
         if (signal.aborted) return
-        currentPlan.remember({ id: saved.id, name: saved.name, inputs: request })
+        currentPlan.remember({ id: saved.id, name: saved.name, inputs: request, answers: saved.answers })
         editingSavedPlan.current = null
         editingSavedOwner.current = null
       }, true)

@@ -102,6 +102,6 @@ internal sealed class RestoreSessionsHandler(IApplicationDbContext db, CurrentRu
         var query = SavedPlanMapping.ToQuery(saved);
         var calls = await coach.CallsAsync(saved, runner, cancellationToken);
         return new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, builder.Build(saved, calls, saved.Adjustments, today), saved.Status,
-            [.. calls.Select(CoachNoteDto.From)]);
+            [.. calls.Select(CoachNoteDto.From)], PlanAnswers.StampOf(saved));
     }
 }

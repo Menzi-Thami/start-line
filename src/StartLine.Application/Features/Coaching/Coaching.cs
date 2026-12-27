@@ -81,7 +81,7 @@ internal sealed class CoachMyPlanHandler(IApplicationDbContext db, CurrentRunner
         var query = SavedPlanMapping.ToQuery(saved);
         var calls = await coach.CallsAsync(saved, runner, cancellationToken);
         return new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, builder.Build(saved, calls, saved.Adjustments, CoachCalls.LocalToday(runner, time)), saved.Status,
-            [.. calls.Select(CoachNoteDto.From)]);
+            [.. calls.Select(CoachNoteDto.From)], PlanAnswers.StampOf(saved));
     }
 }
 
@@ -297,7 +297,7 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
             plan = original;
         }
 
-        var dto = new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, plan, saved.Status, [.. proposed.Select(CoachNoteDto.From)]);
+        var dto = new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, plan, saved.Status, [.. proposed.Select(CoachNoteDto.From)], PlanAnswers.StampOf(saved));
         var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { dto, today, saved.Version, review, answers = answers.Select(c => new { c.Id, c.Date, c.SessionType, c.IsAdditional, c.Answers }), uploads = uploads.Select(a => new { a.Id, a.LocalDate, a.DistanceKm, a.MovingTime }) }))));
         var changed = JsonSerializer.Serialize(original) != JsonSerializer.Serialize(plan);
         var pending = proposed.LastOrDefault(c => !existing.Any(e => e.WeekStart == c.WeekStart));

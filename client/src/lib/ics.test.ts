@@ -31,6 +31,14 @@ describe('calendar export', () => {
     expect(buildIcs(tricky, 'km', now)).toContain('SUMMARY:Hills\\, then\\; more')
   })
 
+  it('gives a session already run the pace it asked for then, not the plan’s pace now', () => {
+    const session = { ...planFixture.weeks[0]!.sessions.find(s => s.zone && s.distanceKm > 0)!, steps: [] }
+    const past = { ...session, targetPace: { zone: session.zone!, fastestSecondsPerKm: 401, slowestSecondsPerKm: 409 } }
+    const of = (value: typeof session) => buildIcs({ ...planFixture, weeks: [{ ...planFixture.weeks[0]!, sessions: [value] }] }, 'km', now)
+    expect(of(past)).toContain('6:41–6:49/km')
+    expect(of(session)).not.toContain('6:41–6:49/km')
+  })
+
   it('writes distances and paces in the chosen units', () => {
     expect(buildIcs(planFixture, 'mi', now)).toMatch(/\/mi/)
   })

@@ -14,21 +14,21 @@ namespace StartLine.Application.Features.MyPlans;
 
 /// <param name="ReplannedFrom">When the runner last rebuilt the plan after a setback, if they have.</param>
 public sealed record SavedPlanSummaryDto(
-    Guid Id, string Name, string RaceName, DateOnly? RaceDate, DateTimeOffset CreatedAt, SavedPlanStatus Status, DateOnly? ReplannedFrom = null);
+    Guid Id, string Name, string RaceName, DateOnly? RaceDate, DateTimeOffset CreatedAt, SavedPlanStatus Status, DateOnly? ReplannedFrom = null, string? Answers = null);
 
 /// <param name="Coaching">The coach's call for each week it has decided, oldest first.</param>
 public sealed record SavedPlanDto(
     Guid Id, string Name, DateTimeOffset CreatedAt, GeneratePlanQuery Inputs, TrainingPlanDto Plan, SavedPlanStatus Status,
-    IReadOnlyList<CoachNoteDto>? Coaching = null);
+    IReadOnlyList<CoachNoteDto>? Coaching = null, string? Answers = null);
 
 public sealed record SavedPlanExportDto(Guid Id, string Name, SavedPlanStatus Status, DateTimeOffset CreatedAt, GeneratePlanQuery Inputs, IReadOnlyList<SessionRevision>? Adjustments = null, PrivatePrescription? Prescription = null, IReadOnlyList<PrivateGymCompletion>? GymCompletions = null, IReadOnlyList<PrivateGymMove>? GymMoves = null, IReadOnlyList<PrescriptionChange>? PrescriptionChanges = null,
-    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null)
+    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null, PastTraining? Past = null)
 {
     public static SavedPlanExportDto From(SavedPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return new(plan.Id, plan.Name, plan.Status, plan.CreatedAt, SavedPlanMapping.ToQuery(plan.Inputs), plan.Adjustments, plan.Prescription, plan.GymCompletions, plan.GymMoves, plan.PrescriptionChanges,
-            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal);
+            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal, plan.Past);
     }
 }
 
@@ -80,7 +80,7 @@ internal static class SavedPlanMapping
 /// one plan at a time: with one already, <see cref="ReplaceCurrent"/> must be set. The same race then updates the current
 /// plan in place; a different race moves the current plan to the past plans.
 /// </summary>
-public sealed record SavePlanCommand(string? Name, GeneratePlanQuery Plan, bool ReplaceCurrent = false, Guid? ExpectedPlanId = null) : IRequest<SavedPlanSummaryDto>;
+public sealed record SavePlanCommand(string? Name, GeneratePlanQuery Plan, bool ReplaceCurrent = false, Guid? ExpectedPlanId = null, string? ExpectedAnswers = null) : IRequest<SavedPlanSummaryDto>;
 
 internal sealed class SavePlanValidator : AbstractValidator<SavePlanCommand>
 {
@@ -109,6 +109,8 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
         var active = await db.SavedPlans.SingleOrDefaultAsync(p => p.RunnerId == runner.Id && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (request.ExpectedPlanId is { } expected && (active?.Id != expected || !active.IsForSameRace(inputs)))
             throw new ConflictException("plan_changed", "Your current plan changed. Reopen it before updating your answers.");
+        if (request.ExpectedAnswers is { } seen && active is not null && seen != PlanAnswers.StampOf(active))
+            throw new ConflictException("plan_changed", "Your plan was changed somewhere else, such as another device. Reload it, then make your change.");
 
         if (active is not null && !request.ReplaceCurrent)
         {
@@ -121,7 +123,7 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
         if (active is not null && active.IsForSameRace(inputs))
         {
             var calls = await CoachCalls.ForAsync(db, active.Id, cancellationToken);
-            await PlanHistory.RememberPrescriptionsAsync(db, builder, active, calls, cancellationToken);
+            await PlanHistory.RememberAsync(db, builder, active, calls, CoachCalls.LocalToday(runner, time), cancellationToken);
             active.Update(inputs);
             active.Rename(name);
             await db.SaveChangesAsync(cancellationToken);
@@ -144,10 +146,35 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
     }
 }
 
+/// <summary>A fingerprint of a plan's answers, so an edit made from an old copy can't quietly undo a newer one.</summary>
+internal static class PlanAnswers
+{
+    public static string StampOf(SavedPlan plan) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plan.Inputs))))[..16];
+}
+
 internal static class PlanHistory
 {
     /// <summary>Freezes what each logged run was prescribed before the schedule changes. Actual answers and links stay intact.</summary>
-    public static async Task RememberPrescriptionsAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, CancellationToken cancellationToken)
+    public static async Task RememberAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken)
+    {
+        await RememberDistancesAsync(db, builder, plan, calls, cancellationToken);
+        if (await PastAsync(db, builder, plan, calls, today, cancellationToken) is { } past) plan.RememberPast(past);
+    }
+
+    /// <summary>What the plan would keep if it changed now: every day gone by, and today once something is logged for it.</summary>
+    public static async Task<PastTraining?> PastAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken)
+    {
+        // A private prescription already stores its own sessions.
+        if (plan.Prescription is not null) return null;
+        var begun = await db.SessionCheckIns.AsNoTracking().AnyAsync(c => c.SavedPlanId == plan.Id && !c.IsAdditional && c.Date == today, cancellationToken)
+            || await db.Activities.AsNoTracking().AnyAsync(a => a.RunnerId == plan.RunnerId && a.LocalDate == today, cancellationToken);
+        var written = builder.BuildPlan(plan, calls, original: true);
+        return PastTraining.Remember(written, plan.Past, begun ? today.AddDays(1) : today,
+            week => builder.BuildPlan(plan, calls, paceDate: week.AddDays(6), original: true).Paces);
+    }
+
+    private static async Task RememberDistancesAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, CancellationToken cancellationToken)
     {
         var previous = builder.BuildPlan(plan, calls, plan.Adjustments)
             .Weeks.SelectMany(w => w.Sessions).ToDictionary(s => (s.Date, s.Type));
@@ -165,7 +192,7 @@ internal static class SavedPlanSummaries
     {
         var race = (p.Status == SavedPlanStatus.Active || !p.Inputs.HasRaceSnapshot) && p.Inputs.RaceSlug is { } slug ? catalogue.FindBySlug(slug) : null;
         return new SavedPlanSummaryDto(p.Id, p.Name, race?.Name ?? p.Inputs.RaceName ?? "Your race", race?.Date ?? p.Inputs.RaceDate, p.CreatedAt, p.Status,
-            p.Inputs.Replan?.From);
+            p.Inputs.Replan?.From, PlanAnswers.StampOf(p));
     }
 }
 
@@ -214,7 +241,7 @@ internal sealed class GetMyPlanHandler(IApplicationDbContext db, CurrentRunner c
 
         var query = SavedPlanMapping.ToQuery(saved);
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
-        return new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, builder.Build(saved, calls, saved.Adjustments, CoachCalls.LocalToday(runner!, time)), saved.Status, [.. calls.Select(CoachNoteDto.From)]);
+        return new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, builder.Build(saved, calls, saved.Adjustments, CoachCalls.LocalToday(runner!, time)), saved.Status, [.. calls.Select(CoachNoteDto.From)], PlanAnswers.StampOf(saved));
     }
 }
 
@@ -276,7 +303,7 @@ internal sealed class ReplanMyPlanValidator : AbstractValidator<ReplanMyPlanComm
     }
 }
 
-internal sealed class ReplanMyPlanHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder)
+internal sealed class ReplanMyPlanHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder, TimeProvider time)
     : IRequestHandler<ReplanMyPlanCommand, SavedPlanDto>
 {
     public async Task<SavedPlanDto> Handle(ReplanMyPlanCommand request, CancellationToken cancellationToken)
@@ -290,14 +317,16 @@ internal sealed class ReplanMyPlanHandler(IApplicationDbContext db, CurrentRunne
             throw new NotFoundException("Saved plan", request.Id.ToString());
         }
 
+        var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
+        if (saved.Status == SavedPlanStatus.Active)
+            await PlanHistory.RememberAsync(db, builder, saved, calls, CoachCalls.LocalToday(runner!, time), cancellationToken);
         saved.Replan(request is { ReplanFrom: { } from, Setback: { } setback } ? new PlanReplan(from, setback, request.RecentWeeklyKm) : null);
 
         // Build first: a replan that can't be generated (the race too close, say) must never be saved.
         var query = SavedPlanMapping.ToQuery(saved);
-        var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         var plan = builder.Build(saved, calls, saved.Adjustments);
         await db.SaveChangesAsync(cancellationToken);
-        return new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, plan, saved.Status, [.. calls.Select(CoachNoteDto.From)]);
+        return new SavedPlanDto(saved.Id, saved.Name, saved.CreatedAt, query, plan, saved.Status, [.. calls.Select(CoachNoteDto.From)], PlanAnswers.StampOf(saved));
     }
 }
 

@@ -35,10 +35,12 @@ internal sealed partial class NotificationReview(IApplicationDbContext db, PlanC
     private async Task<DateOnly?> FindPendingWeekAsync(SavedPlan saved, Runner runner, CancellationToken cancellationToken)
     {
         var existing = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
-        var proposed = await coach.CallsAsync(saved, runner, cancellationToken, preview: true);
+        // The same recovery answer the review screen would start from, so the two never disagree.
+        var today = CoachCalls.LocalToday(runner, time);
+        var recovery = await ReadinessForReview.LatestAsync(db, runner.Id, today, cancellationToken) ?? RecoveryReadiness.NotReported;
+        var proposed = await coach.CallsAsync(saved, runner, cancellationToken, preview: true, recovery: recovery);
         var pending = proposed.LastOrDefault(p => !existing.Any(e => e.WeekStart == p.WeekStart));
         if (pending is null || await DeclinedWeeks.HasAsync(db, saved.Id, pending, cancellationToken)) return null;
-        var today = CoachCalls.LocalToday(runner, time);
         var original = builder.BuildPlan(saved, existing, saved.Adjustments, pending.WeekStart);
         if (today.DayOfWeek == DayOfWeek.Sunday)
         {
@@ -53,7 +55,10 @@ internal sealed partial class NotificationReview(IApplicationDbContext db, PlanC
             }
         }
 
-        return JsonSerializer.Serialize(original) == JsonSerializer.Serialize(builder.BuildPlan(saved, proposed, saved.Adjustments, pending.WeekStart))
+        var changed = builder.BuildPlan(saved, proposed, saved.Adjustments, pending.WeekStart);
+        // The review never rewrites a day that has gone, so it would have nothing to apply: don't send anyone there.
+        static string Before(TrainingPlan plan, DateOnly day) => JsonSerializer.Serialize(plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date < day));
+        return Before(original, today) != Before(changed, today) || JsonSerializer.Serialize(original) == JsonSerializer.Serialize(changed)
             ? null : pending.WeekStart;
     }
 }

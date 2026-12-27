@@ -20,11 +20,11 @@ namespace StartLine.Application.Features.Plans;
 internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timeProvider)
 {
     /// <param name="coaching">The coach's calls, for a saved plan. A plan from a link has none.</param>
-    public TrainingPlanDto Build(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null)
+    public TrainingPlanDto Build(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null, PastTraining? past = null)
     {
         var (plan, parameters, race) = Generate(request, coaching, paceDate);
         var outlook = TrainingPlanGenerator.AssessGoal(parameters, plan, timeProvider.Today(), RecentResultOf(request));
-        var dto = TrainingPlanDto.From(RemainingWeek.Apply(plan, adjustments), race.Summary, outlook) with { Adjustments = adjustments };
+        var dto = TrainingPlanDto.From(RemainingWeek.Apply(past?.Apply(plan) ?? plan, adjustments), race.Summary, outlook) with { Adjustments = adjustments };
         return race.Caveats.Count == 0 ? dto : dto with { Warnings = [.. race.Caveats, .. dto.Warnings] };
     }
 
@@ -38,7 +38,11 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         ArgumentNullException.ThrowIfNull(saved);
         var changes = original ? null : adjustments ?? saved.Adjustments;
         if (saved.Prescription is not { } prescription)
-            return BuildPlan(SavedPlanMapping.ToQuery(saved), coaching, changes, paceDate);
+        {
+            var written = Generate(SavedPlanMapping.ToQuery(saved), coaching, paceDate).Plan;
+            return RemainingWeek.Apply(saved.Past?.Apply(written) ?? written, changes);
+        }
+
         // A prescription is authoritative. Generic coaching and replan must never rewrite its steps or pace bands.
         var baseline = Generate(SavedPlanMapping.ToQuery(saved), null, paceDate).Plan;
         var moved = prescription with { Sessions = [.. prescription.Sessions.Select(s => saved.GymMoves.SingleOrDefault(m => m.SessionId == s.Id) is { } move ? s with { Date = move.Date } : s)] };
@@ -49,7 +53,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null)
     {
         ArgumentNullException.ThrowIfNull(saved);
-        if (saved.Prescription is null) return Build(SavedPlanMapping.ToQuery(saved), coaching, adjustments ?? saved.Adjustments, paceDate);
+        if (saved.Prescription is null) return Build(SavedPlanMapping.ToQuery(saved), coaching, adjustments ?? saved.Adjustments, paceDate, saved.Past);
         var plan = BuildPlan(saved, coaching, adjustments, paceDate);
         var race = new RaceSummaryDto(null, saved.Inputs.RaceName ?? saved.Name, plan.RaceDate, plan.RaceDistance.Kilometres);
         var dto = TrainingPlanDto.From(plan, race) with

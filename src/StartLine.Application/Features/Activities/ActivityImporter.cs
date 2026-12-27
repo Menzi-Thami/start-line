@@ -185,8 +185,10 @@ internal sealed class ActivityImporter(IApplicationDbContext db, IActivityFileRe
 
     private static PlannedSessionMatch Snapshot(string planName, PlannedSession session, TrainingPlan plan, PlannedSession? next)
     {
-        double? Fastest(PaceZone? zone) => zone is { } z && plan.Paces.TryGetValue(z, out var range) ? Math.Round(range.Fastest.SecondsPerKilometre) : null;
-        double? Slowest(PaceZone? zone) => zone is { } z && plan.Paces.TryGetValue(z, out var range) ? Math.Round(range.Slowest.SecondsPerKilometre) : null;
+        double? Fastest(PaceZone? zone) => RangeOf(zone) is { } range ? Math.Round(range.Fastest.SecondsPerKilometre) : null;
+        // A session from before the plan last changed is judged by the pace it asked for then.
+        PaceRange? RangeOf(PaceZone? zone) => zone == session.Zone && session.Target is { } target ? target : zone is { } z ? plan.Paces.GetValueOrDefault(z) : null;
+        double? Slowest(PaceZone? zone) => RangeOf(zone) is { } range ? Math.Round(range.Slowest.SecondsPerKilometre) : null;
 
         var shape = session.Shape;
         return new PlannedSessionMatch(

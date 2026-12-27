@@ -1096,6 +1096,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("Past")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("PilotBenchmarks")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

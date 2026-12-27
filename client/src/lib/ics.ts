@@ -35,7 +35,7 @@ export function buildIcs(plan: TrainingPlan, units: Units, now: Date = new Date(
 
   plan.weeks.forEach((week) =>
     week.sessions.forEach((session, index) => {
-      const pace = session.zone && !hasUnpacedWork(session.steps ?? []) ? paces.get(session.zone) : undefined
+      const pace = session.zone && !hasUnpacedWork(session.steps ?? []) ? session.targetPace ?? paces.get(session.zone) : undefined
       const numbers = [
         session.distanceKm > 0 ? formatDistance(session.distanceKm, units) : null,
         pace ? formatPaceRange(pace.fastestSecondsPerKm, pace.slowestSecondsPerKm, units) : null,

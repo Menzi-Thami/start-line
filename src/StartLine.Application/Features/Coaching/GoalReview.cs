@@ -57,7 +57,8 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
             return request.AcceptToken is null ? new(plan.GoalTime) : throw Changed();
         }
 
-        var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today);
+        var past = await PlanHistory.PastAsync(db, builder, saved, calls, today, cancellationToken);
+        var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today, past);
         var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { saved.Id, saved.Version, today, calls, goal, proposed }))));
         if (request.AcceptToken is { } accepted)
         {
@@ -70,8 +71,8 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
                 return new(plan.GoalTime);
             }
 
-            await PlanHistory.RememberPrescriptionsAsync(db, builder, saved, calls, cancellationToken);
             db.SavedPlans.Attach(saved);
+            await PlanHistory.RememberAsync(db, builder, saved, calls, today, cancellationToken);
             saved.Update(saved.Inputs.WithGoal(goal));
             await db.SaveChangesAsync(cancellationToken);
         }

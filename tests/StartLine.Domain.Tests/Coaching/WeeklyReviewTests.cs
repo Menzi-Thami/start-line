@@ -41,4 +41,12 @@ public sealed class WeeklyReviewTests
     [Fact]
     public void Pain_overrides_low_evidence()
     { var result = WeeklyReview.Guide(CoachDecision.AsPlanned(Monday, CoachVerdict.NotEnoughToGoOn), [], [], Facts() with { ReportedPain = true }); result.Verdict.ShouldBe(CoachVerdict.Hurting); result.CutbackNow.ShouldBeTrue(); }
+    [Fact]
+    public void An_incomplete_strong_week_breaks_the_progression_streak()
+    {
+        var incomplete = WeeklyReview.Guide(Strong, [new(Tempo, null)], Previous, Facts());
+        incomplete.Verdict.ShouldBe(CoachVerdict.OnTrack);
+        var next = WeeklyReview.Guide(Strong with { WeekStart = Monday.AddDays(7) }, Complete, [.. Previous, incomplete], Facts());
+        next.DoseStep.ShouldBe(0);
+    }
 }

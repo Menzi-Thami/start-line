@@ -333,6 +333,7 @@ public class PersonalCoachTests
         var sunday = new DateTimeOffset(2026, 10, 18, 0, 0, 0, TimeSpan.Zero);
         factory.Data.Originals = [new ActivityRecording(sunday.AddHours(8), ActivityKind.Run,
             [.. Enumerable.Range(0, 201).Select(i => new ActivitySample(TimeSpan.FromSeconds(i * 10), i * 30, null, 140))], DeviceTotals.None)];
+        factory.Time.SetUtcNow(sunday.AddDays(-3).AddHours(20));   // the evening of that Thursday run
         (await owner.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/check-ins/2026-10-15/Easy"), new { status = "Done", effort = 8 })).EnsureSuccessStatusCode();
 
         factory.Time.SetUtcNow(sunday.AddHours(replacedAtHour));

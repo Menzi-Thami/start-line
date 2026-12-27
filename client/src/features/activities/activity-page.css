@@ -4,3 +4,16 @@
 .workout-stages > ol { display: grid; gap: 1rem; list-style: none; padding: 0; }
 .workout-stage { border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
 @media (min-width: 900px) { .workout-stages > ol { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; } }
+
+.activity .run-title { font: 700 clamp(1.4rem,4vw,2rem)/1.2 var(--font-body); margin: .35rem 0; overflow-wrap: anywhere; }
+.activity .ra-hero { margin-block: .25rem; padding-block: 0; }
+.activity .ra-hero-runner { width: 3rem; height: 3rem; }
+.activity .ra-distance { margin-block: .5rem 1rem; font-size: clamp(2.6rem,11vw,4rem); }
+.activity .ra-metrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,5.25rem),1fr)); gap: .5rem; }
+.activity .ra-metrics dd { font-size: clamp(1rem,4vw,1.35rem); letter-spacing: -.035em; }
+.activity .ra-metrics dt { font-size: .78rem; }
+.activity .activity-source { font-size: .85rem; margin-block: .5rem; }
+.activity .run-more { margin: 0; border-bottom: 1px solid var(--line); }
+.activity .run-more > summary { cursor: pointer; padding-block: .8rem; font-size: .92rem; font-weight: 600; }
+.activity .run-more[open] > summary { color: var(--accent); }
+.activity .run-more p { font-size: .9rem; }

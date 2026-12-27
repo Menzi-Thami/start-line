@@ -672,7 +672,12 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
         goals.GetProperty("startOn").GetString().ShouldBe("2026-10-12");
         var defaults = next.GetProperty("defaults");
         defaults.GetProperty("runDays").GetArrayLength().ShouldBe(4);
-        defaults.GetProperty("currentWeeklyKm").GetDouble().ShouldBeInRange(15, 45);
+        // Every run ticked, no distance given: the plan's own distance never stands in for what was run.
+        defaults.GetProperty("currentWeeklyKm").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        // Three quarters of what was asked for, typed in: the next plan starts from that.
+        var asked = await RunThreeQuarters(client, plan);
+        (await Json(await client.GetAsync(goalsUrl))).GetProperty("defaults").GetProperty("currentWeeklyKm").GetDouble().ShouldBe(asked * 0.75, 0.2);
 
         // Another runner sees nothing of it, and a race that wasn't finished says nothing.
         var (other, _) = await Runner();
@@ -709,6 +714,27 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
 
         kinds.ShouldBe(["Comfortable", "Realistic", "Ambitious", "Aggressive", "BigReach"]);
         (await client.PostAsJsonAsync(Url("/api/v1/plans/goal"), new { goalTime = "00:00:00" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>Gives every ticked run a distance of its own, three quarters of the plan's. Returns the plan's average week before race week.</summary>
+    private async Task<double> RunThreeQuarters(HttpClient client, Guid planId)
+    {
+        var plan = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{planId}")));
+        var weeks = plan.GetProperty("plan").GetProperty("weeks").EnumerateArray()
+            .Select(w => w.GetProperty("sessions").EnumerateArray()
+                .Where(s => s.GetProperty("type").GetString() is not ("Race" or "Strength"))
+                .Select(s => (Date: DateOnly.Parse(s.GetProperty("date").GetString()!, System.Globalization.CultureInfo.InvariantCulture), Km: s.GetProperty("distanceKm").GetDouble()))
+                .ToList())
+            .ToList();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        foreach (var checkIn in await db.SessionCheckIns.Where(c => c.SavedPlanId == planId).ToListAsync())
+        {
+            var km = weeks.SelectMany(w => w).First(s => s.Date == checkIn.Date).Km * 0.75;
+            await db.SessionCheckIns.Where(c => c.Id == checkIn.Id).ExecuteUpdateAsync(c => c.SetProperty(x => x.DistanceKm, km));
+        }
+
+        return weeks.SkipLast(1).Average(w => w.Sum(s => s.Km));
     }
 
     private static List<JsonElement> Days(JsonElement recovery) => [.. recovery.GetProperty("days").EnumerateArray()];

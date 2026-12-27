@@ -217,4 +217,42 @@ public class TrainingRecapTests
         TrainingRecap.Lifecycle(recap, archived: false, RaceOutcome.Finished, RecoveryStatus.Paused).ShouldBe(JourneyLifecycle.Recovering);
         TrainingRecap.Lifecycle(recap, archived: true, RaceOutcome.Finished, RecoveryStatus.Completed).ShouldBe(JourneyLifecycle.Recovered);
     }
+
+    // Ten weeks of four 10 km runs, 40 km a week, then race week.
+    private static readonly DateOnly LongRace = Start.AddDays(75);
+    private static readonly IReadOnlyList<PlanWeek> FortyAWeek =
+    [
+        .. Enumerable.Range(0, 11).Select(i => Week(i + 1, Start.AddDays(7 * i),
+            [.. new[] { 1, 3, 4, 6 }.Where(d => i < 10 || d == 1).Select(d => Run(Start.AddDays((7 * i) + d), d == 6 ? SessionType.LongRun : SessionType.Easy, 10))])),
+    ];
+
+    private static List<PlannedSession> FortyAWeekRuns => [.. FortyAWeek.SelectMany(w => w.Sessions)];
+
+    private static double? RecentKm(IEnumerable<RecapCheckIn> checkIns, IEnumerable<RecapRun>? runs = null) =>
+        TrainingRecap.Evaluate(Start, LongRace, FortyAWeek, checkIns, runs ?? [], LongRace.AddDays(1)).RecentWeeklyKm;
+
+    [Fact]
+    public void Prescribed_40_but_ran_30_a_week_is_30()
+    {
+        // Every run ticked as done, each 7.5 km of the 10 asked for: typed in by one runner, uploaded by another.
+        RecentKm(FortyAWeekRuns.Select(s => Done(s, km: 7.5))).ShouldBe(30);
+        RecentKm(FortyAWeekRuns.Select(s => Done(s)), FortyAWeekRuns.Select(s => new RecapRun(Guid.NewGuid(), s.Date, 7.5, ActivitySource.Upload))).ShouldBe(30);
+        // A skipped run is known to be nothing: three runs of 10 is 30 too.
+        RecentKm(FortyAWeekRuns.Select((s, i) => i % 4 == 0 ? Done(s) with { Status = CheckInStatus.Skipped } : Done(s, km: 10))).ShouldBe(30);
+    }
+
+    [Fact]
+    public void Without_enough_real_distances_there_is_no_weekly_figure_at_all()
+    {
+        // Ticks alone say a run happened, never how far.
+        RecentKm(FortyAWeekRuns.Select(s => Done(s))).ShouldBeNull();
+        RecentKm([]).ShouldBeNull();
+        // A synced run is never kept evidence.
+        RecentKm(FortyAWeekRuns.Select(s => Done(s)), FortyAWeekRuns.Select(s => new RecapRun(Guid.NewGuid(), s.Date, 7.5, ActivitySource.Strava))).ShouldBeNull();
+        // Three runs in four measured isn't enough. Nine in ten is, and the missing ones never add distance.
+        RecentKm(FortyAWeekRuns.Select((s, i) => Done(s, km: i % 4 == 0 ? null : 7.5))).ShouldBeNull();
+        RecentKm(FortyAWeekRuns.Select((s, i) => Done(s, km: i % 10 == 0 ? null : 7.5)))!.Value.ShouldBeInRange(26, 28);
+        // A plan too short to show a usual week says nothing.
+        Evaluate(TrainingRuns.Select(s => Done(s, km: 5)), Race.AddDays(1)).RecentWeeklyKm.ShouldBeNull();
+    }
 }

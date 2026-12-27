@@ -53,12 +53,17 @@ public sealed record TrainingRecapDto(
     bool RaceDatePassed,
     int SwappedRuns)
 {
+    /// <summary>What they really ran in an average recent week, only for the next plan's starting answers.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? RecentWeeklyKm { get; init; }
+
     public static TrainingRecapDto From(TrainingRecapResult r)
     {
         ArgumentNullException.ThrowIfNull(r);
         return new(r.ScheduledRuns, r.ConfirmedRuns, r.CutShortRuns, r.SkippedRuns, r.UnansweredRuns, r.Weeks, r.RunningDays,
             r.PlannedKmConfirmed, r.RecordedKm, r.RecordedRuns, r.LongestRecordedKm, r.LongestRecordedOn, r.LastTrainingDate,
-            r.AllConfirmed, r.TrainingEnded, r.RaceDatePassed, r.SwappedRuns);
+            r.AllConfirmed, r.TrainingEnded, r.RaceDatePassed, r.SwappedRuns)
+        { RecentWeeklyKm = r.RecentWeeklyKm };
     }
 }
 

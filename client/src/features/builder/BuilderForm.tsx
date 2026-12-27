@@ -307,7 +307,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
   const [creatingPlan] = useState(() => initial === null)
   const id = useId()
   const [draft, setDraft] = useState<Draft>(() => preset && !initial ? draftFor(preset, units, today) : draftFrom(initial, units, today))
-  const [moreOpen, setMoreOpen] = useState(() => hasMoreAnswers(draft, today) || MORE_FIELDS.some((field) => serverErrors[field]))
+  const [moreOpen, setMoreOpen] = useState(() => hasMoreAnswers(draft, today) || (!!preset && !initial) || MORE_FIELDS.some((field) => serverErrors[field]))
   const [clientErrors, setClientErrors] = useState<FieldErrors>({})
   // Changing an existing plan opens on the summary: every answer is already there.
   const [step, setStep] = useState(() => firstStepWith(serverErrors) ?? (initial ? LAST_STEP : 0))
@@ -556,7 +556,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
     
               {step === 0 && (
                 <>
-                  {preset && !initial && <p className="field-help">Your goal, days and distance are filled in from your last plan. Pick your next race, or keep this date as your own target.</p>}
+                  {preset && !initial && <p className="field-help">Your goal and training days are filled in from your last plan. Pick your next race, or keep this date as your own target.</p>}
                   <div className="choice-list" role="radiogroup" aria-label="Race" aria-describedby={errors.race ? 'race-error' : undefined}>
                     <label className="choice choice-other">
                       <input ref={manualChoiceRef} type="radio" name="race" value={OTHER} checked={draft.race === OTHER} onChange={() => pickRace(OTHER)} />
@@ -752,10 +752,14 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
                         value={draft.currentKm}
                         onChange={(e) => set('currentKm', e.target.value)}
                         aria-invalid={errors.currentKm ? true : undefined}
-                        aria-describedby={errors.currentKm ? 'km-error' : undefined}
+                        aria-describedby={errors.currentKm ? 'current-km-help km-error' : 'current-km-help'}
                         style={{ maxWidth: '10rem' }}
                       />
-                      <p className="field-help">Your plan starts from here and builds up gently.</p>
+                      <p className="field-help" id="current-km-help">
+                        {!preset || initial ? 'Your plan starts from here and builds up gently.'
+                          : preset.currentWeeklyKm ? 'This is about what you recorded each week before your race. Your next plan starts from here, so change it if it isn’t right.'
+                          : 'Too few of your runs had a distance to fill this in. Add a rough figure so your next plan doesn’t start too hard.'}
+                      </p>
                       <FieldError id="km-error" message={errors.currentKm} />
                     </div>
                     <fieldset className="field" style={{ border: 0, padding: 0 }}>

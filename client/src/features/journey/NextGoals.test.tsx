@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -74,10 +74,23 @@ describe('the plan that follows on', () => {
     const card = await screen.findByRole('region', { name: 'Your goal is ambitious' }, { timeout: 3000 })
     expect(card).toHaveTextContent('Time to preparePlenty')
     expect(asked[0]).toMatchObject({ goalTime: '04:00:00', recentResultKm: 42.195, distanceKm: 42.195, startOn: '2027-03-22' })
+    expect(screen.getByLabelText(/how far do you run a week now/)).toHaveValue('38.4')
+    expect(screen.getByLabelText(/how far do you run a week now/)).toHaveAccessibleDescription(/what you recorded each week before your race/)
     await user.click(within(card).getByText('Compare other goals'))
     await user.click(within(card).getByRole('button', { name: 'Choose 4:05:00, realistic' }))
     await user.click(screen.getByRole('button', { name: 'Build my plan' }))
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ goalSeconds: 14700, distanceKm: 42.195, currentWeeklyKm: 38.4, strengthDays: ['Monday'] }))
+  })
+
+  it.each([[], {}, null, { verdict: 'Stretch' }])('carries on without the goal check when its answer makes no sense: %j', async (answer) => {
+    let asked = 0
+    server.use(http.post('*/api/v1/plans/goal', () => { asked++; return HttpResponse.json(answer) }))
+    render(<BuilderForm races={{ kind: 'ready', races: [] }} onRetryRaces={vi.fn()} initial={null} preset={presetFor(data.goals!.recommended, data, '2027-02-25')} units="km" busy={false} serverErrors={{}} today="2027-02-25" onSubmit={vi.fn()} />)
+    const user = userEvent.setup()
+    for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(asked).toBe(1), { timeout: 3000 })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByRole('button', { name: 'Build my plan' })).toBeEnabled()
   })
 
   it('asks for a recent race when there is nothing to judge the goal by, and never stops the build', async () => {
@@ -87,6 +100,10 @@ describe('the plan that follows on', () => {
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.click(await screen.findByRole('button', { name: 'Add a recent race' }, { timeout: 3000 }))
     expect(screen.getByLabelText('A recent race or time trial')).toBeVisible()
+    // Nothing reliable to fill the distance in from: it's asked for, never guessed.
+    const distance = screen.getByLabelText(/how far do you run a week now/)
+    expect(distance).toHaveValue('')
+    expect(distance).toHaveAccessibleDescription(/Too few of your runs had a distance/)
     expect(screen.getByRole('button', { name: 'Build my plan' })).toBeEnabled()
   })
 })

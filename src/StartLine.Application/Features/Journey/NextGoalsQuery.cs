@@ -19,7 +19,7 @@ namespace StartLine.Application.Features.Journey;
 public sealed record NextGoalsDto(string? RaceName = null, double? DistanceKm = null, TimeSpan? FinishTime = null, DateOnly? RaceDate = null,
     NextChapterGoals? Goals = null, NextPlanDefaultsDto? Defaults = null);
 
-/// <param name="CurrentWeeklyKm">What they ran in an average week of the last plan, from the runs they confirmed.</param>
+/// <param name="CurrentWeeklyKm">What they recorded in an average week shortly before the race, never what the plan asked for. Null when too few runs have a distance: the runner is asked instead.</param>
 public sealed record NextPlanDefaultsDto(IReadOnlyList<DayOfWeek> RunDays, DayOfWeek LongRunDay, IReadOnlyList<DayOfWeek> StrengthDays, Experience Experience, double? CurrentWeeklyKm);
 
 public sealed record GetNextGoalsQuery : IRequest<NextGoalsDto>;
@@ -56,16 +56,10 @@ internal sealed class GetNextGoalsHandler(IApplicationDbContext db, CurrentRunne
             var goals = NextGoals.For(new(km, result.FinishTime!.Value, result.RaceDate, plan?.Inputs.Experience ?? Experience.Regular, durability ?? EnduranceStatus.Unknown), today);
             var name = !string.IsNullOrEmpty(result.EventName) ? result.EventName
                 : chapter?.RaceName ?? (plan?.Inputs.RaceSlug is { } slug ? catalogue.FindBySlug(slug)?.Name : null) ?? plan?.Name;
-            return new(name, km, result.FinishTime, result.RaceDate, goals, plan is null ? null : Defaults(plan, chapter));
+            return new(name, km, result.FinishTime, result.RaceDate, goals, plan is null ? null : new(plan.Inputs.RunDays, plan.Inputs.LongRunDay, plan.Inputs.StrengthDays, plan.Inputs.Experience,
+                chapter?.Training.RecentWeeklyKm));
         }
 
         return new();
-    }
-
-    private static NextPlanDefaultsDto Defaults(SavedPlan plan, PlanChapterDto? chapter)
-    {
-        var training = chapter?.Training;
-        var weekly = training is { Weeks: > 0, PlannedKmConfirmed: > 0 } ? Math.Round(training.PlannedKmConfirmed / training.Weeks, 1) : (double?)null;
-        return new(plan.Inputs.RunDays, plan.Inputs.LongRunDay, plan.Inputs.StrengthDays, plan.Inputs.Experience, weekly);
     }
 }

@@ -20,7 +20,9 @@ describe('holidays while creating a plan', () => {
     await user.click(screen.getByRole('button', { name: 'Change days' }))
     await user.click(screen.getByRole('button', { name: 'Add a holiday' }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByText('Choose both dates for each holiday, or remove it.')).toBeVisible()
+    const problem = 'Choose both dates for each holiday, or remove it.'
+    expect(screen.getByRole('alert')).toHaveTextContent(problem)
+    expect(screen.getAllByText(problem)).toHaveLength(2)
     fireEvent.change(screen.getByLabelText('First day away'), { target: { value: '2026-12-20' } })
     fireEvent.change(screen.getByLabelText('Back to training on'), { target: { value: '2026-12-28' } })
     await user.click(screen.getByRole('button', { name: 'Continue' }))

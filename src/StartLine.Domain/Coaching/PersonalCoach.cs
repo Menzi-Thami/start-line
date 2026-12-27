@@ -98,6 +98,15 @@ public sealed record PersonalWeekInput(
     /// <summary>Check-ins for the reviewed week. Missing feedback is unknown, never a failure.</summary>
     public IReadOnlyList<PersonalFeedback> Feedback { get; init; } = [];
 
+    /// <summary>
+    /// What was planned on each day up to the end of the reviewed week, when the runner changed plans in that time: each
+    /// day from the plan they were on. Null when <see cref="Plan"/> was the only one.
+    /// </summary>
+    public IReadOnlyList<PrivateSession>? PastSessions { get; init; }
+
+    /// <summary>Part of the reviewed week was run on an earlier plan: it can ease this plan, never earn quicker paces on it.</summary>
+    public bool PlanChanged { get; init; }
+
     /// <summary>The Monday of the week the review prepares: the week after the one reviewed.</summary>
     public DateOnly TargetWeek => WeekStart.AddDays(7);
 }
@@ -148,6 +157,9 @@ public sealed record PersonalWeekReview(DateOnly WeekStart, PersonalVerdict Verd
     /// <summary>How the weekly engine decided, as a reason code (rules_only, provider_used, timeout, …). Null before the engine.</summary>
     public string? WeeklyOutcome { get; init; }
 
+    /// <summary>The first day the week was compared with, when earlier plans were read too. Null when only this plan was.</summary>
+    public DateOnly? PlannedFrom { get; init; }
+
     /// <summary>The Monday of the week the suggestion is for.</summary>
     public DateOnly TargetWeek => WeekStart.AddDays(7);
 }
@@ -196,12 +208,13 @@ public static class PersonalCoach
     {
         ArgumentNullException.ThrowIfNull(input);
         var weekEnd = input.WeekStart.AddDays(6);
-        var planned = input.Plan.Sessions.Where(s => s.Type != SessionType.Strength && s.Date >= input.WeekStart && s.Date <= weekEnd)
+        var written = input.PastSessions ?? input.Plan.Sessions;
+        var planned = written.Where(s => s.Type != SessionType.Strength && s.Date >= input.WeekStart && s.Date <= weekEnd)
             .OrderBy(s => s.Date).ToList();
         var runsByDate = input.Runs.Where(r => r.Date >= input.WeekStart && r.Date <= weekEnd)
             .GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.ToList());
         var plannedDates = planned.Select(s => s.Date).ToHashSet();
-        var planStart = input.Plan.Sessions.Select(s => s.Date).DefaultIfEmpty(input.WeekStart).Min();
+        var planStart = written.Select(s => s.Date).DefaultIfEmpty(input.WeekStart).Min();
         var flags = new List<string>();
         var wins = new List<string>();
         var outcomes = new List<SessionOutcome>();
@@ -346,12 +359,14 @@ public static class PersonalCoach
             Math.Round(acute), Math.Round(chronic), ratio is null ? null : Math.Round(ratio.Value, 2), restingChange is null ? null : Math.Round(restingChange.Value, 1),
             hrvOff, sleep is null ? null : Math.Round(sleep.Value, 1), easyNow, easyBefore);
         var onPaceWork = outcomes.Any(o => o is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } held } && held >= WorkShareHeld * o.WorkMinutesPlanned.Value);
-        var progress = verdict == PersonalVerdict.Progress && onPaceWork && harder.Count == 0
+        var progress = verdict == PersonalVerdict.Progress && !input.PlanChanged && onPaceWork && harder.Count == 0
             && (feltEasyOnPace || (input.Previous is { Verdict: PersonalVerdict.Progress } previousGood && previousGood.Change.Kind != CoachChangeKind.Paces));
         var change = Decide(input, verdict, ease, timeTrial, progress, harder.Count > 0 || pain.Count > 0 || verdict == PersonalVerdict.Ease);
         return ForDisplay(new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial)
         {
             Suggestion = change.Kind == CoachChangeKind.None ? CoachSuggestionStatus.None : CoachSuggestionStatus.Pending,
+            PlannedFrom = input.PastSessions is null ? null : planStart,
+            EvidenceNotes = input.PlanChanged ? ["You changed plans during this week. Each run is compared with the plan you were on that day."] : [],
         }, input.Plan);
     }
 
@@ -361,7 +376,7 @@ public static class PersonalCoach
     /// </summary>
     public static PersonalWeekReview ForDisplay(PersonalWeekReview review, PrivatePrescription plan)
     {
-        var start = plan.Sessions.Select(s => s.Date).DefaultIfEmpty(review.WeekStart).Min();
+        var start = review.PlannedFrom ?? plan.Sessions.Select(s => s.Date).DefaultIfEmpty(review.WeekStart).Min();
         var unknownDistance = review.Sessions.Where(s => s.DoneKm <= 0 && (s.ShareAboveCap is not null || s.WorkMinutesAtPace is not null)).ToList();
         var unsupported = review.Sessions.Where(s => s.DoneOn is { } day && !CanMove(day, s.DoneKm, s.PlannedKm, start))
             .Concat(unknownDistance).Distinct().ToList();

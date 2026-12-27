@@ -321,6 +321,46 @@ public class PersonalCoachTests
         next.GetProperty("changes").GetArrayLength().ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(20, 3)]   // replaced after the Sunday run: the whole week was run on the first plan
+    [InlineData(6, 2)]    // replaced before it: Sunday belongs to the new plan, which starts on Monday
+    public async Task A_week_is_compared_with_the_plan_of_each_day_when_the_plan_was_replaced(int replacedAtHour, int planned)
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Data.WellRecovered = true;
+        var sunday = new DateTimeOffset(2026, 10, 18, 0, 0, 0, TimeSpan.Zero);
+        factory.Data.Originals = [new ActivityRecording(sunday.AddHours(8), ActivityKind.Run,
+            [.. Enumerable.Range(0, 201).Select(i => new ActivitySample(TimeSpan.FromSeconds(i * 10), i * 30, null, 140))], DeviceTotals.None)];
+        (await owner.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/check-ins/2026-10-15/Easy"), new { status = "Done", effort = 8 })).EnsureSuccessStatusCode();
+
+        factory.Time.SetUtcNow(sunday.AddHours(replacedAtHour));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var plan = await db.SavedPlans.SingleAsync(p => p.Id == planId);
+            var monday = new DateOnly(2026, 10, 19);
+            var later = SavedPlan.CreatePrivate(ownerId, "Synthetic replacement", plan.Inputs with { PlanFrom = monday },
+                plan.Prescription! with { Sessions = [.. plan.Prescription!.Sessions.Where(s => s.Date >= monday)] });
+            plan.Archive();
+            await db.SaveChangesAsync();
+            db.SavedPlans.Add(later);
+            await db.SaveChangesAsync();
+        }
+
+        factory.Time.SetUtcNow(MondayMorning);
+        (await RunDue(factory)).ShouldBeTrue();
+        var latest = (await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("latest");
+        latest.GetProperty("signals").GetProperty("runsPlanned").GetInt32().ShouldBe(planned);
+        latest.GetProperty("signals").GetProperty("runsDone").GetInt32().ShouldBe(planned);
+        latest.GetProperty("signals").GetProperty("doneKm").GetDouble().ShouldBe(18);
+        latest.GetProperty("evidenceNotes").EnumerateArray().ShouldContain(n => n.GetString()!.StartsWith("You changed plans during this week.", StringComparison.Ordinal));
+        latest.GetProperty("evidenceNotes").EnumerateArray().ShouldNotContain(n => n.GetString()!.StartsWith("This plan covers only part", StringComparison.Ordinal));
+        // The effort logged on the first plan still counts.
+        latest.GetProperty("flags").EnumerateArray().ShouldContain(f => f.GetString()!.StartsWith("Effort on Thu 15 Oct", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Off_unless_switched_on_and_outside_sunday_evening_and_monday_morning_it_does_nothing()
     {

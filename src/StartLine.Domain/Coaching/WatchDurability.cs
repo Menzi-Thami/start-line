@@ -91,7 +91,7 @@ public static class WatchDurability
     /// <summary>The week's long run: the one planned as such, or, on days this plan doesn't cover, the longest that isn't a quality session.</summary>
     private static LongRun? LongRunOf(IEnumerable<PersonalRun> week, WeeklyEvidence evidence)
     {
-        PrivateSession? PlannedOn(DateOnly date) => evidence.Plan.Sessions.FirstOrDefault(s => s.Date == date && s.Type != SessionType.Strength);
+        PrivateSession? PlannedOn(DateOnly date) => evidence.Written.FirstOrDefault(s => s.Date == date && s.Type != SessionType.Strength);
         var longestFirst = week.OrderByDescending(r => r.Kilometres).ToList();
         var run = longestFirst.FirstOrDefault(r => PlannedOn(r.Date) is { } s && WeeklyAssessments.IsLong(s.Type))
             ?? longestFirst.FirstOrDefault(r => PlannedOn(r.Date) is null && Minutes(r) >= UnplannedLongRunMinutes && !IsQuality(r, evidence.Plan));

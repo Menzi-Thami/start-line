@@ -1347,6 +1347,11 @@ export function App() {
                 coach={savedOnScreen && checkIns.ready ? { today, units, get: checkIns.get, synced: stravaCompletions.get, pendingFor: session => checkIns.pending.some(item => item.key === `${session.date}|${session.type}`), save: checkIns.save, remove: checkIns.remove, entries: checkIns.entries, adjustments: {
                   reviewRemaining: async (reported) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to review your week.'); return api.me.reviewRemainingWeek(token, savedOnScreen, reported) },
                   applyRemaining: async (proposalToken, reported) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to update your week.'); const result = await api.me.applyRemainingWeek(token, savedOnScreen, proposalToken, reported); setPlan({ ...plan, plan: result.proposed }) },
+                  focus: async (proposalToken, recovery) => {
+                    const token = await auth.getToken()
+                    if (!token) throw new Error('Sign in again to review your training.')
+                    return api.me.coachingFocus(token, savedOnScreen, proposalToken, recovery)
+                  },
                   review: async (recovery) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to review your training.'); return api.me.reviewCoaching(token, savedOnScreen, recovery) },
                   apply: async (proposalToken, recovery) => {
                     const token = await auth.getToken(); if (!token) throw new Error('Sign in again to update your training.')

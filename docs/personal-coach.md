@@ -34,8 +34,7 @@ review the training week that is ending and prepare the next one. On Sunday it w
 has synced, so a run that isn't in yet is never read as missed; Monday 00:00–11:59 catches up whatever Sunday couldn't.
 
 1. Reads the runner's runs (with their samples), resting heart rate, HRV status and sleep for that week and the four
-   before it, from Garmin's Personal API with the runner's own personal key (`GarminPersonalApi`). Nothing from Garmin is
-   stored: run files are read and dropped. It also reads the week's check-ins for the plan (effort and pain only).
+   before it, from Garmin's Personal API with the runner's own personal key (`GarminPersonalApi`). The configured private owner with weekly plans enabled keeps summaries and splits from readable originals for the reviewed week after review succeeds. The importer applies heart-rate consent, matches the active plan and replaces duplicate Strava cache entries without copying their metrics. Raw files, GPS routes and prior lookback weeks are not archived. Diagnostics do not save activities. A missing or failed file can be uploaded manually. Deleting a saved run removes it from Taperday. It also reads the week's check-ins for the plan (effort and pain only).
 2. Scores the week (`Domain/Coaching/PersonalCoach.cs`, every threshold a named constant with a test in
    `PersonalCoachTests`):
    - each planned run done (a run a day early or late counts, two days for easy runs), over-distance flagged;

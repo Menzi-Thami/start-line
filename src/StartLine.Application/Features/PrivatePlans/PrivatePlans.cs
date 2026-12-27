@@ -15,7 +15,7 @@ using StartLine.Domain.Plans;
 namespace StartLine.Application.Features.PrivatePlans;
 
 public sealed record PrivateImportRequest(string Name, GeneratePlanQuery Baseline, PrivatePrescription Prescription);
-public sealed record PrivateImportPreviewDto(Guid ImportId, string Token, DateTimeOffset ExpiresAt, bool ReplacesCurrent, TrainingPlanDto Plan);
+public sealed record PrivateImportPreviewDto(Guid ImportId, string Token, DateTimeOffset ExpiresAt, bool ReplacesCurrent, TrainingPlanDto Plan, IReadOnlyList<string> Warnings);
 public sealed record PreviewPrivateImportCommand(PrivateImportRequest Import) : IRequest<PrivateImportPreviewDto>;
 public sealed record ActivatePrivateImportCommand(Guid ImportId, string Token, bool ConsentToReplace) : IRequest<Guid>;
 public sealed record PrivateGymCommand(Guid PlanId, Guid SessionId, bool Done, int? Effort) : IRequest<TrainingPlanDto>;
@@ -73,7 +73,7 @@ internal sealed class PreviewPrivateImportHandler(IApplicationDbContext db, Curr
         db.PrivatePlanImports.Add(draft);
         await db.SaveChangesAsync(cancellationToken);
         var preview = SavedPlan.CreatePrivate(runner.Id, draft.Name, inputs, input.Prescription);
-        return new(draft.Id, token, draft.ExpiresAt, active is not null, builder.Build(preview));
+        return new(draft.Id, token, draft.ExpiresAt, active is not null, builder.Build(preview), input.Prescription.PaceWarnings(baseline.RaceDistance.Kilometres));
     }
 }
 

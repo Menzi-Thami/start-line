@@ -42,7 +42,7 @@ Distance-based benchmarks, strides and recoveries can use effort alone instead o
 
 ## Owner preview and explicit activation
 
-Sign in as the enabled runner → Account → Data & privacy → Private prescription. Choose the mapped JSON file. Preview shows race, dates, weekly totals, every run/gym and recursive workout steps/pace bands. Check the explicit consent box, then **Make prescription current**. Cancel leaves the current plan intact. The app sends file contents and preview token only in authenticated request bodies; neither is put into URLs or storage.
+Sign in as the enabled runner → Account → Data & privacy → Private prescription. Choose the mapped JSON file. Preview shows race, dates, weekly totals, every run/gym and recursive workout steps/pace bands. It also points out paces that contradict each other (`warnings`): tempo overlapping interval pace and, from the marathon up, race pace that isn't slower than tempo. These never block an import. Check the explicit consent box, then **Make prescription current**. Cancel leaves the current plan intact. The app sends file contents and preview token only in authenticated request bodies; neither is put into URLs or storage.
 
 API sequence for an authorised private client:
 

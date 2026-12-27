@@ -7689,6 +7689,7 @@ export interface components {
             expiresAt: string;
             replacesCurrent: boolean;
             plan: components["schemas"]["TrainingPlanDto"];
+            warnings: string[];
         };
         PrivatePace: {
             zone: components["schemas"]["PaceZone"];

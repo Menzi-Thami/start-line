@@ -34,6 +34,9 @@ public static class Durability
     /// <summary>Finished means at least this share of the planned distance.</summary>
     public const double FinishedShare = 0.9;
 
+    /// <summary>The long run that shows durability for a race this long.</summary>
+    public static double LongEnoughFor(double raceKm) => Math.Min(LongEnoughKm, raceKm * ShareOfRace);
+
     /// <summary>Whether durability can decide a goal at this distance: the shorter the race, the less it does.</summary>
     public static bool Matters(DistanceCategory category) => category is not (DistanceCategory.FiveK or DistanceCategory.TenK);
 
@@ -49,7 +52,7 @@ public static class Durability
 
         var status = known.Count < RunsToJudge ? EnduranceStatus.Unknown
             : recent.Count(FellApart) >= FadingRuns ? EnduranceStatus.Fading
-            : finished.Count >= RunsToJudge && longest >= Math.Min(LongEnoughKm, race.Kilometres * ShareOfRace)
+            : finished.Count >= RunsToJudge && longest >= LongEnoughFor(race.Kilometres)
                 && recent.TakeLast(RunsToJudge).All(e => Finished(e) && !FellApart(e) && HeldUp(e)) ? EnduranceStatus.Durable
             : EnduranceStatus.Building;
         return new(status, finished.Count, Math.Round(longest, 1));

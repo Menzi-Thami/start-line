@@ -12,6 +12,26 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
     public const int CurrentSchemaVersion = 1;
     public const int MaxSessions = 800;
 
+    /// <summary>From this distance on, race pace belongs below tempo pace. Shorter races are run at tempo or faster.</summary>
+    public const double RacePaceBelowTempoFromKm = 42;
+
+    /// <summary>
+    /// Pace bands that contradict each other: worth a look before activating, never a reason to refuse a file. Call it on a
+    /// validated prescription.
+    /// </summary>
+    public IReadOnlyList<string> PaceWarnings(double raceKm)
+    {
+        PrivatePace Band(PaceZone zone) => Paces.Single(p => p.Zone == zone);
+        static string Say(PrivatePace p) => $"{Coaching.PersonalCoach.Clock(p.FastestSecondsPerKm)}–{Coaching.PersonalCoach.Clock(p.SlowestSecondsPerKm)}/km";
+        var (race, tempo, interval) = (Band(PaceZone.Race), Band(PaceZone.Tempo), Band(PaceZone.Interval));
+        var warnings = new List<string>();
+        if (raceKm >= RacePaceBelowTempoFromKm && race.FastestSecondsPerKm < tempo.SlowestSecondsPerKm)
+            warnings.Add($"Race pace ({Say(race)}) isn't slower than tempo pace ({Say(tempo)}). Over this distance it should be, so check your goal and these paces.");
+        if (tempo.FastestSecondsPerKm < interval.SlowestSecondsPerKm)
+            warnings.Add($"Tempo pace ({Say(tempo)}) overlaps interval pace ({Say(interval)}). Check both before you train by them.");
+        return warnings;
+    }
+
     public void Validate(TrainingPlan baseline, DateOnly today)
     {
         if (SchemaVersion != CurrentSchemaVersion || Sessions is not { Count: > 0 and <= MaxSessions } || Paces is null || Sessions.Any(s => s is null) || Paces.Any(p => p is null))

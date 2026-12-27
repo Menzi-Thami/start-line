@@ -2144,6 +2144,49 @@ a.menu-item {
   gap: var(--space-2);
 }
 
+.outlook > div,
+.outlook-factors,
+.outlook-options {
+  justify-self: stretch;
+}
+
+.outlook-factors {
+  display: grid;
+  margin: 0;
+}
+
+.outlook-factors div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.outlook-factors dt {
+  color: var(--ink-2);
+}
+
+.outlook-factors dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.outlook-options ul {
+  list-style: none;
+  padding: 0;
+  gap: 0;
+}
+
+.outlook-options li {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  border-top: 1px solid var(--line);
+}
+
 /* ---------- Replan from here: the rebuilt plan's banner, and the form that rebuilds it ---------- */
 .replan {
   display: grid;

@@ -6,21 +6,6 @@ namespace StartLine.Domain.Plans;
 
 public static partial class TrainingPlanGenerator
 {
-    // How much of its race time a full build can take off, by experience. A newer runner has more to gain.
-    private const double NewRunnerGain = 0.08;
-    private const double RegularRunnerGain = 0.05;
-    private const double ExperiencedRunnerGain = 0.03;
-
-    // Weeks of building that earn the whole gain; fewer weeks earn a share of it.
-    private const int FullBuildWeeks = 12;
-
-    // How much of the available gain a goal asks for: up to half is realistic, up to all of it a stretch, more is at risk.
-    private const double OnTrackShareOfGain = 0.5;
-    private const double StretchShareOfGain = 1.0;
-
-    // A more realistic goal for a runner whose goal is at risk asks for this share of the gain.
-    private const double RealisticGoalShareOfGain = 0.6;
-
     /// <summary>
     /// The coach's read on the goal as of <paramref name="asOf"/>: is it realistic, and why. One plan never gives two
     /// verdicts on the same goal, so this defers to what already judges one and adds a read only where nothing has:
@@ -50,7 +35,7 @@ public static partial class TrainingPlanGenerator
         var usualPeakKm = UsualPeakKm(p, profile);
         var kept = writtenPeakKm > 0 ? Math.Min(1, peakKm / writtenPeakKm) : 1;
         var buildWeeksLeft = plan.Weeks.Count(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && w.StartDate.AddDays(6) >= asOf);
-        var gain = GainFor(p.Experience) * Math.Min(1, buildWeeksLeft / (double)FullBuildWeeks) * kept;
+        var gain = GoalCheck.Gain(p.Experience, buildWeeksLeft) * kept;
 
         // The generator's own call, which the plan's own shape decides (a rebuild drops it and makes its own call below).
         var lowVolume = p.Replan is null && plan.Warnings.Any(w => w.Code == "low-volume");
@@ -75,6 +60,7 @@ public static partial class TrainingPlanGenerator
         GoalVerdict verdict;
         TimeSpan? suggested = null;
         TimeSpan? fitness = null;
+        var atLeast = AtLeast(profile, recent, calls, lowVolume);
         var reliable = profile.Category is not (DistanceCategory.Ultra or DistanceCategory.LongUltra);
 
         if (p.Replan is not null && plan.SuggestedGoal is { } slower && slower > p.GoalTime)
@@ -116,7 +102,7 @@ public static partial class TrainingPlanGenerator
             else if (fitness is { } today)
             {
                 // Recorded runs never say "aim higher" sooner than the coach does; a result given on day one can, as no coach has spoken yet.
-                (read, suggested) = PaceVerdict(p, profile, today, gain, evidence!, buildWeeksLeft, canAimHigher: recorded is null && SaysEnough(profile, recent, calls), reasons);
+                (read, suggested) = PaceVerdict(p, profile, today, gain, atLeast, evidence!, buildWeeksLeft, canAimHigher: recorded is null && SaysEnough(profile, recent, calls), reasons);
             }
             else if (recent is null && !adjusted)
             {
@@ -134,7 +120,24 @@ public static partial class TrainingPlanGenerator
             (verdict, suggested) = (GoalVerdict.Stretch, null);
         }
 
-        return new GoalOutlook(verdict, Summary(verdict, p.GoalTime, suggested, adjusted, lowVolume), reasons, verdict is GoalVerdict.AheadOfGoal or GoalVerdict.AtRisk ? suggested : null, fitness);
+        // Fitness on record even when a rule above spoke first, so the size of the ask is always judged the same way.
+        var known = !reliable ? null : fitness ?? calls.LastOrDefault(c => c.Fitness is not null)?.Fitness;
+        var feasibility = known is { } now ? GoalCheck.Classify(now, p.GoalTime, gain, atLeast) : GoalFeasibility.InsufficientEvidence;
+        feasibility = verdict switch
+        {
+            GoalVerdict.AheadOfGoal => GoalFeasibility.Comfortable,
+            // A rebuild with too little time left is a big ask even for a runner whose pace isn't known.
+            GoalVerdict.AtRisk when feasibility < GoalFeasibility.Aggressive => GoalFeasibility.Aggressive,
+            GoalVerdict.Stretch when lowVolume && feasibility == GoalFeasibility.InsufficientEvidence => GoalFeasibility.Ambitious,
+            _ => feasibility,
+        };
+        return new GoalOutlook(verdict, Summary(verdict, feasibility, p.GoalTime, suggested, adjusted, lowVolume), reasons, verdict is GoalVerdict.AheadOfGoal or GoalVerdict.AtRisk ? suggested : null, fitness)
+        {
+            Feasibility = feasibility,
+            Factors = Factors(p, profile, plan, calls, recent, known, gain, buildWeeksLeft, usualPeakKm, asOf),
+            Options = known is { } today2 ? GoalCheck.Options(p.RaceDistance, today2, gain, atLeast, p.GoalTime) : [],
+            Steps = reliable ? Steps(p, profile, plan, calls, recent, kept, lowVolume, feasibility, asOf) : [],
+        };
     }
 
     /// <summary>
@@ -143,13 +146,104 @@ public static partial class TrainingPlanGenerator
     /// </summary>
     private static bool SaysEnough(PlanProfile profile, RecentResult? recent, IReadOnlyList<CoachDecision> calls) =>
         profile.Category != DistanceCategory.Marathon
-        || recent?.Distance.Kilometres >= FarEnoughForAMarathonKm
+        || recent?.Distance.Kilometres >= GoalCheck.FarEnoughForAMarathonKm
         || calls.LastOrDefault(c => c.Durability is not null)?.Durability is EnduranceStatus.Building or EnduranceStatus.Durable;
 
-    private const double FarEnoughForAMarathonKm = 10;
+    /// <summary>
+    /// What besides pace holds a goal back. It can make a goal ambitious at most: only pace, or a rebuild without the time,
+    /// ever says a goal is too much.
+    /// </summary>
+    private static GoalFeasibility AtLeast(PlanProfile profile, RecentResult? recent, IReadOnlyList<CoachDecision> calls, bool lowVolume)
+    {
+        var fading = Durability.Matters(profile.Category) && calls.LastOrDefault(c => c.Durability is not null)?.Durability == EnduranceStatus.Fading;
+        var struggling = calls.Count >= 2 && calls.TakeLast(2).All(c => c.Verdict is CoachVerdict.Struggling or CoachVerdict.Hurting);
+        return lowVolume || fading || struggling ? GoalFeasibility.Ambitious
+            : SaysEnough(profile, recent, calls) ? GoalFeasibility.Comfortable
+            // Recorded runs carry no distance with them, so a marathon runner without long runs to show for it isn't there yet either.
+            : GoalFeasibility.Realistic;
+    }
+
+    private static List<GoalFactor> Factors(PlanParameters p, PlanProfile profile, TrainingPlan plan, List<CoachDecision> calls, RecentResult? recent,
+        TimeSpan? fitness, double gain, int buildWeeksLeft, double usualPeakKm, DateOnly asOf)
+    {
+        List<GoalFactor> factors = [];
+        if (fitness is { } today)
+        {
+            factors.Add(new(GoalFactorKind.Speed, GoalCheck.Classify(today, p.GoalTime, gain) switch
+            {
+                GoalFeasibility.Comfortable => GoalFactorLevel.Strong,
+                GoalFeasibility.Realistic => GoalFactorLevel.Good,
+                GoalFeasibility.Ambitious => GoalFactorLevel.Developing,
+                _ => GoalFactorLevel.NeedsWork,
+            }));
+        }
+
+        // Where the build has got to, or before the first full week, what the runner says they run now.
+        var reached = calls.Count == 0 ? null : plan.Weeks.LastOrDefault(w => w.StartDate.AddDays(7) <= asOf && !w.IsCutback)?.PlannedKm;
+        if ((reached ?? p.CurrentWeeklyKm) is { } km && usualPeakKm > 0)
+        {
+            factors.Add(new(GoalFactorKind.WeeklyDistance, (km / usualPeakKm) switch
+            {
+                >= 0.8 => GoalFactorLevel.Strong,
+                >= 0.6 => GoalFactorLevel.Good,
+                >= 0.4 => GoalFactorLevel.Developing,
+                _ => GoalFactorLevel.NeedsWork,
+            }));
+        }
+
+        if (Durability.Matters(profile.Category) && calls.LastOrDefault(c => c.Durability is not null)?.Durability is { } endurance and not EnduranceStatus.Unknown)
+        {
+            factors.Add(new(GoalFactorKind.Endurance, endurance switch
+            {
+                EnduranceStatus.Durable => GoalFactorLevel.Strong,
+                EnduranceStatus.Building => GoalFactorLevel.Developing,
+                _ => GoalFactorLevel.NeedsWork,
+            }));
+        }
+
+        if (recent is not null && recent.Distance.Kilometres >= p.RaceDistance.Kilometres * 0.95)
+        {
+            factors.Add(new(GoalFactorKind.RaceExperience, GoalFactorLevel.Strong));
+        }
+
+        // Only a question before training starts: once it has, the time left shrinks for everyone.
+        if (calls.Count == 0)
+        {
+            factors.Add(new(GoalFactorKind.PreparationTime, buildWeeksLeft >= GoalCheck.FullBuildWeeks ? GoalFactorLevel.Good
+                : buildWeeksLeft >= 8 ? GoalFactorLevel.Developing : GoalFactorLevel.NeedsWork));
+        }
+        else
+        {
+            factors.Add(new(GoalFactorKind.Consistency, StrongWeeks.Enough(calls) ? GoalFactorLevel.Strong
+                : calls[^1].Verdict is CoachVerdict.Thriving or CoachVerdict.OnTrack ? GoalFactorLevel.Good
+                : calls[^1].Verdict == CoachVerdict.NotEnoughToGoOn ? GoalFactorLevel.NeedsWork : GoalFactorLevel.Developing));
+        }
+
+        return factors;
+    }
+
+    /// <summary>How today's goal looked at the start and after each of the coach's calls, one step for each change.</summary>
+    private static List<GoalStep> Steps(PlanParameters p, PlanProfile profile, TrainingPlan plan, List<CoachDecision> calls, RecentResult? recent,
+        double kept, bool lowVolume, GoalFeasibility now, DateOnly asOf)
+    {
+        List<GoalStep> steps = [];
+        void Add(DateOnly from, TimeSpan? fitness, IReadOnlyList<CoachDecision> soFar)
+        {
+            if (fitness is not { } then) return;
+            var weeks = plan.Weeks.Count(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && w.StartDate.AddDays(6) >= from);
+            var kind = GoalCheck.Classify(then, p.GoalTime, GoalCheck.Gain(p.Experience, weeks) * kept, AtLeast(profile, recent, soFar, lowVolume));
+            if (steps.Count == 0 || steps[^1].Feasibility != kind) steps.Add(new(from, kind));
+        }
+
+        if (calls.Count == 0) return steps;
+        if (recent is not null) Add(plan.StartDate, Fitness.Estimate(p.RaceDistance, plan.StartDate.AddDays(1), [new Effort(recent.Date, recent.Distance.Kilometres * 1000, recent.Time)]), []);
+        for (var i = 0; i < calls.Count; i++) Add(calls[i].WeekStart, calls[i].Fitness, [.. calls.Take(i + 1)]);
+        if (now != GoalFeasibility.InsufficientEvidence && steps.Count > 0 && steps[^1].Feasibility != now) steps.Add(new(asOf, now));
+        return steps.Count > 1 ? steps : [];
+    }
 
     private static (GoalVerdict Verdict, TimeSpan? Suggested) PaceVerdict(
-        PlanParameters p, PlanProfile profile, TimeSpan fitness, double gain, string evidence, int buildWeeksLeft, bool canAimHigher, List<OutlookReason> reasons)
+        PlanParameters p, PlanProfile profile, TimeSpan fitness, double gain, GoalFeasibility atLeast, string evidence, int buildWeeksLeft, bool canAimHigher, List<OutlookReason> reasons)
     {
         var need = (fitness.TotalSeconds - p.GoalTime.TotalSeconds) / fitness.TotalSeconds;
         var reach = TimeSpan.FromSeconds(fitness.TotalSeconds * (1 - gain));
@@ -168,21 +262,21 @@ public static partial class TrainingPlanGenerator
         if (need <= -FasterGoalMargin)
         {
             var higher = RoundedGoal(fitness, profile);
-            return canAimHigher && higher < p.GoalTime ? (GoalVerdict.AheadOfGoal, higher) : (GoalVerdict.OnTrack, null);
+            return canAimHigher && higher < p.GoalTime ? (GoalVerdict.AheadOfGoal, higher) : (atLeast >= GoalFeasibility.Ambitious ? GoalVerdict.Stretch : GoalVerdict.OnTrack, null);
         }
 
-        var share = gain <= 0.001 ? (need > 0 ? double.PositiveInfinity : 0) : Math.Max(0, need) / gain;
-        if (share <= OnTrackShareOfGain)
+        var kind = GoalCheck.Classify(fitness, p.GoalTime, gain, atLeast);
+        if (kind <= GoalFeasibility.Realistic)
         {
             return (GoalVerdict.OnTrack, null);
         }
 
-        if (share <= StretchShareOfGain)
+        if (kind == GoalFeasibility.Ambitious)
         {
             return (GoalVerdict.Stretch, null);
         }
 
-        var realistic = RoundedUp(TimeSpan.FromSeconds(fitness.TotalSeconds * (1 - gain * RealisticGoalShareOfGain)), profile);
+        var realistic = RoundedUp(TimeSpan.FromSeconds(fitness.TotalSeconds * (1 - gain * GoalCheck.RealisticShareOfGain)), profile);
         return (GoalVerdict.AtRisk, realistic > p.GoalTime ? realistic : null);
     }
 
@@ -209,26 +303,26 @@ public static partial class TrainingPlanGenerator
             : new("build-enough", $"The plan builds to {Km(peakKm)} a week at its peak, {share} of the {Km(usualPeakKm)} {WithArticle(race)} usually needs: enough.");
     }
 
-    private static string Summary(GoalVerdict verdict, TimeSpan goal, TimeSpan? suggested, bool adjusted, bool lowVolume) => verdict switch
+    private static string Summary(GoalVerdict verdict, GoalFeasibility feasibility, TimeSpan goal, TimeSpan? suggested, bool adjusted, bool lowVolume) => verdict switch
     {
         GoalVerdict.AheadOfGoal =>
             $"You look fitter than {Clock(goal)} asks for. Around {Clock(suggested!.Value)} looks achievable: aim for it if you'd like the plan to ask more of you.",
+        GoalVerdict.OnTrack when feasibility == GoalFeasibility.InsufficientEvidence =>
+            $"Your plan still has the training {Clock(goal)} needs. Add a recent result and I can tell you whether the time itself is realistic.",
+        GoalVerdict.OnTrack when feasibility == GoalFeasibility.Comfortable => $"{Clock(goal)} is comfortably within reach on how you’re running now.",
         GoalVerdict.OnTrack when adjusted => $"{Clock(goal)} is still realistic after the changes.",
         GoalVerdict.OnTrack => $"{Clock(goal)} looks realistic for this race.",
-        GoalVerdict.Stretch => $"{Clock(goal)} is a stretch: possible, but it needs most of the training to go to plan.",
+        GoalVerdict.Stretch => $"{Clock(goal)} is ambitious: possible, but it needs most of the training to go to plan.",
         GoalVerdict.AtRisk when suggested is { } realistic =>
-            $"{Clock(goal)} is unlikely on this plan. {Clock(realistic)} is a more realistic goal. Your plan keeps your goal until you change it.",
-        GoalVerdict.AtRisk => $"{Clock(goal)} is unlikely on this plan. More weeks, or a more forgiving goal, would help.",
+            $"{Ask(goal, feasibility)} {Clock(realistic)} is a more realistic goal. Your plan keeps your goal until you change it.",
+        GoalVerdict.AtRisk => $"{Ask(goal, feasibility)} More weeks, or a more forgiving goal, would help.",
         _ when lowVolume => $"The plan is built for {Clock(goal)}, but the build is thin for this race.",
         _ => $"The plan is built for {Clock(goal)} and has the time and distance this race needs. Add a recent result and I can tell you whether the time itself is realistic.",
     };
 
-    private static double GainFor(Experience experience) => experience switch
-    {
-        Experience.New => NewRunnerGain,
-        Experience.Experienced => ExperiencedRunnerGain,
-        _ => RegularRunnerGain,
-    };
+    private static string Ask(TimeSpan goal, GoalFeasibility feasibility) => feasibility == GoalFeasibility.BigReach
+        ? $"{Clock(goal)} is a big reach from where you are now."
+        : $"{Clock(goal)} is aggressive: it asks for more than training usually brings in this time.";
 
     private static double BuildingPeakKm(TrainingPlan plan) =>
         plan.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak).Select(w => w.PlannedKm).DefaultIfEmpty().Max();

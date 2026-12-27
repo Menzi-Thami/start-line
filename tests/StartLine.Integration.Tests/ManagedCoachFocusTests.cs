@@ -54,6 +54,28 @@ public class ManagedCoachFocusTests
         body.ShouldNotContain("39.7");
     }
 
+    [Theory]
+    [InlineData("offline")]
+    [InlineData("timeout")]
+    [InlineData("limit")]
+    [InlineData("nonsense")]
+    public async Task A_provider_that_fails_still_leaves_the_runner_with_a_tip(string failure)
+    {
+        using var handler = new Handler(_ => failure switch
+        {
+            "offline" => throw new HttpRequestException("offline"),
+            "timeout" => throw new TaskCanceledException("timed out"),
+            "limit" => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
+        });
+        using var http = new HttpClient(handler);
+        var preview = Preview();
+        var result = await new ManagedCoachFocus(http, Settings(("StandardCoach:GeminiKey", "synthetic"))).ExplainAsync(preview, CancellationToken.None);
+        result.Assisted.ShouldBeFalse();
+        WeeklyFocus.Options(preview).ShouldContain(result.Tip);
+        handler.Sent.Count.ShouldBe(1);
+    }
+
     [Fact]
     public async Task Private_key_and_recovery_cases_never_trigger_requests()
     {

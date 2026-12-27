@@ -114,7 +114,7 @@ public class GoalOutlookTests
 
         outlook.Verdict.ShouldBe(GoalVerdict.Stretch);
         outlook.SuggestedGoal.ShouldBeNull();
-        outlook.Summary.ShouldContain("stretch");
+        outlook.Summary.ShouldContain("ambitious");
     }
 
     [Fact]
@@ -216,7 +216,9 @@ public class GoalOutlookTests
         var outlook = Assess(Marathon(replan: new PlanReplan(new DateOnly(2026, 12, 3), Setback.MissedTraining)), asOf: new DateOnly(2026, 12, 3));
 
         outlook.Verdict.ShouldBe(GoalVerdict.OnTrack);
-        outlook.Summary.ShouldContain("still realistic");
+        outlook.Feasibility.ShouldBe(GoalFeasibility.InsufficientEvidence);
+        outlook.Summary.ShouldContain("still has the training");
+        outlook.Summary.ShouldContain("Add a recent result");
         outlook.Reasons.ShouldContain(r => r.Code == "replanned" && r.Message.Contains("missed training") && r.Message.Contains("weeks remain"));
         outlook.Reasons.ShouldContain(r => r.Code == "build-kept");
     }

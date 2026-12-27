@@ -48,10 +48,23 @@ public sealed record TrainingRecapResult(
 {
     /// <summary>The day the last confirmed training run was run: when "every run done" was earned.</summary>
     public DateOnly? LastConfirmedDate { get; init; }
+
+    /// <summary>
+    /// What they really ran in an average week shortly before the race, for a next plan to start from. Null unless most of
+    /// those runs have a distance of their own: what the plan asked for is never a stand-in for what was run.
+    /// </summary>
+    public double? RecentWeeklyKm { get; init; }
 }
 
 public static class TrainingRecap
 {
+    /// <summary>How far back an average week looks, race week left out, and the fewest full weeks it can be read from.</summary>
+    public const int RecentWeeks = 8;
+    public const int FewestRecentWeeks = 4;
+
+    /// <summary>The share of those weeks' runs that must have a distance, or be marked skipped, before the average is trusted.</summary>
+    public const double ReliableShare = 0.8;
+
     /// <summary>Is this session a training run: anything but the race and strength.</summary>
     public static bool IsTrainingRun(SessionType type) => type is not (SessionType.Race or SessionType.Strength);
 
@@ -140,7 +153,22 @@ public static class TrainingRecap
             breakdown)
         {
             LastConfirmedDate = lastConfirmed,
+            RecentWeeklyKm = RecentWeeklyKm(startDate, raceDate, today, orderedWeeks, sessions, answers, recorded),
         };
+    }
+
+    /// <summary>A run with no distance adds nothing, so a gap in the record can only ever make the average lower.</summary>
+    private static double? RecentWeeklyKm(DateOnly startDate, DateOnly raceDate, DateOnly today, List<PlanWeek> weeks, List<PlannedSession> sessions,
+        Dictionary<(DateOnly Date, SessionType Type), RecapCheckIn> answers, List<Entry> recorded)
+    {
+        var full = weeks.Where(w => w.StartDate >= startDate && w.StartDate.AddDays(7) <= raceDate && w.StartDate.AddDays(7) <= today).TakeLast(RecentWeeks).ToList();
+        if (full.Count < FewestRecentWeeks) return null;
+        bool Inside(DateOnly d) => full.Any(w => d >= w.StartDate && d < w.StartDate.AddDays(7));
+        var measuredDays = recorded.Select(r => r.Date).ToHashSet();
+        var planned = sessions.Where(s => Inside(s.Date)).ToList();
+        var known = planned.Count(s => measuredDays.Contains(s.Date) || (answers.TryGetValue((s.Date, s.Type), out var a) && a.Status == CheckInStatus.Skipped));
+        var km = recorded.Where(r => Inside(r.Date)).Sum(r => r.Km);
+        return planned.Count > 0 && km > 0 && known >= planned.Count * ReliableShare ? Math.Round(km / full.Count, 1) : null;
     }
 
     /// <summary>

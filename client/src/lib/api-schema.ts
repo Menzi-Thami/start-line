@@ -1144,6 +1144,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/journey/next-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["NextGoalsDto"];
+                        "application/json": components["schemas"]["NextGoalsDto"];
+                        "text/json": components["schemas"]["NextGoalsDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/journey/races": {
         parameters: {
             query?: never;
@@ -4653,6 +4690,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plans/goal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GeneratePlanQuery"];
+                    "text/json": components["schemas"]["GeneratePlanQuery"];
+                    "application/*+json": components["schemas"]["GeneratePlanQuery"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["GoalOutlookDto"];
+                        "application/json": components["schemas"]["GoalOutlookDto"];
+                        "text/json": components["schemas"]["GoalOutlookDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans/calendar.ics": {
         parameters: {
             query?: never;
@@ -6178,12 +6280,69 @@ export interface components {
             runWalk?: null | components["schemas"]["RunWalkMode"];
             replanGoal?: null | string;
         };
+        GoalFactor: {
+            kind: components["schemas"]["GoalFactorKind"];
+            level: components["schemas"]["GoalFactorLevel"];
+        };
+        /** @enum {unknown} */
+        GoalFactorKind: "Speed" | "WeeklyDistance" | "Endurance" | "RaceExperience" | "PreparationTime" | "Consistency";
+        /** @enum {unknown} */
+        GoalFactorLevel: "NeedsWork" | "Developing" | "Good" | "Strong";
+        /** @enum {unknown} */
+        GoalFeasibility: "InsufficientEvidence" | "Comfortable" | "Realistic" | "Ambitious" | "Aggressive" | "BigReach";
+        GoalOption: {
+            goal: string;
+            feasibility: components["schemas"]["GoalFeasibility"];
+        };
+        GoalStep: {
+            /** Format: date */
+            from: string;
+            feasibility: components["schemas"]["GoalFeasibility"];
+        };
+        NextChapterGoals: {
+            recommended: components["schemas"]["NextGoal"];
+            sameDistance: components["schemas"]["NextGoal"][];
+            otherDistances: components["schemas"]["NextGoal"][];
+            /** Format: int32 */
+            weeks: number;
+            /** Format: date */
+            startOn: string;
+        };
+        NextGoal: {
+            /** Format: double */
+            distanceKm: number;
+            goal: string;
+            feasibility: components["schemas"]["GoalFeasibility"];
+            isMilestone: boolean;
+        };
+        NextGoalsDto: {
+            raceName?: null | string;
+            /** Format: double */
+            distanceKm?: null | number;
+            finishTime?: null | string;
+            /** Format: date */
+            raceDate?: null | string;
+            goals?: null | components["schemas"]["NextChapterGoals"];
+            defaults?: null | components["schemas"]["NextPlanDefaultsDto"];
+        };
+        NextPlanDefaultsDto: {
+            runDays: components["schemas"]["DayOfWeek"][];
+            longRunDay: components["schemas"]["DayOfWeek"];
+            strengthDays: components["schemas"]["DayOfWeek"][];
+            experience: components["schemas"]["Experience"];
+            /** Format: double */
+            currentWeeklyKm: null | number;
+        };
         GoalOutlookDto: {
             verdict: components["schemas"]["GoalVerdict"];
             summary: string;
             reasons: components["schemas"]["OutlookReasonDto"][];
             suggestedGoal: null | string;
             fitnessToday: null | string;
+            feasibility?: components["schemas"]["GoalFeasibility"];
+            factors?: null | components["schemas"]["GoalFactor"][];
+            options?: null | components["schemas"]["GoalOption"][];
+            steps?: null | components["schemas"]["GoalStep"][];
         };
         GoalReviewDto: {
             currentGoal: string;

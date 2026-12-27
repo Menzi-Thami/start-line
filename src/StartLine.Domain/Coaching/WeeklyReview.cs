@@ -9,7 +9,8 @@ public sealed record WeeklyReviewFacts(PlanWeek Target, PlanWeek Reviewed, Recov
 /// <summary>What the coach needs to know to choose the week's distance and long run. Without it, both stay as written.</summary>
 /// <param name="MostKm">The biggest week this race usually needs from this runner: distance never steps up past it.</param>
 /// <param name="RanKm">What they ran last week, and the week before: null when any of it is unknown.</param>
-public sealed record ProgressFacts(DistanceCategory Category, DateOnly RaceDate, double MostKm, EnduranceStatus Durability, double? RanKm = null, double? RanKmBefore = null);
+public sealed record ProgressFacts(DistanceCategory Category, DateOnly RaceDate, double MostKm, EnduranceStatus Durability, double? RanKm = null, double? RanKmBefore = null,
+    Experience Experience = Experience.Regular);
 
 /// <summary>The one part of training a strong runner's week steps up in. Never two at once.</summary>
 public enum StepUp { None, Distance, LongRun, Workout }
@@ -48,6 +49,7 @@ public static class WeeklyReview
                 Fitness = heldFitness,
                 PaceFactor = Math.Max(candidate.PaceFactor, previousFactor),
                 LongRun = LongRunFor(info, target, easing: true, last),
+                WeeklyKm = info is null || candidate.CutbackNow ? null : WeeklyMileage.Eased(target, reviewed),
                 Reasons = [.. candidate.Reasons, CoachReason.RecoveryFatigue]
             };
         var consecutive = StrongWeeks.Enough([.. previous.Where(c => c.WeekStart < candidate.WeekStart), candidate]);
@@ -63,6 +65,11 @@ public static class WeeklyReview
         {
             // Two short weeks running: the plan has drifted from the runner, so it restarts from where they are.
             km = WeeklyMileage.Down(info.RanKm, info.RanKmBefore, reviewed.PlannedKm);
+        }
+        else if (info is not null && candidate is { Verdict: CoachVerdict.Struggling, CutbackNow: false } && !candidate.Reasons.Contains(CoachReason.MissedVolume))
+        {
+            // The running itself was too much, so the next week asks for less. A week cut short by life only holds.
+            km = WeeklyMileage.Eased(target, reviewed);
         }
 
         var dose = step == StepUp.Workout ? Math.Max(1, candidate.DoseStep) : Math.Min(0, candidate.DoseStep);
@@ -97,7 +104,8 @@ public static class WeeklyReview
         ProgressFacts? info, PlanWeek target, PlanWeek reviewed, IReadOnlyList<RunEvidence> evidence, CoachDecision candidate, IReadOnlyList<CoachDecision> previous, bool volumeGrows)
     {
         if (info is null) return (!volumeGrows && candidate.DoseStep > 0 ? StepUp.Workout : StepUp.None, null);
-        var km = WeeklyMileage.Up(target.PlannedKm, reviewed.PlannedKm, info.MostKm);
+        var km = WeeklyMileage.Up(target.PlannedKm, reviewed.PlannedKm, info.MostKm,
+            WeeklyMileage.StepFor(StrongWeeks.InARow([.. previous.Where(c => c.WeekStart < candidate.WeekStart), candidate]), info.Durability, info.Experience, info.Category));
         var lastWasQuality = evidence.Any(e => WeeklyAssessments.IsLong(e.ActualType) && e.ActualType != SessionType.LongRun);
         var possible = new List<StepUp>(3);
         if (km is not null) possible.Add(StepUp.Distance);

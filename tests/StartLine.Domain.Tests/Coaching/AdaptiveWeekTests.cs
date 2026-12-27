@@ -63,7 +63,6 @@ public sealed class AdaptiveWeekTests
     }
 
     [Theory]
-    [InlineData(RecoveryReadiness.Tired, false, TrainingPhase.Build)]
     [InlineData(RecoveryReadiness.Unwell, false, TrainingPhase.Build)]
     [InlineData(RecoveryReadiness.NotReported, false, TrainingPhase.Build)]
     [InlineData(RecoveryReadiness.Ready, true, TrainingPhase.Build)]
@@ -74,6 +73,18 @@ public sealed class AdaptiveWeekTests
         call.WeeklyKm.ShouldBeNull();
         call.DoseStep.ShouldBeLessThanOrEqualTo(0);
         call.LongRun.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_tired_runner_or_a_week_that_was_too_much_gets_ten_percent_less()
+    {
+        Thriving(Facts(40, 42, recovery: RecoveryReadiness.Tired)).WeeklyKm.ShouldBe(36);
+        CoachDecision TooMuch(WeeklyReviewFacts facts, params CoachReason[] why) =>
+            WeeklyReview.Guide(new(Monday, CoachVerdict.Struggling, true, -1, false, why, Goal: Goal), GoodWeek, [Strong(1)], facts);
+        TooMuch(Facts(40, 42), CoachReason.FeltHarderThanPlanned).WeeklyKm.ShouldBe(36);
+        // A week cut short by life holds. A week already planned lighter isn't cut again.
+        TooMuch(Facts(40, 42), CoachReason.MissedVolume).WeeklyKm.ShouldBeNull();
+        TooMuch(Facts(40, 32, cutback: true), CoachReason.FeltHarderThanPlanned).WeeklyKm.ShouldBeNull();
     }
 
     private static CoachDecision Lighter(int weeksAgo) => CoachDecision.AsPlanned(Monday.AddDays(-7 * weeksAgo), CoachVerdict.OnTrack, CoachReason.LighterWeekDone);

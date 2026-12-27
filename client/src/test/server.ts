@@ -55,6 +55,9 @@ export const handlers = [
     lastPlanRequest.body = await request.json()
     return HttpResponse.json(planFixture)
   }),
+  // The wizard's read on the goal; nothing to judge it by, by default.
+  http.post('*/api/v1/plans/goal', () => HttpResponse.json({ verdict: 'NotAssessed', summary: 'Add a recent result to check this goal.', reasons: [], suggestedGoal: null, fitnessToday: null, feasibility: 'InsufficientEvidence', factors: [], options: [], steps: [] })),
+  http.get('*/api/v1/me/journey/next-goals', () => HttpResponse.json({})),
   // Signed-in views list uploaded runs; none by default. Tests that need runs override this.
   http.get('*/api/v1/me/activities', () => HttpResponse.json([])),
   http.get('*/api/v1/me/activities/bests', () => HttpResponse.json([])),

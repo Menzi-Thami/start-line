@@ -50,6 +50,7 @@ internal static class CoachWords
     private static string? Change(CoachDecision call) => call switch
     {
         { CutbackNow: true } => "This is an easier week: less running and no hard sessions.",
+        { HoldVolume: true, WeeklyKm: not null } when !call.Reasons.Contains(CoachReason.MissedVolume) => "Your distance eases by about 10% this week, then builds again from there.",
         { HoldVolume: true, WeeklyKm: not null } => "Your distance restarts from what you’ve been running, and builds again from there.",
         { HoldVolume: true, DoseStep: < 0 } => "This week stays at last week’s distance, with one smaller hard session instead of two.",
         { HoldVolume: true } => "This week stays at last week’s distance.",

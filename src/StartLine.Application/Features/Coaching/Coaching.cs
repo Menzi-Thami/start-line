@@ -176,7 +176,7 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
         var durability = Durability.Read(plan.RaceDistance, history.LongRuns).Status;
         var facts = new WeeklyReviewFacts(week, lastWeek, recovery, plan.GoalTime, additional, hurt, new ProgressFacts(plan.Category, plan.RaceDate,
             TrainingPlanGenerator.UsualPeakKm(plan.RaceDistance, saved.Inputs.RunDays.Count, saved.Inputs.Experience), durability,
-            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7)))));
+            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7))), saved.Inputs.Experience));
         var guided = WeeklyReview.Guide(call, evidence, calls, facts) with { Durability = durability };
 
         // Easy runs have a longest length, so a plan can have no room for more distance. The hard session steps up instead.

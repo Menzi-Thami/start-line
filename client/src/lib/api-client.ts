@@ -15,7 +15,9 @@ import type {
   BulkImport,
   CalendarLink,
   CoachingProposal,
+  GoalOutlook,
   GoalReview,
+  NextGoals,
   RemainingWeekProposal,
   RecoveryReadiness,
   Feeling,
@@ -243,6 +245,10 @@ export const api = {
   plan: (body: GeneratePlanRequest, signal?: AbortSignal) =>
     request<TrainingPlan>('/api/v1/plans', { method: 'POST', body: JSON.stringify(body), signal }),
 
+  /** How big an ask a goal is, before a plan is built for it. */
+  checkGoal: (body: GeneratePlanRequest, signal?: AbortSignal) =>
+    request<GoalOutlook>('/api/v1/plans/goal', { method: 'POST', body: JSON.stringify(body), signal }),
+
   predict: (fromKm: number, seconds: number, toKm: number, signal?: AbortSignal) => {
     const query = new URLSearchParams({ fromKm: String(fromKm), time: toTimeSpan(seconds), toKm: String(toKm) })
     return request<Prediction>(`/api/v1/predictions?${query}`, { signal })
@@ -421,6 +427,7 @@ export const api = {
     /** The running journey: past and current plans, achievements, race results, recovery and maintenance. */
     journey: {
       get: (token: string, page = 0) => request<Journey>(`/api/v1/me/journey${page ? `?page=${page}` : ''}`, { cache: 'no-store' }, token),
+      nextGoals: (token: string) => request<NextGoals>('/api/v1/me/journey/next-goals', { cache: 'no-store' }, token),
       races: (token: string) => request<RaceHistory>('/api/v1/me/journey/races', { cache: 'no-store' }, token),
       saveRace: (token: string, id: string, body: SaveRaceMemory) =>
         request<RaceMemory>(`/api/v1/me/journey/races/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }, token),

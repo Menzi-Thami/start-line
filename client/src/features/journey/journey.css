@@ -487,3 +487,11 @@
 .race-recording-suggestion { display: flex; gap: 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .race-recording-suggestion p { margin: .3rem 0; color: var(--ink-2); }
 .race-recording-suggestion .button { flex: 0 0 auto; }
+
+/* Goals after a race: one row each, the size of the ask in words at the end. */
+.next-goals { display: grid; gap: var(--space-3); justify-items: start; }
+.next-goals > * { margin: 0; }
+.next-goals .disclosure, .next-goal-list { justify-self: stretch; }
+.next-goal-list { border: 0; margin: 0; padding: 0; min-width: 0; }
+.next-goal { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-3); align-items: center; min-height: var(--tap); border-top: 1px solid var(--line); cursor: pointer; }
+.next-goal input { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }

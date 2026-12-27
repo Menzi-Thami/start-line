@@ -21,7 +21,7 @@ describe('the goal outlook', () => {
     ['NotAssessed', 'About your goal'],
     ['AheadOfGoal', 'You could aim higher'],
     ['OnTrack', 'Your goal looks realistic'],
-    ['Stretch', 'Your goal is a stretch'],
+    ['Stretch', 'Your goal is ambitious'],
     ['AtRisk', 'Your goal is at risk'],
   ])('says %s in words, not only in colour', (verdict, heading) => {
     render(<OutlookCard outlook={outlook({ verdict })} />)
@@ -77,5 +77,20 @@ describe('the goal outlook', () => {
     render(<OutlookCard outlook={outlook({ verdict: 'Stretch' })} onUseGoal={vi.fn()} />)
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['OnTrack', 'Comfortable', 'Your goal looks comfortable'],
+    ['OnTrack', 'InsufficientEvidence', 'Your plan still fits your goal'],
+    ['AtRisk', 'Aggressive', 'Your goal is aggressive'],
+    ['AtRisk', 'BigReach', 'Your goal is a big reach'],
+  ] as const)('names the size of the ask: %s, %s', (verdict, feasibility, heading) => {
+    render(<OutlookCard outlook={outlook({ verdict, feasibility })} />)
+    expect(screen.getByRole('region', { name: heading })).toBeInTheDocument()
+  })
+
+  it('shows how the goal has looked as training went on', () => {
+    render(<OutlookCard outlook={outlook({ feasibility: 'Realistic', steps: [{ from: '2026-11-02', feasibility: 'Aggressive' }, { from: '2026-11-23', feasibility: 'Realistic' }] })} />)
+    expect(screen.getByText(/How this goal has looked: aggressive from 2 Nov, realistic from 23 Nov/)).toBeInTheDocument()
   })
 })

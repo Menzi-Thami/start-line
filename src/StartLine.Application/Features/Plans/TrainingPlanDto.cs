@@ -62,12 +62,17 @@ public sealed record GoalOutlookDto(
     string Summary,
     IReadOnlyList<OutlookReasonDto> Reasons,
     TimeSpan? SuggestedGoal,
-    TimeSpan? FitnessToday)
+    TimeSpan? FitnessToday,
+    GoalFeasibility Feasibility = GoalFeasibility.InsufficientEvidence,
+    IReadOnlyList<GoalFactor>? Factors = null,
+    IReadOnlyList<GoalOption>? Options = null,
+    IReadOnlyList<GoalStep>? Steps = null)
 {
     public static GoalOutlookDto From(GoalOutlook outlook)
     {
         ArgumentNullException.ThrowIfNull(outlook);
-        return new(outlook.Verdict, outlook.Summary, [.. outlook.Reasons.Select(r => new OutlookReasonDto(r.Code, r.Message))], outlook.SuggestedGoal, outlook.FitnessToday);
+        return new(outlook.Verdict, outlook.Summary, [.. outlook.Reasons.Select(r => new OutlookReasonDto(r.Code, r.Message))], outlook.SuggestedGoal, outlook.FitnessToday,
+            outlook.Feasibility, outlook.Factors, outlook.Options, outlook.Steps);
     }
 }
 

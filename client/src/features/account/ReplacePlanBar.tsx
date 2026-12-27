@@ -36,7 +36,7 @@ export function ReplacePlanBar({ request, raceName, saved, onReplaced, onKeep }:
     try {
       const token = await auth.getToken()
       if (!token) throw new ApiError('Your sign-in has expired. Sign in again to carry on.', 401)
-      await api.me.savePlan(token, request, update ? saved.name : undefined, true, update ? saved.id : undefined)
+      await api.me.savePlan(token, request, update ? saved.name : undefined, true, update ? saved.id : undefined, undefined, update ? saved.answers : undefined)
       onReplaced()
     } catch (error) {
       setStatus({ kind: 'error', message: error instanceof Error ? error.message : 'That didn’t save. Try again.' })

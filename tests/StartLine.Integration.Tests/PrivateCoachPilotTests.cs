@@ -374,10 +374,26 @@ public partial class PrivateCoachPilotTests
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
         await Json(await Consent(owner.Client, true));
         await AddWatchReview(factory, owner, new DateOnly(2026, 10, 5));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            var today = DateOnly.FromDateTime(factory.Time.GetUtcNow().UtcDateTime);
+            foreach (var (garmin, km) in new[] { (true, 9), (false, 6) })
+            {
+                var start = new DateTimeOffset(today.AddDays(garmin ? -1 : -2).ToDateTime(new TimeOnly(6, 0)), TimeSpan.Zero);
+                db.Activities.Add(Domain.Activities.Activity.Record(owner.RunnerId, new(start, Domain.Activities.ActivityKind.Run, [new(TimeSpan.Zero, 0), new(TimeSpan.FromMinutes(km * 6), km * 1000)], Domain.Activities.DeviceTotals.None),
+                    DateOnly.FromDateTime(start.UtcDateTime), [], Domain.Activities.ActivityOrigin.Upload with { RecordedOnGarmin = garmin }));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
         (await Context(owner.Client)).GetProperty("latestReview").ValueKind.ShouldBe(JsonValueKind.Object);
         var context = await AsAssistant(factory, owner, p => p.ReadContextAsync(true, default));
         context.LatestReview.ShouldBeNull();
         context.GarminWeeks.ShouldBeNull();
+        // A run fetched from Garmin is Garmin data. A file the owner uploaded themself isn't.
+        context.Uploads.ShouldHaveSingleItem().DistanceKm.ShouldBe(6, 0.1);
         context.PlanId.ShouldBe(owner.PlanId!.Value);
     }
 

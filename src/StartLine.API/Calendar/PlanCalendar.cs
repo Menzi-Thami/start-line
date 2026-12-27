@@ -31,7 +31,7 @@ internal static class PlanCalendar
             {
                 var session = week.Sessions[index];
                 var pace = !HasUnpacedWork(session.Steps)
-                    && session.Zone is { } zone && paces.TryGetValue(zone, out var range) ? range : null;
+                    && session.Zone is { } zone ? session.TargetPace ?? paces.GetValueOrDefault(zone) : null;
                 var numbers = new[]
                 {
                     session.DistanceKm > 0 ? FormatDistance(session.DistanceKm, miles, unit) : null,

@@ -78,6 +78,10 @@ public sealed record PlannedSession(
     SessionSteps? Steps = null,
     RunWalkRatio? RunWalk = null)
 {
+    /// <summary>The pace this session asked for, once it's in the past (<see cref="PastTraining"/>). Otherwise its zone's pace in the plan.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PaceRange? Target { get; init; }
+
     /// <summary>How the session is built. Without one, the whole run is meant to sit in <see cref="Zone"/>.</summary>
     public SessionStructure Shape => Structure ?? SessionStructure.Steady;
 }

@@ -9,7 +9,7 @@ import { ReplacePlanBar } from './ReplacePlanBar'
 
 const auth: Auth = { ...accountsOff, enabled: true, account: { name: 'Thandi', email: 'qa@example.test' }, getToken: () => Promise.resolve('token') }
 const base: GeneratePlanRequest = { raceSlug: null, raceName: 'Parkrun PB', distanceKm: 5, raceDate: '2026-12-13', goalTime: '00:24:30', runDays: ['Tuesday', 'Thursday', 'Sunday'], longRunDay: 'Sunday', experience: 'Regular', strengthDays: [] } as unknown as GeneratePlanRequest
-const saved = { id: 'plan-1', name: 'Parkrun PB', inputs: base }
+const saved = { id: 'plan-1', name: 'Parkrun PB', inputs: base, answers: 'a1' }
 
 function bar(request: GeneratePlanRequest, raceName: string) {
   const onReplaced = vi.fn()
@@ -52,6 +52,6 @@ describe('a plan on screen that is not the saved one', () => {
 
     await user.click(screen.getByRole('button', { name: 'Update my plan' }))
     expect(onReplaced).toHaveBeenCalled()
-    expect(bodies[1]).toMatchObject({ replaceCurrent: true, expectedPlanId: 'plan-1', name: 'Parkrun PB' })
+    expect(bodies[1]).toMatchObject({ replaceCurrent: true, expectedPlanId: 'plan-1', expectedAnswers: 'a1', name: 'Parkrun PB' })
   })
 })

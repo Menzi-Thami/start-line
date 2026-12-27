@@ -7333,6 +7333,7 @@ export interface components {
             plan: components["schemas"]["TrainingPlanDto"];
             status: components["schemas"]["SavedPlanStatus"];
             coaching?: null | components["schemas"]["CoachNoteDto"][];
+            answers?: null | string;
         };
         SavedPlanExportDto: {
             /** Format: uuid */
@@ -7409,6 +7410,7 @@ export interface components {
             status: components["schemas"]["SavedPlanStatus"];
             /** Format: date */
             replannedFrom?: null | string;
+            answers?: null | string;
         };
         SavePlanCommand: {
             name: null | string;
@@ -7417,6 +7419,7 @@ export interface components {
             replaceCurrent: boolean;
             /** Format: uuid */
             expectedPlanId?: null | string;
+            expectedAnswers?: null | string;
         };
         SaveProfileCommand: {
             displayName: string;
@@ -7546,6 +7549,7 @@ export interface components {
             exercises: components["schemas"]["StrengthExerciseDto"][];
             steps: components["schemas"]["SessionStepDto"][];
             runWalk?: null | components["schemas"]["RunWalkDto"];
+            targetPace?: null | components["schemas"]["PaceZoneDto"];
             /** Format: uuid */
             prescriptionId?: null | string;
             /** Format: int32 */

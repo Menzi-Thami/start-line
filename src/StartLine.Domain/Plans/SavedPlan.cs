@@ -115,6 +115,11 @@ public sealed class SavedPlan
         GymMoves = [.. GymMoves.Where(m => m.SessionId != sessionId), .. date == session.Date ? Array.Empty<PrivateGymMove>() : [new PrivateGymMove(sessionId, date!.Value)]];
     }
 
+    /// <summary>The sessions already run, as they were asked for. Null until something changes the plan around them.</summary>
+    public PastTraining? Past { get; private set; }
+
+    public void RememberPast(PastTraining past) => Past = past;
+
     /// <summary>The suggested goal the runner last said no to, on any device. Forgotten once their goal changes.</summary>
     public TimeSpan? DeclinedGoal { get; private set; }
 

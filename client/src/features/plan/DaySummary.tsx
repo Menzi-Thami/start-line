@@ -134,7 +134,7 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
             const entry = coach?.get(session)
             const complete = done.has(sessionKey(session))
             const viaStrava = completedViaStrava(session, coach)
-            const pace = plan.paces.find(pace => pace.zone === session.zone)
+            const pace = session.targetPace ?? plan.paces.find(pace => pace.zone === session.zone)
             const doneLine = historyReady && (complete || viaStrava || (!!entry && entry.status !== 'Skipped'))
             const finished = historyReady && (complete || viaStrava || hasRecordedRun || (!!entry && entry.status !== 'Skipped'))
             const card = <article key={sessionKey(session)} className="day-summary-card" aria-label={`Planned: ${session.title}`}>

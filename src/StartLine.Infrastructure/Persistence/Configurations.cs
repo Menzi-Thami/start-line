@@ -72,6 +72,7 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
         builder.Property(p => p.Name).HasMaxLength(SavedPlan.MaxNameLength).IsRequired();
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.Version).IsRowVersion();
+        PastTrainingJson.Property(builder.Property(p => p.Past));
         builder.Property(p => p.DeclinedGoal).HasColumnName("DeclinedGoalSeconds")
             .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         PrivatePlanJson.Property(builder.Property(p => p.Prescription));

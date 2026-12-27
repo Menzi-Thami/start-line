@@ -54,9 +54,9 @@ public class WeeklyPlannerTests
     private static PersonalRun Recorded(DateOnly date, double km, int firstHalfHr = 140, int secondHalfHr = 140)
     {
         var samples = new List<ActivitySample>();
-        var seconds = (int)(km * 1000 / 3);
+        var seconds = (int)(km * 1000 / 2.6);   // 6:25/km: easy on this plan
         for (var t = 0; t <= seconds; t += 5)
-            samples.Add(new ActivitySample(TimeSpan.FromSeconds(t), t * 3.0, HeartRate: t < seconds / 2 ? firstHalfHr : secondHalfHr));
+            samples.Add(new ActivitySample(TimeSpan.FromSeconds(t), t * 2.6, HeartRate: t < seconds / 2 ? firstHalfHr : secondHalfHr));
         return new PersonalRun(date, km, 100, samples);
     }
 

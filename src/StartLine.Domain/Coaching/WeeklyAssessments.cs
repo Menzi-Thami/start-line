@@ -15,7 +15,7 @@ public sealed record SpeedRead(SpeedStatus Status, int QualitySessions, int OnPa
 /// <param name="RecentWeeklyKm">Average of the completed weeks inside the review window (recorded running, not plan).</param>
 /// <param name="LongestRecentKm">Longest recorded run in the last 30 days.</param>
 /// <param name="HistoricalLongestKm">Longest run from older history. Shown, never used as the current baseline.</param>
-/// <param name="Decoupling">Pace-to-heart-rate drift between the halves of the longest steady run, when the trace allows it.</param>
+/// <param name="Decoupling">Pace-to-heart-rate drift between the halves of the longest easy long run, when the trace allows it.</param>
 public sealed record EnduranceRead(EnduranceStatus Status, double? RecentWeeklyKm, double? LongestRecentKm, double? HistoricalLongestKm,
     double? Decoupling, string Summary);
 
@@ -119,13 +119,12 @@ public static class WeeklyAssessments
             .Select(monday => runs.Where(r => r.Date >= monday && r.Date < monday.AddDays(7)).Sum(r => r.Kilometres)).ToList();
         var recent = Math.Round(weeks.Where(km => km > 0).DefaultIfEmpty(0).Average(), 1);
         var longest = runs.Where(r => r.Date >= evidence.ForWeek.AddDays(-LongestWindowDays)).Select(r => r.Kilometres).DefaultIfEmpty(0).Max();
-        var longRun = runs.Where(r => r.Date >= evidence.ForWeek.AddDays(-LongestWindowDays)).OrderByDescending(r => r.Kilometres).FirstOrDefault();
-        var decoupling = longRun is null ? null : Decoupling(longRun);
         var durability = WatchDurability.Read(evidence);
+        var decoupling = durability.Decoupling;
         var history = evidence.HistoricalLongestKm is { } h && h > longest
             ? string.Create(CultureInfo.InvariantCulture, $" Your longest run from earlier history ({h:0.#} km) isn't used as the current starting point.") : "";
         var drift = decoupling is { } d
-            ? string.Create(CultureInfo.InvariantCulture, $" Pace-to-heart-rate drift on that run: {d:0.0%}.") : " Heart-rate drift couldn't be measured from that run.";
+            ? string.Create(CultureInfo.InvariantCulture, $" Pace-to-heart-rate drift on your longest easy one: {d:0.0%}.") : " Heart-rate drift couldn't be measured on an easy long run.";
         return new EnduranceRead(durability.Status, recent, Math.Round(longest, 1), evidence.HistoricalLongestKm, decoupling is null ? null : Math.Round(decoupling.Value, 3),
             string.Create(CultureInfo.InvariantCulture, $"Recent running about {recent:0.#} km a week; longest run in 30 days {longest:0.#} km.") + drift + " " + durability.Summary + history);
     }

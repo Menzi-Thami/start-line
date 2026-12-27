@@ -73,6 +73,7 @@ public class PrivatePrescriptionTests
     {
         await using var factory = new StartLineApiFactory(); var client = await Runner(factory);
         var preview = await Preview(client); var id = await Active(client, preview);
+        preview.GetProperty("warnings").EnumerateArray().ShouldHaveSingleItem().GetString()!.ShouldStartWith("Tempo pace (6:00–7:00/km) overlaps interval pace");   // said, never refused
         var saved = await Json(await client.GetAsync(Url($"{Plans}/{id}")));
         var plan = saved.GetProperty("plan"); plan.GetProperty("isPrivate").GetBoolean().ShouldBeTrue();
         plan.GetRawText().ShouldBe(preview.GetProperty("plan").GetRawText());

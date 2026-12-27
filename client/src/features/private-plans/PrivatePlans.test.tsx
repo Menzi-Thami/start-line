@@ -39,6 +39,23 @@ it('requires a reviewed preview and consent; a failed activation retains the pre
   expect(preview).toHaveBeenCalledWith('synthetic-token', {})
 })
 
+it('shows paces worth checking without blocking the import', async () => {
+  vi.spyOn(api.me, 'privateAccess').mockResolvedValue({ enabled: true })
+  const found = { importId: 'synthetic-import', token: 'A'.repeat(64), expiresAt: '2026-10-08T09:30:00Z', replacesCurrent: false, plan: { ...planFixture, isPrivate: true } }
+  vi.spyOn(api.me, 'previewPrivateImport').mockResolvedValueOnce({ ...found, warnings: ['Synthetic pace warning.'] }).mockResolvedValueOnce({ ...found, warnings: [] })
+  render(<PrivateImport />, { wrapper })
+  await userEvent.click(await screen.findByText('Private prescription', { exact: true }))
+  const file = new File(['{}'], 'synthetic.json', { type: 'application/json' })
+  Object.defineProperty(file, 'text', { value: async () => '{}' })
+  await userEvent.upload(screen.getByLabelText(/Choose prescription file/), file)
+  expect(await screen.findByRole('note', { name: 'Paces to check' })).toHaveTextContent('Synthetic pace warning.')
+  await userEvent.click(screen.getByRole('checkbox'))
+  expect(screen.getByRole('button', { name: 'Make prescription current' })).toBeEnabled()
+  await userEvent.upload(screen.getByLabelText(/Choose a different file/), file)
+  await waitFor(() => expect(screen.queryByRole('note')).not.toBeInTheDocument())
+  expect(await screen.findByRole('button', { name: 'Make prescription current' })).toBeVisible()
+})
+
 it('gym completion calls only its owner endpoint and does not complete a same-day run', async () => {
   const session = { ...planFixture.weeks[0]!.sessions[0]!, type: 'Strength' as const, prescriptionId: 'gym-id', gym: 'Upper' as const, gymDone: false }
   const save = vi.spyOn(api.me, 'completePrivateGym').mockResolvedValue({ ...planFixture, isPrivate: true })

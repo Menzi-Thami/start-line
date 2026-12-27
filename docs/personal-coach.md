@@ -98,9 +98,24 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
 
 - **Three reads** (`WeeklyAssessments`): speed (work pace held across recent quality sessions, latest time trial),
   endurance (recorded weekly km, longest run in 30 days, pace-to-heart-rate drift on the longest run when its trace allows;
-  an older peak is shown, never used as the starting point), recovery (pain stops progression; load, resting heart rate,
+  an older peak is shown, never used as the starting point; see below), recovery (pain stops progression; load, resting heart rate,
   HRV, sleep and harder-than-planned efforts strain it; too few readings is unknown). Fuelling and gym are not part of the
   weekly coach: it never edits a gym session, and the plan guard protects gym without exception.
+- **Durability** (`WatchDurability`) asks as much as the Standard coach's `Durability`, in the runs the review reads
+  (five weeks). *Durable* takes two finished long runs, one of 60% of the race (about 25 km for a marathon), and the last
+  two holding together. *Fading* is two of the last three falling apart, or the longest easy one doing so.
+  - Only long runs count. Tempo, interval and 4x4 sessions never do: the plan says which is which, and on days it doesn't
+    cover, a run needs 75 minutes and no more than 10% of it at tempo pace or quicker.
+  - An easy long run falls apart with more than 5% heart-rate drift, or more than 5% slower late on.
+  - A fast finish, progression or race-pace long run is judged by its planned stretches instead, each found within 500 m of
+    where the plan puts it. Missing the last one's pace, or slowing through it, by more than 5% is falling apart. A smaller
+    miss, a stretch that was never reached, or steps by feel prove nothing either way.
+  - Walking over 10% of the time falls apart when there's half as much again in the second half. An even run-walk doesn't,
+    but doesn't show durability. Walks of a minute or less and steep climbs (6%) are left out. The recording can't say why
+    someone walked.
+  - Any long run that felt 2 points harder than planned falls apart. A missing or partial trace never shows durability.
+
+  Fading still pauses increases, and marathon-pace blocks as a new format now wait for *Durable*.
 - **Rules proposal**: ease when recovery is strained or stopped (lighter easy and long running, a quality session made
   easy on pain). Grow after two progressing reviews: the long run by up to 2 km, never past the
   recent longest + 2 km, plus one easy km, within 10% of recent weekly running; or, with distance held, a new long-run

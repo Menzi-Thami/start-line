@@ -101,7 +101,8 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
             coaching,
             request.Version ?? TrainingPlanGenerator.OriginalVersion,
             request.StartOn,
-            request.RunWalk ?? RunWalkMode.Auto);
+            request.RunWalk ?? RunWalkMode.Auto,
+            request.ReplanGoal);
         var plan = TrainingPlanGenerator.Generate(parameters);
         var active = (coaching ?? []).Where(c => c.WeekStart <= (paceDate ?? timeProvider.Today())).ToList();
         if (active.Count < (coaching?.Count ?? 0))

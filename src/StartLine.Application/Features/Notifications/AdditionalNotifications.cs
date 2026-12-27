@@ -37,7 +37,7 @@ internal sealed partial class NotificationReview(IApplicationDbContext db, PlanC
         var existing = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         var proposed = await coach.CallsAsync(saved, runner, cancellationToken, preview: true);
         var pending = proposed.LastOrDefault(p => !existing.Any(e => e.WeekStart == p.WeekStart));
-        if (pending is null) return null;
+        if (pending is null || await DeclinedWeeks.HasAsync(db, saved.Id, pending, cancellationToken)) return null;
         var today = CoachCalls.LocalToday(runner, time);
         var original = builder.BuildPlan(saved, existing, saved.Adjustments, pending.WeekStart);
         if (today.DayOfWeek == DayOfWeek.Sunday)

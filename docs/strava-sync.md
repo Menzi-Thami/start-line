@@ -110,7 +110,7 @@ Rate limits (per app, shared by every runner): 200 requests per 15 min and 2,000
   partly from uploaded runs), and from check-ins. Turning it on adds the coach's call, coached distances and paces,
   last week's distance run, and distance in an enabled run-completion notification. **Ask Strava first** whether pushing a runner
   their own data to their own device is allowed (with the 7-day cache question).
-- **5.3: AI.** Taperday sends nothing to any AI service.
+- **5.3: AI.** Nothing from Strava goes to any AI service. The weekly tip's request holds only check-in and upload bands.
 - **Brand.** Official, unmodified "Connect with Strava" button and "Powered by Strava" logo (`client/public/strava/`,
   from developers.strava.com/guidelines), smaller than Taperday's own name; every synced run links back with
   "View on Strava"; runs recorded on Garmin say so (Policy 4.4).
@@ -198,7 +198,7 @@ What Strava's Developer Program asks for, and where Taperday meets it. This is t
 |---|---|
 | A Strava subscription on the developer account | Done (the account that owns Client ID 289205). |
 | OAuth 2.0 auth-code exchange; 6-hour access tokens refreshed with refresh tokens | `HttpStravaApi` + `StravaTokens`: exchange, refresh 5 min before expiry, rotated refresh token re-encrypted. |
-| **No AI use of Strava data** (no AI coaching or plan generation on Strava data) | Taperday has **no AI**. Plans and run analysis are deterministic code. If AI is ever added, it must not touch Strava data. |
+| **No AI use of Strava data** (no AI coaching or plan generation on Strava data) | Plans and run analysis are deterministic code. The one AI use for runners (picking a weekly tip) never receives Strava data, or anything worked out from it. |
 | A complementary experience, not a clone of Strava's features | Taperday builds training plans and judges each run against its planned session, goal pace and zones. It doesn't replicate Strava's feed, leaderboards or segments. |
 | Official "Connect with Strava" button; brand orange only where allowed | The official button SVG, unmodified; "Powered by Strava" near synced data; "View on Strava" on each run. |
 | Never expose tokens, refresh tokens or the client secret | Tokens are encrypted at rest and never logged, exported or returned. The webhook secret is kept out of traces. **Action: the client secret was shown in a chat and must be rotated.** |

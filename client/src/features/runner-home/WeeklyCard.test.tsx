@@ -42,18 +42,16 @@ it('shows what a faster goal changes before the runner takes it, then takes exac
   expect(applied).toHaveBeenCalledExactlyOnceWith({ token: 'goal-token' })
 })
 
-it('remembers a kept goal, so Home does not ask again', async () => {
+it('keeps a kept goal with the plan, so no other device asks again', async () => {
+  const declined = vi.fn()
   offer()
-  const first = show()
-  await first.user.click(await screen.findByRole('button', { name: 'Keep 2:00:00' }))
-  expect(screen.queryByRole('region', { name: 'Race goal review' })).toBeNull()
-  first.unmount()
-
-  let asked = 0
-  server.use(http.get('*/api/v1/me/plans/plan-1/goal/proposal', () => { asked++; return HttpResponse.json(review) }))
-  show()
-  await vi.waitFor(() => expect(asked).toBe(1))
-  expect(screen.queryByRole('region', { name: 'Race goal review' })).toBeNull()
+  server.use(http.post('*/api/v1/me/plans/plan-1/goal/decline', async ({ request }) => { declined(await request.json()); return HttpResponse.json({ currentGoal: '02:00:00' }) }))
+  const { user, onGoalChanged } = show()
+  await user.click(await screen.findByRole('button', { name: 'Keep 2:00:00' }))
+  await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Race goal review' })).toBeNull())
+  expect(declined).toHaveBeenCalledExactlyOnceWith({ token: 'goal-token' })
+  expect(onGoalChanged).not.toHaveBeenCalled()
+  expect(localStorage.length).toBe(0)
 })
 
 it('keeps the card and says why when the goal could not be updated', async () => {
@@ -81,6 +79,7 @@ it('asks about the week first on a Monday, and a declined week stays declined', 
   expect(first.actions.decline).toHaveBeenCalledOnce()
   first.unmount()
 
+  server.use(http.get('*/api/v1/me/plans/plan-1/coach/proposal', () => HttpResponse.json({ ...week, declined: true })))
   show({ today: monday })
   expect(await screen.findByRole('region', { name: 'Race goal review' })).toBeVisible()
   expect(screen.queryByText('An easier week · Review week')).toBeNull()
@@ -90,7 +89,8 @@ it('only asks the server when the plan suggests a goal it may offer', () => {
   expect(mayOfferGoal(plan, wednesday)).toBe(true)
   expect(mayOfferGoal({ ...plan, isPrivate: true }, wednesday)).toBe(false)
   expect(mayOfferGoal({ ...plan, outlook: null }, wednesday)).toBe(false)
-  expect(mayOfferGoal({ ...plan, replan: { from: monday, setback: 'Illness', recentWeeklyKm: null } }, wednesday)).toBe(false)
+  expect(mayOfferGoal({ ...plan, replan: { from: monday, setback: 'Illness', recentWeeklyKm: null } }, wednesday)).toBe(true)
+  expect(mayOfferGoal({ ...plan, outlook: { ...outlook!, suggestedGoal: '02:06:00' }, replan: { from: monday, setback: 'Illness', recentWeeklyKm: null } }, wednesday)).toBe(false)
   expect(mayOfferGoal(plan, '2027-01-11')).toBe(false)
 })
 

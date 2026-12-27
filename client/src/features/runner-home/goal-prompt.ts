@@ -4,7 +4,11 @@ import type { TrainingPlan } from '../../lib/types'
 /** Whether to ask the server for a goal review. It holds the evidence rules; this only saves a call when nothing is suggested. */
 export function mayOfferGoal(plan: TrainingPlan, today: string): boolean {
   const suggested = plan.outlook?.suggestedGoal
-  return !plan.isPrivate && !plan.replan && plan.race.date > today && !!suggested && parseTimeSpan(suggested) !== parseTimeSpan(plan.goalTime)
+  if (plan.isPrivate || plan.race.date <= today || !suggested) return false
+  const [next, now] = [parseTimeSpan(suggested), parseTimeSpan(plan.goalTime)]
+  if (next === null || now === null) return false
+  // A rebuilt plan asks about its own slower goal in Plan.
+  return plan.replan ? next < now : next !== now
 }
 
 const PACES = [['Race', 'Race pace'], ['Tempo', 'Threshold pace']] as const

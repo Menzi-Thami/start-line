@@ -44,12 +44,19 @@ public sealed record SavedPlanInputs(
     RunWalkMode? RunWalk = null,
     double? RecentResultKm = null,
     TimeSpan? RecentResultTime = null,
-    DateOnly? RecentResultDate = null)
+    DateOnly? RecentResultDate = null,
+    TimeSpan? ReplanGoal = null)
 {
     public bool HasRaceSnapshot => DistanceKm is > 0 && RaceDate is not null;
 
     /// <summary>The latest replan, if the runner has rebuilt the plan after a setback.</summary>
     public PlanReplan? Replan => ReplanFrom is { } from && Setback is { } setback ? new PlanReplan(from, setback, RecentWeeklyKm) : null;
+
+    /// <summary>
+    /// The same answers with a new goal. A rebuilt plan keeps the goal it was rebuilt with, so the slower goal a rebuild
+    /// suggests is only ever worked out once.
+    /// </summary>
+    public SavedPlanInputs WithGoal(TimeSpan goal) => this with { GoalTime = goal, ReplanGoal = Replan is null ? null : ReplanGoal ?? GoalTime };
 }
 
 public sealed class SavedPlan
@@ -107,6 +114,22 @@ public sealed class SavedPlan
             throw new DomainException("Move only a gym session that has not been logged, within the next two weeks, before the race, to a day without gym.");
         GymMoves = [.. GymMoves.Where(m => m.SessionId != sessionId), .. date == session.Date ? Array.Empty<PrivateGymMove>() : [new PrivateGymMove(sessionId, date!.Value)]];
     }
+
+    /// <summary>The suggested goal the runner last said no to, on any device. Forgotten once their goal changes.</summary>
+    public TimeSpan? DeclinedGoal { get; private set; }
+
+    /// <summary>How far a new suggestion must move from the one they declined before it's worth asking again.</summary>
+    public const double WorthAskingAgain = 0.02;
+
+    public void DeclineGoal(TimeSpan suggested) => DeclinedGoal = suggested;
+
+    /// <summary>
+    /// Whether they've already said no to this. A suggestion further the same way needs clearly new evidence; one the other
+    /// way is a different question.
+    /// </summary>
+    public bool HasDeclined(TimeSpan suggested) => DeclinedGoal is { } no
+        && no < Inputs.GoalTime == suggested < Inputs.GoalTime
+        && (suggested < Inputs.GoalTime ? suggested > no * (1 - WorthAskingAgain) : suggested < no * (1 + WorthAskingAgain));
 
     public IReadOnlyList<SessionRevision> Adjustments { get; private set; } = [];
 
@@ -314,6 +337,7 @@ public sealed class SavedPlan
 
         if (Prescription is not null)
             throw new DomainException("A private prescription cannot be regenerated. Import and review a replacement to change its running schedule.");
+        if (inputs.GoalTime != Inputs.GoalTime) DeclinedGoal = null;
         Inputs = inputs;
     }
 
@@ -322,7 +346,7 @@ public sealed class SavedPlan
     /// null undoes it, so the plan is back as first built.
     /// </summary>
     public void Replan(PlanReplan? replan) =>
-        Update(Inputs with { ReplanFrom = replan?.From, Setback = replan?.Setback, RecentWeeklyKm = replan?.RecentWeeklyKm });
+        Update(Inputs with { ReplanFrom = replan?.From, Setback = replan?.Setback, RecentWeeklyKm = replan?.RecentWeeklyKm, ReplanGoal = replan is null ? null : Inputs.GoalTime });
 
     public void AdjustRemainingWeek(IReadOnlyList<SessionRevision> revisions, DateOnly today)
     {

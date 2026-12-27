@@ -19,14 +19,19 @@ export function PrivacyNoticeSummary({ heartRateBelow = true }: { heartRateBelow
           Your runs, from files you upload or from Strava if you connect it: distance, times, km splits and best efforts, so we can show
           how each run went against your plan. Never your route or GPS.
         </li>
+        <li>What you tell us about a run: whether you did it, how hard it felt, any pain, and your notes. The coach uses it to fit your plan.</li>
         <li>Runs from Strava are kept for 7 days at a time and refreshed while you stay connected. Disconnecting deletes them.</li>
         <li>{heartRateBelow ? 'Heart rate only if you agree below.' : 'Heart rate only if you turn it on in Account.'} It’s health information, so it’s your choice.</li>
         <li>
           Reminders only if you turn them on in Account: your device’s push address, kept encrypted. They say what your plan has for the
-          day and, on Mondays, the week ahead and how many runs you checked in. If a run from Strava matches a planned session, one asks
-          whether to tick that session. Never your recorded runs.
+          day and, on Mondays, the week ahead and how many runs you checked in. When a run arrives from Strava, one can say so and how far
+          it was. Never your pace, route or heart rate.
         </li>
-        <li>Sign-in is handled by Microsoft, so we never see a password. We don’t sell your data, show ads or use AI.</li>
+        <li>Sign-in is handled by Microsoft, so we never see a password. We don’t sell your data or show ads.</li>
+        <li>
+          Taperday’s own rules build and adjust your plan. AI is only used if you tap to ask for a coaching tip: Google’s Gemini then picks one from a
+          short list we wrote. It’s told only whether last week went to plan, never your name, run data or heart rate.
+        </li>
         <li>You can download everything we hold, or delete it all, from Account at any time.</li>
       </ul>
       <p className="field-help">
@@ -98,8 +103,8 @@ export function PrivacyUpdate({ runner, onAccepted, onOpenAccount }: UpdateProps
         We’ve updated what we keep
       </h2>
       <p className="plan-focus">
-        Taperday can now send reminders of your runs to your phone or computer, only if you turn them on. Have a read, then carry on where you
-        left off.
+        You can now ask for an AI-picked coaching tip in your weekly review. Nothing goes to the AI unless you ask, and this says exactly what
+        does. It’s also clearer about what you tell us after a run and how Strava runs count. Have a read, then carry on where you left off.
       </p>
       <div className="panel notice">
         <h3>What we keep, and why</h3>
@@ -170,6 +175,12 @@ export function PrivacyPolicy() {
             <strong>Your plans:</strong> the race, goal and days you chose, so we can show your plan again.
           </li>
           <li>
+            <strong>What you tell us about your training:</strong> which runs you did, skipped or changed, the distance and time if you type
+            them, how hard a run felt, any pain and where, how recovered you feel, and your notes. Pain and recovery are health information:
+            each is optional, and you can change or remove it. We also keep the coach’s weekly suggestions and what you decided. So your plan
+            can fit how you’re running. This stays with your plan until you delete it or your account.
+          </li>
+          <li>
             <strong>Your race history:</strong> the events and results you choose to save, including races outside a training plan:
             name, date, event distance, outcome, distance covered, finish time and its source, any linked recording, collection
             and note. These support your running journey and personal trophy cabinet, stay when a plan is archived, and are
@@ -185,9 +196,8 @@ export function PrivacyPolicy() {
           </li>
           <li>
             <strong>Strava, if you connect it:</strong> your Strava athlete id, what you allowed us to read, and the access tokens, which
-            are encrypted. When a run from Strava matches a planned session, we note that we asked you to tick it (the session only,
-            nothing from the run) and forget that note within 7 days. A session you tick is your own check-in and stays with your plan;
-            your running totals count ticked sessions and uploads, never runs from Strava.
+            are encrypted. A session you tick is your own check-in and stays with your plan. Your running totals include Strava runs only while
+            we hold them, up to 7 days; after that, only what you ticked, typed or uploaded still counts.
           </li>
           <li>
             <strong>How you feel, only if you say:</strong> the feeling you pick for a day (fresh, okay, tired or unwell), and how you
@@ -240,13 +250,41 @@ export function PrivacyPolicy() {
             Your browser’s push service, only if you turn reminders on: Google (Chrome, Edge on Android, Android), Apple (Safari, iPhone and
             iPad), Mozilla (Firefox) or Microsoft (Edge on Windows) carries each reminder to your device. A reminder says what your plan has for
             the day, such as “Today: Easy run, 6 km at 5:50–6:20/km”, your race plan and goal pace on race day, and, if you want the Monday
-            note, the week ahead and how many of last week’s runs you checked in. If a run from Strava matches a planned session you haven’t
-            checked in on, one asks whether to tick that session, such as “Ran Tuesday’s Tempo?”. Never your recorded runs or heart rate.
+            note, the week ahead and how many of last week’s runs you checked in. When a run arrives from Strava, one can
+            say so and how far it was. Never your pace, route or heart rate.
+          </li>
+          <li>
+            Google’s Gemini, only when you tap to ask for an AI tip. See “When AI is used” below.
           </li>
         </ul>
         <p>
-          No one else. We don’t sell your information, show ads or use AI. Your runs are only ever shown to you, and your saved plans too unless you share a plan link yourself.
+          No one else. We don’t sell your information or show ads. Your runs are only ever shown to you, and your saved plans too unless you share a plan link yourself.
         </p>
+      </section>
+
+      <section className="section">
+        <h3>When AI is used</h3>
+        <p>
+          Your plan, your paces and every change the coach suggests come from Taperday’s own rules, not AI. AI has one job: in your weekly review
+          you can ask for a coaching tip, and Google’s Gemini picks the most useful one from a short list of tips we wrote. It can’t write
+          its own advice or change your plan.
+        </p>
+        <ul>
+          <li>
+            <strong>What is sent:</strong> whether you missed or changed a run last week, whether your distance was below, near or above
+            the plan, and that short list of tips. Never your name, email, notes, runs, times, pace, heart rate, location or anything from Strava.
+          </li>
+          <li>
+            <strong>Who gets it:</strong> Google, which may process it outside South Africa, keep it and use it to improve its services
+            under its own terms. Nothing in it says who you are.
+          </li>
+          <li>
+            <strong>Saying no:</strong> don’t tap it. Nothing is sent unless you ask, each time, and your plan and weekly review work the same without it.
+          </li>
+          <li>
+            <strong>When AI is off or unavailable:</strong> Taperday picks the tip itself, and nothing leaves our servers.
+          </li>
+        </ul>
       </section>
 
       <section className="section">

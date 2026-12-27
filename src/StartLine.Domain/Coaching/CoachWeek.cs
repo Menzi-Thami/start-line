@@ -36,6 +36,18 @@ public sealed class CoachWeek
     /// <summary>The nudge to the paces from how hard sessions felt; 1 is none.</summary>
     public double PaceFactor { get; private set; } = 1;
 
+    /// <summary>The goal the call was made against, in seconds; null on calls made before it was kept.</summary>
+    public double? GoalSeconds { get; private set; }
+
+    /// <summary>The week's new distance, when the coach changed it.</summary>
+    public double? WeeklyKm { get; private set; }
+
+    /// <summary>The long run's format, when the coach changed it.</summary>
+    public LongRunFormat? LongRun { get; private set; }
+
+    /// <summary>How long runs had been holding up that week.</summary>
+    public EnduranceStatus? Durability { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public static CoachWeek From(Guid savedPlanId, CoachDecision decision)
@@ -58,6 +70,10 @@ public sealed class CoachWeek
             Reasons = string.Join(',', decision.Reasons),
             FitnessSeconds = decision.Fitness?.TotalSeconds,
             PaceFactor = decision.PaceFactor,
+            GoalSeconds = decision.Goal?.TotalSeconds,
+            WeeklyKm = decision.WeeklyKm,
+            LongRun = decision.LongRun,
+            Durability = decision.Durability,
         };
     }
 
@@ -71,5 +87,9 @@ public sealed class CoachWeek
             .Select(r => Enum.TryParse<CoachReason>(r, out var reason) ? reason : (CoachReason?)null)
             .OfType<CoachReason>()],
         FitnessSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
-        PaceFactor);
+        PaceFactor,
+        GoalSeconds is { } goal ? TimeSpan.FromSeconds(goal) : null,
+        WeeklyKm,
+        LongRun,
+        Durability);
 }

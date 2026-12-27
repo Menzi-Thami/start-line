@@ -1,4 +1,5 @@
 using System.Globalization;
+using StartLine.Domain.Coaching;
 using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Plans;
@@ -88,6 +89,40 @@ internal sealed class WorkoutBuilder(
                     $"Steady and relaxed the whole way.{walking}{ultraNote}",
                     IsUltra ? "Time on your feet: the single most important session for an ultra." : "Builds the endurance that carries you to the finish.",
                     km, PaceZone.LongRun, Steps: Steps(At(PaceZone.LongRun, km: km)), RunWalk: ratio);
+        }
+    }
+
+    /// <summary>A long run in the format the coach chose for the week, at the distance the plan already has.</summary>
+    public PlannedSession Long(DateOnly date, LongRunFormat format, double km)
+    {
+        switch (format)
+        {
+            case LongRunFormat.Progression:
+                // Part-way from long-run pace to goal pace: quicker than easy, never as hard as the race.
+                var (easy, race) = (paces[PaceZone.LongRun], paces[PaceZone.Race]);
+                var gap = easy.Fastest.SecondsPerKilometre - race.Slowest.SecondsPerKilometre;
+                var steady = gap <= 0 ? new PaceRange(easy.Fastest, easy.Midpoint)
+                    : new PaceRange(Pace.FromSecondsPerKilometre(race.Slowest.SecondsPerKilometre + gap * 0.4), easy.Fastest);
+                var quick = Clamp(Round(km * 0.25), 2, 6);
+                return new(date, SessionType.LongRunFastFinish, "Progression long run",
+                    $"Run relaxed, then let the last {Km(quick)} get steadily quicker, still short of {GoalPaceLabel}. If the first part felt hard, stay easy to the end.{RunWalkWithGoalPace()}",
+                    "Teaches you to finish stronger than you started, without the cost of goal pace.",
+                    km, PaceZone.LongRun,
+                    Steps: Steps(At(PaceZone.LongRun, km: km - quick), new SessionStep(StepKind.Run, quick, Zone: PaceZone.LongRun, Pace: steady, Effort: "Steady, a little quicker")),
+                    RunWalk: ratio);
+            case LongRunFormat.MarathonPaceBlocks:
+                var reps = km >= 26 ? 3 : 2;
+                var block = km switch { >= 30 => 4, >= 26 => 3, >= 22 => 4, >= 18 => 3, _ => 2 };
+                const double WarmUp = 2, Between = 1;
+                return new(date, SessionType.LongRunRacePace, "Long run with goal-pace blocks",
+                    $"{Km(WarmUp)} easy, then {reps} × {Km(block)} at {GoalPaceLabel} with {Km(Between)} easy after each. Easy to finish.{RunWalkWithGoalPace()}",
+                    "Goal pace in pieces: more of it on tired legs than one long stretch would let you hold.",
+                    km, PaceZone.LongRun, SessionStructure.Reps(reps, block * 1000, PaceZone.Race),
+                    Steps: Steps(At(PaceZone.LongRun, km: WarmUp), Repeat(reps, At(PaceZone.Race, km: block), At(PaceZone.LongRun, km: Between)),
+                        At(PaceZone.LongRun, km: km - WarmUp - reps * (block + Between))),
+                    RunWalk: ratio);
+            default:
+                return Long(date, LongRunChoice.TypeOf(format), km);
         }
     }
 

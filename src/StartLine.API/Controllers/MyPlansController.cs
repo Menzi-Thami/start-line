@@ -110,6 +110,17 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
         return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token), cancellationToken));
     }
 
+    /// <summary>Keeps the current goal. It isn't suggested again, on any device, until the evidence has clearly moved.</summary>
+    [HttpPost("{id:guid}/goal/decline")]
+    [ProducesResponseType<GoalReviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeclineGoal(Guid id, [FromBody] ApplyGoalRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token, Decline: true), cancellationToken));
+    }
+
     /// <summary>How the runner has progressed over the last 4, 8 or 12 weeks against the same span before, worked out on each read.</summary>
     [HttpGet("{id:guid}/progress")]
     [ProducesResponseType<ProgressStoryDto>(StatusCodes.Status200OK)]

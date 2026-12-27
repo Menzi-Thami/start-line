@@ -41,6 +41,8 @@ internal static class CoachWords
         CoachReason.RecoveryFatigue => "You reported that you still feel tired, so recovery comes first.",
         CoachReason.RecoveryIllness => "You reported feeling unwell or not ready to train. Rest and use the illness replan when ready.",
         CoachReason.RecoveryWeek => "This is a recovery or taper week. Feeling good is a reason to respect it.",
+        CoachReason.LighterWeekDone => "You kept the lighter week light, so your strong weeks still count.",
+        CoachReason.TimeTrialNext => "Want to know if you could aim higher? Run a timed 5 or 10 km in place of a hard session, then log it as an extra run with its distance and time.",
         CoachReason.OneDemandAtATime => "Only one demand increases: distance, workout difficulty or pace.",
         _ => "You rebuilt your plan last week, so this week follows it as it is.",
     };
@@ -48,9 +50,16 @@ internal static class CoachWords
     private static string? Change(CoachDecision call) => call switch
     {
         { CutbackNow: true } => "This is an easier week: less running and no hard sessions.",
+        { HoldVolume: true, WeeklyKm: not null } => "Your distance restarts from what you’ve been running, and builds again from there.",
         { HoldVolume: true, DoseStep: < 0 } => "This week stays at last week’s distance, with one smaller hard session instead of two.",
         { HoldVolume: true } => "This week stays at last week’s distance.",
+        { WeeklyKm: not null } => "This week adds a little distance.",
         { DoseStep: > 0 } => "This week’s hard sessions are a step bigger.",
+        { LongRun: LongRunFormat.Easy } => "This week’s long run stays easy the whole way.",
+        { LongRun: LongRunFormat.Progression } => "This week’s long run finishes a little quicker than it starts.",
+        { LongRun: LongRunFormat.MarathonPaceBlocks } => "This week’s long run has goal-pace blocks in it.",
+        { LongRun: LongRunFormat.FastFinish } => "This week’s long run finishes at goal pace.",
+        { LongRun: LongRunFormat.DressRehearsal } => "This week’s long run is your race rehearsal.",
         { Verdict: CoachVerdict.Thriving } => "Keep building consistency; any increase is reviewed with you first.",
         _ => null,
     };

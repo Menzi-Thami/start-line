@@ -32,15 +32,28 @@ const WHY: Record<CoachReason, string> = {
   RecoveryIllness: 'You reported feeling unwell or not ready to train. Rest and use the illness replan when ready.',
   RecoveryWeek: 'This is a recovery or taper week. Feeling good is a reason to respect it.',
   OneDemandAtATime: 'Only one demand increases: distance, workout difficulty or pace.',
+  LighterWeekDone: 'You kept the lighter week light, so your strong weeks still count.',
+  TimeTrialNext: 'Want to know if you could aim higher? Run a timed 5 or 10 km in place of a hard session, then log it as an extra run with its distance and time.',
+}
 
+/** What the coach made of this week's long run. The same distance, run differently. */
+const LONG_RUN: Record<NonNullable<Note['longRun']>, string> = {
+  Easy: 'This week’s long run stays easy the whole way.',
+  Progression: 'This week’s long run finishes a little quicker than it starts.',
+  MarathonPaceBlocks: 'This week’s long run has goal-pace blocks in it.',
+  FastFinish: 'This week’s long run finishes at goal pace.',
+  DressRehearsal: 'This week’s long run is your race rehearsal.',
 }
 
 /** What changed this week because of it. */
 function change(note: Note): string | null {
   if (note.cutbackNow) return 'This is an easier week: less running and no hard sessions.'
+  if (note.holdVolume && note.weeklyKm != null) return 'Your distance restarts from what you’ve been running, and builds again from there.'
   if (note.holdVolume && note.doseStep < 0) return 'This week stays at last week’s distance, with one smaller hard session instead of two.'
   if (note.holdVolume) return 'This week stays at last week’s distance.'
+  if (note.weeklyKm != null) return 'This week adds a little distance.'
   if (note.doseStep > 0) return 'This week’s hard sessions are a step bigger.'
+  if (note.longRun) return LONG_RUN[note.longRun]
   if (note.verdict === 'Thriving') return 'Keep building consistency; any increase is reviewed with you first.'
   return null
 }

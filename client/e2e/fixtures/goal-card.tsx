@@ -18,5 +18,5 @@ const review: GoalReview = { currentGoal: '02:00:00', suggestedGoal: current.out
 
 createRoot(document.getElementById('root')!).render(
   <main className="home home-simple" style={{ padding: '1rem' }}>
-    <GoalCard review={review} today={current.weeks[0]!.startDate} units="km" onAccept={async () => { throw new Error('Your running or plan has changed. Review your goal again before updating it.') }} onKeep={() => undefined} />
+    <GoalCard review={review} today={current.weeks[0]!.startDate} units="km" onAccept={async () => { throw new Error('Your running or plan has changed. Review your goal again before updating it.') }} onKeep={async () => undefined} />
   </main>)

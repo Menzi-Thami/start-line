@@ -19,26 +19,25 @@ namespace StartLine.Application.Features.Coaching;
 /// </summary>
 public sealed record GoalReviewDto(TimeSpan CurrentGoal, string? Token = null, TimeSpan? SuggestedGoal = null, TrainingPlanDto? Current = null, TrainingPlanDto? Proposed = null);
 
-/// <summary>Previews the suggested goal, or with <paramref name="AcceptToken"/> takes it. The runner never sends a time of their own here.</summary>
-public sealed record ReviewGoalCommand(Guid Id, string? AcceptToken = null) : IRequest<GoalReviewDto>;
+/// <summary>Previews the suggested goal, or with <paramref name="AcceptToken"/> takes it, or says no to it for good. The runner never sends a time of their own here.</summary>
+public sealed record ReviewGoalCommand(Guid Id, string? AcceptToken = null, bool Decline = false) : IRequest<GoalReviewDto>;
 
 /// <summary>When a new goal is worth interrupting a runner for. The outlook may say more in Plan; Home only asks on this.</summary>
 internal static class GoalOffer
 {
     public static TimeSpan? For(TrainingPlanDto plan, IReadOnlyList<CoachDecision> calls, DateOnly today)
     {
-        // A rebuild asks about its own goal where it's announced, and measures it from the goal, so asking again here
-        // would slow the target a little further every time the runner agreed.
-        if (plan.Replan is not null || plan.Race.Date <= today) return null;
+        // A rebuild asks about its own slower goal where it's announced, so Home doesn't ask the same thing twice.
+        if (plan.Race.Date <= today || (plan.Replan is not null && plan.SuggestedGoal > plan.GoalTime)) return null;
         var week = plan.Weeks.FirstOrDefault(w => w.StartDate <= today && today < w.StartDate.AddDays(7));
         if (week is null || week.Phase is TrainingPhase.Taper or TrainingPhase.RaceWeek) return null;
         if (plan.Outlook is not { SuggestedGoal: { } suggested } outlook || suggested == plan.GoalTime) return null;
 
-        var latest = calls.Where(c => c.WeekStart <= today).MaxBy(c => c.WeekStart)?.Verdict;
+        var made = calls.Where(c => c.WeekStart <= today).OrderBy(c => c.WeekStart).ToList();
         return suggested < plan.GoalTime
-            ? outlook.Verdict == GoalVerdict.AheadOfGoal && latest == CoachVerdict.Thriving && !week.IsCutback ? suggested : null
+            ? outlook.Verdict == GoalVerdict.AheadOfGoal && StrongWeeks.Enough(made) && !week.IsCutback ? suggested : null
             // Easy recordings alone can make a goal look out of reach. Ask only when the training has been too much as well.
-            : outlook.Verdict == GoalVerdict.AtRisk && latest == CoachVerdict.Struggling ? suggested : null;
+            : outlook.Verdict == GoalVerdict.AtRisk && made.LastOrDefault()?.Verdict == CoachVerdict.Struggling ? suggested : null;
     }
 }
 
@@ -53,7 +52,7 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         var plan = builder.Build(saved, calls, saved.Adjustments, today);
         var suggested = saved.Prescription is null && saved.Status == SavedPlanStatus.Active ? GoalOffer.For(plan, calls, today) : null;
-        if (suggested is not { } goal)
+        if (suggested is not { } goal || saved.HasDeclined(goal))
         {
             return request.AcceptToken is null ? new(plan.GoalTime) : throw Changed();
         }
@@ -63,9 +62,17 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
         if (request.AcceptToken is { } accepted)
         {
             if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(accepted), Encoding.UTF8.GetBytes(token))) throw Changed();
+            if (request.Decline)
+            {
+                db.SavedPlans.Attach(saved);
+                saved.DeclineGoal(goal);
+                await db.SaveChangesAsync(cancellationToken);
+                return new(plan.GoalTime);
+            }
+
             await PlanHistory.RememberPrescriptionsAsync(db, builder, saved, calls, cancellationToken);
             db.SavedPlans.Attach(saved);
-            saved.Update(saved.Inputs with { GoalTime = goal });
+            saved.Update(saved.Inputs.WithGoal(goal));
             await db.SaveChangesAsync(cancellationToken);
         }
 

@@ -67,7 +67,7 @@ public static partial class TrainingPlanGenerator
         if (changed > 0)
         {
             reasons.Add(new("coach-adjusted",
-                $"The coach has changed {changed} {(changed == 1 ? "week" : "weeks")} so far to keep your training sustainable."));
+                $"The coach has changed {changed} {(changed == 1 ? "week" : "weeks")} so far to fit how you’re running."));
         }
 
         reasons.Add(BuildReason(profile, peakKm, writtenPeakKm, usualPeakKm, adjusted, lowVolume));
@@ -116,7 +116,7 @@ public static partial class TrainingPlanGenerator
             else if (fitness is { } today)
             {
                 // Recorded runs never say "aim higher" sooner than the coach does; a result given on day one can, as no coach has spoken yet.
-                (read, suggested) = PaceVerdict(p, profile, today, gain, evidence!, buildWeeksLeft, canAimHigher: recorded is null, reasons);
+                (read, suggested) = PaceVerdict(p, profile, today, gain, evidence!, buildWeeksLeft, canAimHigher: recorded is null && SaysEnough(profile, recent, calls), reasons);
             }
             else if (recent is null && !adjusted)
             {
@@ -136,6 +136,17 @@ public static partial class TrainingPlanGenerator
 
         return new GoalOutlook(verdict, Summary(verdict, p.GoalTime, suggested, adjusted, lowVolume), reasons, verdict is GoalVerdict.AheadOfGoal or GoalVerdict.AtRisk ? suggested : null, fitness);
     }
+
+    /// <summary>
+    /// A fast 5 km says little about a marathon. A result only points to a faster one from 10 km up, or when
+    /// long runs have been holding up.
+    /// </summary>
+    private static bool SaysEnough(PlanProfile profile, RecentResult? recent, IReadOnlyList<CoachDecision> calls) =>
+        profile.Category != DistanceCategory.Marathon
+        || recent?.Distance.Kilometres >= FarEnoughForAMarathonKm
+        || calls.LastOrDefault(c => c.Durability is not null)?.Durability is EnduranceStatus.Building or EnduranceStatus.Durable;
+
+    private const double FarEnoughForAMarathonKm = 10;
 
     private static (GoalVerdict Verdict, TimeSpan? Suggested) PaceVerdict(
         PlanParameters p, PlanProfile profile, TimeSpan fitness, double gain, string evidence, int buildWeeksLeft, bool canAimHigher, List<OutlookReason> reasons)

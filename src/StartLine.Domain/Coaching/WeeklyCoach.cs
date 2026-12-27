@@ -41,6 +41,12 @@ public enum CoachReason
     RecoveryIllness,
     RecoveryWeek,
     OneDemandAtATime,
+
+    /// <summary>Strong weeks with no timed run to judge them by: one honest time trial would say whether to aim higher.</summary>
+    TimeTrialNext,
+
+    /// <summary>A planned lighter week, run as planned: it doesn't break a row of strong weeks (<see cref="StrongWeeks"/>).</summary>
+    LighterWeekDone,
 }
 
 /// <summary>
@@ -52,7 +58,8 @@ public sealed record RunEvidence(
     CheckInAnswers? CheckIn,
     double? RecordedKm = null,
     PaceVerdict? Pace = null,
-    double? HeartRateDriftPercent = null)
+    double? HeartRateDriftPercent = null,
+    double? LateFadePercent = null)
 {
     public SessionType ActualType => CheckIn?.ActualSessionType ?? (CheckIn?.Status == CheckInStatus.SwappedForEasy ? SessionType.Easy : Session.Type);
 
@@ -69,6 +76,10 @@ public sealed record RunEvidence(
 /// <see cref="DoseStep"/> is -1 (one hard session, and a smaller one), 0 or +1 (a bigger hard session).
 /// <see cref="Fitness"/> is the race time recorded runs pointed to that week; <see cref="PaceFactor"/> the nudge to
 /// the paces from how hard sessions felt, for a runner without them (1 is no nudge).
+/// <see cref="Goal"/> is the goal the call was made against, so its nudge never compounds when the goal moves.
+/// <see cref="WeeklyKm"/> is the week's new distance, when the coach changes it: a step up, or (on a hold) where the build
+/// restarts from. <see cref="LongRun"/> is the format the long run takes, when it isn't the one written.
+/// All four are null on calls made before them, which keep giving the plan they always gave.
 /// </summary>
 public sealed record CoachDecision(
     DateOnly WeekStart,
@@ -78,12 +89,21 @@ public sealed record CoachDecision(
     bool CutbackNow,
     IReadOnlyList<CoachReason> Reasons,
     TimeSpan? Fitness = null,
-    double PaceFactor = 1)
+    double PaceFactor = 1,
+    TimeSpan? Goal = null,
+    double? WeeklyKm = null,
+    LongRunFormat? LongRun = null,
+    EnduranceStatus? Durability = null)
 {
     public static CoachDecision AsPlanned(DateOnly weekStart, CoachVerdict verdict, params CoachReason[] reasons) =>
         new(weekStart, verdict, HoldVolume: false, DoseStep: 0, CutbackNow: false, reasons);
 
-    public bool ChangesThePlan => HoldVolume || DoseStep != 0 || CutbackNow;
+    public bool ChangesThePlan => HoldVolume || DoseStep != 0 || CutbackNow || WeeklyKm is not null || LongRun is not null;
+
+    /// <summary>The nudge measured from <paramref name="goal"/>: the same training pace, even if the goal has moved since.</summary>
+    public double FactorAgainst(TimeSpan goal) => Goal is { } madeFor && madeFor != goal && SetsPaces
+        ? Math.Round(Math.Clamp(madeFor.TotalSeconds * PaceFactor / goal.TotalSeconds, Coaching.Fitness.MinPaceFactor, Coaching.Fitness.MaxPaceFactor), 4)
+        : PaceFactor;
 
     /// <summary>Whether the call says anything about the runner's paces: a fitness estimate, or a nudge.</summary>
     public bool SetsPaces => Fitness is not null || Math.Abs(PaceFactor - 1) > 0.0001;
@@ -199,7 +219,7 @@ public static class WeeklyCoach
         return CoachDecision.AsPlanned(weekStart, CoachVerdict.OnTrack, CoachReason.RanAsPlanned);
     }
 
-    private static double KmRun(RunEvidence e) =>
+    internal static double KmRun(RunEvidence e) =>
         e.CheckIn?.DistanceKm ?? e.RecordedKm ?? e.CheckIn?.Status switch
         {
             CheckInStatus.Skipped => 0,
@@ -207,7 +227,7 @@ public static class WeeklyCoach
             _ => e.Session.DistanceKm,
         };
 
-    private static bool FeltHarder(RunEvidence e) =>
+    internal static bool FeltHarder(RunEvidence e) =>
         e.CheckIn?.Effort is { } effort && ExpectedEffort.For(e.ActualType) is { } expected && effort >= expected.High + FeltHarderBy;
 
     private static bool FeltEasier(RunEvidence e) =>

@@ -131,38 +131,50 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
   const run = state.activity
   const execution = run.source.kind === 'Strava' && (!run.source.cachedUntil || !Number.isFinite(Date.parse(run.source.cachedUntil))) ? null : run.workoutExecution
   const assessment = run.source.kind === 'Strava' && (!run.source.cachedUntil || !Number.isFinite(Date.parse(run.source.cachedUntil))) ? null : run.sessionAssessment
-  const title = run.plan?.title ?? KIND_LABEL[run.kind]
+  const title = run.plan?.title.replace(/^\d+(?:[.,]\d+)?\s*km\s*\|\s*/i, '').replace(/\s+at\s+\d+:\d{2}\s*[-–]\s*\d+:\d{2}\/km$/i, '') || KIND_LABEL[run.kind]
   const halves = run.splits.length > 0 ? halvesSummary(run.halves, units) : ''
 
   return (
     <article className="activity" aria-labelledby="activity-title">
       {back}
       <p className="plan-kicker" style={{ marginTop: 'var(--space-4)' }}>
-        Run analysis · {formatDate(run.localDate, 'long')} · {KIND_LABEL[run.kind]}
+        {formatDate(run.localDate, 'long')}
       </p>
-      <h2 className="plan-title" id="activity-title">
+      <h2 className="run-title" id="activity-title">
         {title}
       </h2>
+      <RunSummaryHero run={run} units={units} />
       {run.source.kind === 'Strava' ? (
+        <>
         <p className="activity-source">
-          <span>From Strava{run.source.recordedOnGarmin ? ' · recorded on Garmin' : ''} · kept for 7 days</span>
           {run.source.viewUrl && <ViewOnStrava href={run.source.viewUrl} />}
           <PoweredByStrava />
         </p>
+        <details className="run-more">
+          <summary>How long is this run saved?</summary>
+          <p>From Strava{run.source.recordedOnGarmin ? ' · recorded on Garmin' : ''} · kept for 7 days</p>
+          <p>This limit applies only to the Strava copy. Your plan and saved check-ins stay. Upload the original watch file to keep the run summary and splits.</p>
+        </details>
+        </>
+      ) : run.source.recordedOnGarmin ? (
+        <p className="activity-source">Saved from Garmin · Kept until you delete it</p>
       ) : (
         <p className="activity-source">
           Uploaded from {run.source.format ? FORMAT_LABEL[run.source.format] : 'a file'}
           {run.source.addedAt ? ` · ${formatShortDay(run.source.addedAt)}` : ''}
         </p>
       )}
-      <RunSummaryHero run={run} units={units} />
       <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} onOpenPlanDay={onOpenPlanDay} />
-      {run.splits.length > 0 ? <>
+      {run.splits.length > 0 ? <details className="run-more">
+        <summary>Splits and pace</summary>
         <PaceSplitsVisual splits={run.splits} units={units} />
         <p className="field-help">{halves} Splits show the pace you recorded, not whether each rep was done.</p>
         <PaceProfile splits={run.splits} plan={run.plan} units={units} showTarget={false} />
-      </> : <p className="field-help">This recording has no kilometre splits.</p>}
-      {run.heartRate && <HeartRateSection heartRate={run.heartRate} onOpenAccount={onOpenAccount} />}
+      </details> : null}
+      {run.heartRate && <details className="run-more">
+        <summary>Heart rate zones</summary>
+        <HeartRateSection heartRate={run.heartRate} onOpenAccount={onOpenAccount} />
+      </details>}
       {execution && <>
         <WorkoutStages execution={execution} assessment={assessment} units={units} />
         <p className="field-help">A guide from your recording: your check-in is what counts.</p>

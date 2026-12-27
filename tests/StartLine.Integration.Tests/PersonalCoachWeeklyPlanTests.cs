@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using StartLine.Application.Features.PersonalCoach;
+using StartLine.Domain.Activities;
 using StartLine.Domain.Coaching;
 using StartLine.Infrastructure.Persistence;
 
@@ -68,6 +69,32 @@ public class PersonalCoachWeeklyPlanTests
         await using var scope = factory.Services.CreateAsyncScope();
         (await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), CancellationToken.None)).ShouldBeTrue();
         return (factory, list);
+    }
+
+    [Fact]
+    public async Task Weekly_review_keeps_one_direct_recording_for_the_owner_and_excludes_lookback_and_unconsented_heart_rate()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var owner = await Runner(factory);
+        var other = await Runner(factory);
+        factory.Coach.WeeklyPlans = true;
+        factory.Coach.RunnerId = owner.RunnerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        var samples = Enumerable.Range(0, 361).Select(i => new ActivitySample(TimeSpan.FromSeconds(i * 5), i * 10, null, 140)).ToList();
+        var recording = new ActivityRecording(MondayMorning.AddDays(-1), ActivityKind.Run, samples, DeviceTotals.None);
+        factory.Data.Originals = [recording, recording, new ActivityRecording(MondayMorning.AddDays(-8), ActivityKind.Run, samples, DeviceTotals.None)];
+        await using var scope = factory.Services.CreateAsyncScope();
+        var coach = scope.ServiceProvider.GetRequiredService<IPersonalCoach>();
+        (await coach.RunDueAsync(MondayMorning, CancellationToken.None)).ShouldBeTrue();
+        (await coach.RunDueAsync(MondayMorning, CancellationToken.None)).ShouldBeFalse();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        var kept = await db.Activities.AsNoTracking().SingleAsync(a => a.RunnerId == owner.RunnerId);
+        kept.RecordedOnGarmin.ShouldBeTrue();
+        kept.Source.ShouldBe(ActivitySource.Upload);
+        kept.CachedUntil.ShouldBeNull();
+        kept.AverageHeartRate.ShouldBeNull();
+        kept.PlannedSession.ShouldNotBeNull();
+        (await db.Activities.AnyAsync(a => a.RunnerId == other.RunnerId)).ShouldBeFalse();
     }
 
     [Fact]

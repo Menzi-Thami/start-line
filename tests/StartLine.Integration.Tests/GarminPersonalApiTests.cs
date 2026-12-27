@@ -72,6 +72,7 @@ public sealed class GarminPersonalApiTests
         data.Runs[0].TrainingLoad.ShouldBe(84);
         data.Runs[0].Samples.ShouldBeEmpty();
         data.Runs[1].Samples.Count.ShouldBe(1);
+        data.Originals.Single().StartedAt.ShouldBe(Now);
         data.Recovery.Single().RestingHeartRate.ShouldBe(52);
     }
 

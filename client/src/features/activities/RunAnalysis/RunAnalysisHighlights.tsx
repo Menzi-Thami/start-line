@@ -11,18 +11,22 @@ export function RunSummaryHero({ run, units }: { run: Activity; units: Units }) 
   return (
     <section className="ra-hero" aria-label="Run summary">
       <div className="ra-hero-top">
-        <span className="ra-completed">✓ Run recorded</span>
-        <div className="ra-hero-runner"><Runner pose="sprint" size={60} /></div>
+        <div className="ra-distance">{formatDistance(run.distanceKm, units)}</div>
+        <div className="ra-hero-runner"><Runner pose="sprint" size={40} /></div>
       </div>
-      <div className="ra-distance">{formatDistance(run.distanceKm, units)}</div>
       <dl className="ra-metrics">
         <div><dt>Moving time</dt><dd>{formatDuration(run.movingSeconds)}</dd></div>
-        <div><dt>Elapsed time</dt><dd>{formatDuration(run.elapsedSeconds)}</dd></div>
         <div><dt>Average pace</dt><dd>{formatPace(run.paceSecondsPerKm, units)}</dd></div>
         {run.averageHeartRate != null && <div><dt>Avg heart rate</dt><dd>{run.averageHeartRate} <small>bpm</small></dd></div>}
-        {run.elevationGainMetres != null && <div><dt>Elevation gain</dt><dd>{run.elevationGainMetres} <small>m</small></dd></div>}
       </dl>
-      <p className="field-help ra-time-note">Average pace is based on moving time. Elapsed time includes stops.</p>
+      <details className="run-more">
+        <summary>Time and elevation</summary>
+        <dl className="ra-metrics">
+          <div><dt>Elapsed time</dt><dd>{formatDuration(run.elapsedSeconds)}</dd></div>
+          {run.elevationGainMetres != null && <div><dt>Elevation gain</dt><dd>{run.elevationGainMetres} <small>m</small></dd></div>}
+        </dl>
+        <p className="field-help ra-time-note">Pace uses moving time. Elapsed time includes stops.</p>
+      </details>
     </section>
   )
 }

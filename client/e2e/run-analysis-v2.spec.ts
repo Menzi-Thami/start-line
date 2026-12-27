@@ -20,6 +20,7 @@ for (const scheme of ['dark', 'light'] as const) {
       // One scroll, no tabs: the plan comparison appears once, then splits, pace, stages, bests, shoe, sharing and delete.
       await expect(page.getByRole('tab')).toHaveCount(0)
       await expect(page.getByRole('heading', { name: 'Plan vs actual' })).toHaveCount(1)
+      await page.getByText('Splits and pace', { exact: true }).click()
       for (const name of ['Your pace splits', 'Best efforts']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
       await expect(page.getByText('Detailed zone and split evidence')).toHaveCount(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `overflow in ${scheme} at ${width}px`).toBeLessThanOrEqual(1)

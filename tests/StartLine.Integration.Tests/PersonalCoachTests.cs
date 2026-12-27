@@ -597,6 +597,8 @@ public sealed class FakePersonalCoachSettings : IPersonalCoachSettings
 /// <summary>A made-up watch account: four easy weeks, then a week with three times the load and five-hour nights.</summary>
 public sealed class FakePersonalTrainingData : IPersonalTrainingData
 {
+    public IReadOnlyList<ActivityRecording> Originals { get; set; } = [];
+
     public bool WellRecovered { get; set; }
 
     public bool Down { get; set; }
@@ -620,7 +622,7 @@ public sealed class FakePersonalTrainingData : IPersonalTrainingData
 
         var recovery = Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(i => first.AddDays(i))
             .Select(d => new PersonalRecovery(d, 54, true, d >= reviewed && !WellRecovered ? 5 : 7)).ToList();
-        return new PersonalTrainingData(runs, recovery);
+        return new PersonalTrainingData(runs, recovery) { Originals = Originals };
     }
 
     private static List<ActivitySample> Easy(double km)

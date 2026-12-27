@@ -73,7 +73,7 @@ internal sealed class PersonalCoachSettings(IOptions<PersonalCoachOptions> optio
 /// <summary>
 /// Reads the runner's own runs, heart rate and recovery from Garmin's Personal API: the same calls as Garmin's own client
 /// (github.com/garmin/connect-personal-api-python). The key is exchanged for a 24-hour bearer token, kept in memory only.
-/// Each run's original file is read for its samples and then dropped; nothing from Garmin is stored except the review.
+/// Each run's original file is read for its samples and then dropped; the weekly worker can retain a summary of the direct recording.
 /// </summary>
 internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachOptions> options, IActivityFileReader files, TimeProvider time)
     : IPersonalTrainingData
@@ -88,6 +88,7 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
     {
         var token = await TokenAsync(cancellationToken);
         var runs = new List<PersonalRun>();
+        var originals = new List<Domain.Activities.ActivityRecording>();
         for (var start = 0; ; start += PageSize)
         {
             using var page = await GetJsonAsync(token, "/activitylist-service/activities/search/activities", cancellationToken,
@@ -100,7 +101,9 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
                 var date = DateOnly.ParseExact(item.GetProperty("startTimeLocal").GetString()![..10], "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 var km = Number(item, "distance") / 1000;
                 var load = Number(item, "activityTrainingLoad");
-                runs.Add(new PersonalRun(date, km, load, await SamplesAsync(token, id, cancellationToken)));
+                var original = await RecordingAsync(token, id, cancellationToken);
+                if (original is not null && date >= last.AddDays(-6) && date <= last) originals.Add(original);
+                runs.Add(new PersonalRun(date, km, load, original?.Samples ?? []));
             }
 
             if (items.Count < PageSize) break;
@@ -125,10 +128,10 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
                         recovery[d] = Day(d) with { SleepHours = seconds / 3600 };
         }
 
-        return new PersonalTrainingData(runs, [.. recovery.Values.OrderBy(r => r.Date)]);
+        return new PersonalTrainingData(runs, [.. recovery.Values.OrderBy(r => r.Date)]) { Originals = originals };
     }
 
-    private async Task<IReadOnlyList<Domain.Activities.ActivitySample>> SamplesAsync(string token, long id, CancellationToken cancellationToken)
+    private async Task<Domain.Activities.ActivityRecording?> RecordingAsync(string token, long id, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(options.Value.GarminBaseUrl, $"/download-service/files/activity/{id}"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -136,21 +139,21 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
         using var response = await http.SendAsync(request, cancellationToken);
         // A missing original file does not invalidate the run's distance or load.
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.NoContent)
-            return [];
+            return null;
 
         response.EnsureSuccessStatusCode();
         await using var body = new MemoryStream();
         await response.Content.CopyToAsync(body, cancellationToken);
-        if (body.Length == 0) return [];
+        if (body.Length == 0) return null;
         body.Position = 0;
         try
         {
-            return files.Read(body).Samples;
+            return files.Read(body);
         }
         catch (Application.Common.Exceptions.ValidationException)
         {
             // A file Taperday can't read (a manual entry has none): the run still counts by its distance and load.
-            return [];
+            return null;
         }
     }
 

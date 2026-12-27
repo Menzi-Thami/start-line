@@ -2157,6 +2157,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/plans/{id}/coach/focus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApplyCoachingRequest"];
+                    "text/json": components["schemas"]["ApplyCoachingRequest"];
+                    "application/*+json": components["schemas"]["ApplyCoachingRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CoachFocusDto"];
+                        "application/json": components["schemas"]["CoachFocusDto"];
+                        "text/json": components["schemas"]["CoachFocusDto"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plans/{id}/coach/apply": {
         parameters: {
             query?: never;
@@ -5757,6 +5813,10 @@ export interface components {
             /** Format: uuid */
             planId: string;
             call: components["schemas"]["CoachNoteDto"];
+        };
+        CoachFocusDto: {
+            tip: string;
+            assisted: boolean;
         };
         CoachingDecisionDto: {
             /** Format: date */

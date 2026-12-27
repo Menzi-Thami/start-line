@@ -1,3 +1,4 @@
+import { WeeklyCard } from './WeeklyCard'
 import { useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api } from '../../lib/api-client'
@@ -60,6 +61,8 @@ export function Home(props: HomeProps) {
   const signedIn = async () => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to update your week.'); return token }
   // What the coach makes of a rating made here: the same rules-only check of the week as on the plan, and its Undo.
   const adjustments: SessionCoach['adjustments'] = planId ? {
+    focus: async (token, recovery) => api.me.coachingFocus(await signedIn(), planId, token, recovery),
+    decline: async (token, recovery) => { await api.me.declineCoaching(await signedIn(), planId, token, recovery) },
     review: async recovery => api.me.reviewCoaching(await signedIn(), planId, recovery),
     apply: async (token, recovery) => { await api.me.applyCoaching(await signedIn(), planId, token, recovery); retry() },
     reviewRemaining: async reported => api.me.reviewRemainingWeek(await signedIn(), planId, reported),
@@ -97,6 +100,9 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
         {!pending && !afterTraining && current && personalCoach && <CoachStatusPanel />}
+        {showWeek && plan && !plan.isPrivate && planId && adjustments && checkIns.ready && !personalCoach && (
+          <WeeklyCard key={planId + today + checkIns.entries?.map(entry => entry.updatedAt).join(',')} plan={plan} planId={planId} today={today} units={units} actions={adjustments} openPlan={onOpenPlan} />
+        )}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && plan && coach && <NotificationTick plan={plan} today={today} coach={coach} />}
         {!pending && <LatestRun runs={available} strava={strava} units={units} today={today} onOpenRun={onOpenRun} onOpenRuns={onOpenRuns} />}

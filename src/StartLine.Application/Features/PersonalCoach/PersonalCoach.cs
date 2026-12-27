@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StartLine.Application.Common;
 using StartLine.Application.Common.Dispatcher;
 using StartLine.Application.Common.Exceptions;
 using StartLine.Application.Features.Account;
+using StartLine.Application.Features.Activities;
 using StartLine.Application.Features.Coaching;
 using StartLine.Application.Features.MyPlans;
 using StartLine.Application.Features.Notifications;
@@ -25,7 +27,11 @@ public interface IWeeklyAdvisor
         CancellationToken cancellationToken);
 }
 
-public sealed record PersonalTrainingData(IReadOnlyList<PersonalRun> Runs, IReadOnlyList<PersonalRecovery> Recovery);
+public sealed record PersonalTrainingData(IReadOnlyList<PersonalRun> Runs, IReadOnlyList<PersonalRecovery> Recovery)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Domain.Activities.ActivityRecording> Originals { get; init; } = [];
+}
 
 /// <summary>Reads one runner's own watch data for a span of days (both inclusive, the runner's local dates).</summary>
 public interface IPersonalTrainingData
@@ -81,7 +87,8 @@ internal sealed partial class PersonalCoachRunner(
     IPrivateCoachPilotSettings pilot,
     IWeeklyAdvisor advisor,
     PlanBuilder builder,
-    IWeeklyPlanAdvisor planAdvisor) : IPersonalCoach
+    IWeeklyPlanAdvisor planAdvisor,
+    IServiceScopeFactory scopes) : IPersonalCoach
 {
     /// <summary>The review opens at 22:00 on the runner's Sunday, once the day's training has synced.</summary>
     public const int SundayFromHour = 22;
@@ -137,9 +144,10 @@ internal sealed partial class PersonalCoachRunner(
         }
 
         PersonalWeekReview review;
+        PersonalTrainingData read;
         try
         {
-            var read = early ?? await data.ReadAsync(week.AddDays(-28), sunday, cancellationToken);
+            read = early ?? await data.ReadAsync(week.AddDays(-28), sunday, cancellationToken);
             var previous = await db.PersonalCoachWeeks.AsNoTracking()
                 .Where(w => w.RunnerId == runnerId && w.SavedPlanId == saved.Id && w.WeekStart == week.AddDays(-7) && w.Status == PersonalCoachWeekStatus.Done)
                 .Select(w => w.Review).SingleOrDefaultAsync(cancellationToken);
@@ -212,9 +220,46 @@ internal sealed partial class PersonalCoachRunner(
             return false;
         }
 
+        // Only the winning review imports, never diagnostics, a retry of the push, or the lookback weeks.
+        if (settings.WeeklyPlans)
+        {
+            foreach (var recording in read.Originals)
+                await KeepRecordingAsync(runnerId, saved.Id, week, recording, cancellationToken);
+        }
         await TryNotifyAsync(runnerId, saved.Id, week, now, cancellationToken);
         return true;
     }
+
+    private async Task KeepRecordingAsync(Guid runnerId, Guid planId, DateOnly week, Domain.Activities.ActivityRecording recording,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Each import saves independently. A rejected file cannot leak tracked changes into another run or the push.
+            await using var scope = scopes.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+            var owner = await store.Runners.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runnerId, cancellationToken);
+            if (owner is not { PrivatePrescriptionsEnabled: true } || !settings.Enabled || settings.RunnerId != runnerId) return;
+            var local = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(recording.StartedAt, TimeProviderExtensions.ZoneOf(owner.TimeZone)).Date);
+            if (local < week || local >= week.AddDays(7)) return;
+            var active = await store.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId && p.RunnerId == runnerId
+                && p.Status == SavedPlanStatus.Active, cancellationToken);
+            if (active?.Prescription is null || local < active.Inputs.PlanFrom || local > active.Inputs.RaceDate) return;
+            await scope.ServiceProvider.GetRequiredService<ActivityImporter>().KeepAsync(owner, recording,
+                Domain.Activities.ActivityOrigin.Upload with { RecordedOnGarmin = true }, cancellationToken);
+        }
+        catch (ConflictException e) when (e.Code == ActivityImporter.DuplicateCode)
+        {
+            // A manual file with equal or better coverage already represents this run.
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogImportFailure(logger, e.GetType().Name);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not keep a private watch recording ({Reason}). The review is saved.")]
+    private static partial void LogImportFailure(ILogger logger, string reason);
 
     /// <summary>
     /// The coordinated weekly engine: five assessments, a rules proposal, and (only with the owner's assistant consent)

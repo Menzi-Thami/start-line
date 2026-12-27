@@ -36,17 +36,36 @@ env:
 jobs:
   # Decides whether a pull request changes only words: Markdown files anywhere and anything under docs/. Then the
   # backend, end-to-end and connection suites have nothing to test and are skipped. Anything else (code, workflows,
-  # config, client/public, lock files) runs everything. Pushes to staging and main, and runs by hand, always run
-  # everything without looking. If this job fails or can't tell, everything runs.
+  # config, client/public, lock files) runs everything.
+  #
+  # A push to staging or main asks something else: have these exact files already passed every suite, usually on the
+  # pull request that was just merged? The tested-tree job at the end records that. If they have, the same three suites
+  # are skipped; if one byte differs (another change was merged first, say), everything runs. The frontend job, with
+  # its dependency audit, always runs, and so does everything in a run by hand. If this job fails or can't tell,
+  # everything runs.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      code: ${{ steps.tested.outputs.proven == 'true' && 'false' || steps.diff.outputs.code }}
+      tree: ${{ steps.tree.outputs.tree }}
     steps:
+      - uses: actions/checkout@v7
+      - name: Name the exact files under test
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Look for a full green run on these exact files
+        id: tested
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: node scripts/tested-tree.mjs
       - name: List the changed files
         id: diff
         env:
@@ -59,7 +78,7 @@ jobs:
           code=true
           trap 'echo "code=$code" >> "$GITHUB_OUTPUT"' EXIT
           if [ "$EVENT" != "pull_request" ]; then
-            echo "A $EVENT run: everything runs."
+            echo "A $EVENT run: everything runs, unless the step above found these exact files already passed."
             exit 0
           fi
           # One line per file: its path, then its old path if it was renamed, so moving code into docs/ still counts
@@ -173,7 +192,7 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
-      - run: node --test ../scripts/staging-integration-readiness.test.mjs
+      - run: node --test ../scripts/staging-integration-readiness.test.mjs ../scripts/tested-tree.test.mjs
       - run: node --test ../scripts/entra-passwords.test.mjs ../scripts/entra-test-accounts.test.mjs ../scripts/entra-tidy-moves.test.mjs
       - run: npm run test:security
       - name: Release acceptance gate regressions
@@ -188,7 +207,7 @@ jobs:
     name: ${{ matrix.shard == 'all' && 'end-to-end (unsharded release regression)' || format('end-to-end (Playwright {0}/4)', matrix.shard) }}
     needs: changes
     # These four are required checks on staging. A skipped matrix job may not report under these names, so the job
-    # always runs (still after a failed changes job) and only its steps are skipped when the pull request is docs-only.
+    # always runs (still after a failed changes job) and only its steps are skipped when there is nothing to test.
     if: ${{ !cancelled() }}
     # Split four ways, run side by side: the suite takes about a quarter of the time. Runners are free on a public repo.
     strategy:
@@ -204,10 +223,10 @@ jobs:
       run:
         working-directory: client
     steps:
-      - name: Only Markdown and docs/ changed, so there is nothing to test
+      - name: Nothing to test
         if: env.RUN_TESTS != 'true'
         working-directory: .
-        run: echo "Skipped by the changes job. Pushes to staging and main always run this suite."
+        run: echo "Only words changed, or these exact files already passed. The changes job says which."
       - uses: actions/checkout@v7
         if: env.RUN_TESTS == 'true'
       - name: Find the latest .NET 10 SDK
@@ -286,6 +305,8 @@ jobs:
         env:
           CI: true
           DEBUG: pw:webserver
+          # Shares by measured time, not by number of tests: the first and last parts hold the slowest files.
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.shard != 'all' && '20:30:26:24' || '' }}
       - uses: actions/upload-artifact@v7
         if: always() && env.RUN_TESTS == 'true'
         with:
@@ -323,9 +344,8 @@ jobs:
           name: playwright-report-${{ matrix.shard }}
           path: client/playwright-report
 
-  # Each engine's suite runs serially (one worker, one shared fake API), so it is split into two shards that run side
-  # by side, as the end-to-end job is: about 180 tests in one job took 13-20 minutes on WebKit and hit the 20-minute limit
-  # whenever a runner was slow.
+  # Each engine's suite is split into two shards that run side by side, as the end-to-end job is: about 180 tests in one
+  # job took 13-20 minutes on WebKit and hit the 20-minute limit whenever a runner was slow.
   connections:
     name: connections (${{ matrix.project }} ${{ matrix.shard }}/2)
     needs: changes
@@ -401,6 +421,8 @@ jobs:
       - run: npm run e2e:connections -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
         env:
           CI: true
+          # The slowest file (release-regression) goes to the second part, which evens the two out.
+          PWTEST_SHARD_WEIGHTS: '45:55'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -409,3 +431,25 @@ jobs:
             client/playwright-report
             client/test-results
           if-no-files-found: ignore
+
+  # Remembers that these exact files passed every suite, so the push to staging right after a merge doesn't run the same
+  # tests on the same files again (scripts/tested-tree.mjs). A docs-only run skipped the suites, so it records nothing.
+  tested-tree:
+    needs: [changes, backend, frontend, e2e, connections]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.outputs.code == 'true'
+      && needs.backend.result == 'success' && needs.frontend.result == 'success'
+      && needs.e2e.result == 'success' && needs.connections.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      TREE: ${{ needs.changes.outputs.tree }}
+    steps:
+      - run: echo "$TREE" > "$RUNNER_TEMP/tested-tree.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tested-tree-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree.txt
+          retention-days: 2
+          overwrite: true

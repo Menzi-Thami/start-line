@@ -56,6 +56,23 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> ReviewCoaching(Guid id, CancellationToken cancellationToken, [FromQuery] RecoveryReadiness recovery = RecoveryReadiness.NotReported) =>
         Ok(await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: recovery), cancellationToken));
 
+    [HttpPost("{id:guid}/coach/focus")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [ProducesResponseType<CoachFocusDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CoachingFocus(Guid id, [FromBody] ApplyCoachingRequest request, [FromServices] ICoachFocus focus, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(focus);
+        var preview = await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: request.Recovery), cancellationToken);
+        if (!preview.CanApply || preview.UnsupportedReason is not null || preview.Token != request.Token)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Review your latest week first.");
+        }
+
+        return Ok(await focus.ExplainAsync(preview, cancellationToken));
+    }
+
     [HttpPost("{id:guid}/coach/apply")]
     [ProducesResponseType<CoachingProposalDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

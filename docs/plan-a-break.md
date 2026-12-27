@@ -40,3 +40,4 @@ never show as missed, and a weekly call that had found the week short is read as
 - A break resets the row of strong weeks that earns extra distance or a faster goal.
 - A private prescription is eased on return, never rebuilt or moved. Its weekly review waits while a break shapes the weeks ahead.
 - How fit the runner was before a break comes from their own logs and uploads, never from a synced Strava run.
+- The reason can be about someone's health. It stays with the runner's own plan and data export: never in logs, shared links or the calendar feed, and an assistant connected to a private plan gets the plan without its breaks.

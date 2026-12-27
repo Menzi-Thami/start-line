@@ -369,6 +369,26 @@ public partial class PrivateCoachPilotTests
     }
 
     [Fact]
+    public async Task An_assistant_never_sees_why_the_runner_was_away()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        await Json(await Consent(owner.Client, true));
+        var rest = new { from = "2026-10-26", back = "2026-11-02", reason = "Illness", activity = "Rest" };
+        var shown = await Json(await owner.Client.PostAsJsonAsync(Url($"{Plans}/{owner.PlanId}/breaks/preview"), rest));
+        await Json(await owner.Client.PostAsJsonAsync(Url($"{Plans}/{owner.PlanId}/breaks"), new { @break = rest, token = shown.GetProperty("token").GetString() }));
+
+        (await Context(owner.Client)).GetProperty("plan").GetProperty("breaks")[0].GetProperty("reason").GetString().ShouldBe("Illness");
+        var context = await AsAssistant(factory, owner, p => p.ReadContextAsync(true, default));
+        context.Plan.Breaks.ShouldBeNull();
+        var preview = await AsAssistant(factory, owner, p => p.PreviewAsync(new(PilotChangeKind.EaseWeek, "Synthetic assistant easing"), true, default));
+        preview.Before.Breaks.ShouldBeNull();
+        preview.Proposed.Breaks.ShouldBeNull();
+        JsonSerializer.Serialize(new { context, preview }).ShouldNotContain("llness");
+        // Asking again to apply it answers with the same plan, still without the reason.
+        (await AsAssistant(factory, owner, p => p.ApplyAsync(new(preview.Token), true, default))).Context.Plan.Breaks.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Assistant_context_withholds_the_Garmin_review_while_owner_context_retains_it()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);

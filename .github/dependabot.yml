@@ -15,6 +15,10 @@ updates:
     target-branch: staging
     schedule:
       interval: weekly
+    ignore:
+      # 31.3.0 breaks file uploads and SVG in the tests.
+      - dependency-name: jsdom
+        versions: ['31.3.0']
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -28,6 +32,10 @@ updates:
     target-branch: staging
     schedule:
       interval: weekly
+    ignore:
+      # The copy check reads source with the compiler API, which TypeScript 7 no longer has.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
     groups:
       minor-and-patch:
         update-types: [minor, patch]

@@ -152,6 +152,11 @@ public static class DependencyInjection
             http.Timeout = TimeSpan.FromSeconds(30);
             http.MaxResponseContentBufferSize = 128 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddHttpClient<Application.Features.Coaching.ICoachFocus, ManagedCoachFocus>(http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(6);
+            http.MaxResponseContentBufferSize = 32768;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddHttpClient<PersonalCoach.GeminiWeeklyPlanAdvisor>(http =>
         {
             http.Timeout = TimeSpan.FromSeconds(45);

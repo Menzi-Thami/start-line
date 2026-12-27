@@ -39,8 +39,13 @@ internal sealed class ActivityImporter(IApplicationDbContext db, IActivityFileRe
         }
 
         var recording = reader.Read(file);
+        return await KeepAsync(runner, recording, ActivityOrigin.Uploaded(fileName), cancellationToken);
+    }
+
+    internal async Task<Activity> KeepAsync(Runner runner, ActivityRecording recording, ActivityOrigin origin, CancellationToken cancellationToken)
+    {
         var startedAt = recording.StartedAt.ToUniversalTime();
-        var activity = await RecordAsync(runner, recording, ActivityOrigin.Uploaded(fileName), cancellationToken);
+        var activity = await RecordAsync(runner, recording, origin, cancellationToken);
 
         // The same run already here (see RunMatch): exactly the same start, or a start within a couple of minutes that
         // agrees on the distance or overlaps almost entirely (a watch and a phone, a FIT file and its GPX export).
@@ -57,6 +62,10 @@ internal sealed class ActivityImporter(IApplicationDbContext db, IActivityFileRe
         {
             throw Duplicate();
         }
+
+        if (existing is null && origin.RecordedOnGarmin
+            && await db.Activities.Visible(time.GetUtcNow()).CountAsync(a => a.RunnerId == runner.Id, cancellationToken) >= Activity.MaxPerRunner)
+            throw new ConflictException(LimitCode, "Run storage is full.");
 
         var followed = false;
         if (existing is not null)

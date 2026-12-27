@@ -2,7 +2,7 @@ name: 3 - Release to production
 
 # Manual promotion. Both automated staging checks must pass on the exact candidate.
 on:
-  # One-time coach release pinned to the preceding production commit.
+  # One-time private Garmin history release pinned to the preceding production commit.
   push:
     branches: [main]
     paths: ['.github/workflows/release.yml']
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   merge:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '26fc25159732473ff69d41e5dcc0ae848531673c')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'b29e8925b9abe67f286ac0534b2855af16324aef')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

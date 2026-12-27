@@ -15,7 +15,7 @@ flowchart LR
 
 | Step | What you do | What runs (name in the Actions tab) | How long |
 |---|---|---|---|
-| 1 | Open a pull request into `staging` | **1 - Checks** and **1 - Secret scan** | About 10–15 minutes; Playwright runs in four parts side by side |
+| 1 | Open a pull request into `staging` | **1 - Checks** and **1 - Secret scan** | About 10 minutes; the browser tests run in parts side by side |
 | 2 | Merge the pull request once the checks are green | **2 - Deploy staging** deploys the staging site and smoke-checks it | About 5 minutes |
 | 3 | Try it on staging, then press the release button | **3 - Release to production** merges `staging` into `main`, deploys and smoke-checks taperday.run | About 5 minutes |
 
@@ -23,8 +23,9 @@ flowchart LR
 - Run **3 - Release to production** from main. Optionally pin a full staging SHA. Full CI and the staging deployment with smoke tests must pass for that commit. Device and provider testing are recommended separately and no longer block promotion.
 - **A paused free SQL database:** error 42119 means the monthly allowance is exhausted. The deployment stops without changing billing. The owner can wait for the stated renewal or explicitly approve additional usage in Azure; repeated deployment retries do not restore service.
 - **Several changes can wait on staging together.** One release ships all of them.
+- **Staging doesn't repeat tests on identical code.** When a pull request passes every suite, that run records the exact files it tested. If staging has exactly those files after the merge, its **1 - Checks** skips the backend, end-to-end and connection suites; the client tests and the dependency audit always run. If anything differs, for example because another change was merged first, everything runs. The record counts for a day.
 - **A newer push to a pull request cancels its older checks run**, which could no longer be merged anyway. Pushes to `staging` and `main` are never cancelled.
-- **A pull request that changes only Markdown files or `docs/`** skips the backend, end-to-end and connection suites; the end-to-end checks still report green so it can be merged. Any other file runs everything, and every push to `staging` and `main` runs everything.
+- **A pull request that changes only Markdown files or `docs/`** skips the backend, end-to-end and connection suites; the end-to-end checks still report green so it can be merged. Any other file runs everything.
 
 ## Rules
 

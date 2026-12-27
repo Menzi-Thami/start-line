@@ -10,12 +10,13 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
   // Includes the responsive, cross-theme WCAG journeys as well as the production app tests.
-  // Individual test timeouts still fail hangs; this ceiling accommodates the expanded serial suite.
+  // Individual test timeouts still fail hangs; this ceiling accommodates the expanded suite.
   globalTimeout: 20 * 60_000,
   maxFailures: process.env.CI ? 3 : 0,
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  workers: 1,
+  // CI's machines have four cores. Each test file still runs in order; two files run side by side.
+  workers: process.env.CI ? 2 : 1,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

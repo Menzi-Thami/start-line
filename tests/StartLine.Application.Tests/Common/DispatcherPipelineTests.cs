@@ -32,6 +32,7 @@ public sealed class DispatcherPipelineTests
             .AddSingleton(TestRaces.Catalogue())
             .AddSingleton(Substitute.For<IRaceStore>())
             .AddScoped(_ => Substitute.For<IPrivatePlanActivation>())
+            .AddSingleton(Substitute.For<StartLine.Application.Features.Coaching.ICoachFocus>())
             .AddSingleton(Substitute.For<IActivityFileReader>())
             .AddSingleton(Substitute.For<IWorkoutFileWriter>())
             .AddSingleton(Substitute.For<IGarminTrainingProvider>())

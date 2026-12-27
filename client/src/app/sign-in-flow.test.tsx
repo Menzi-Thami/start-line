@@ -438,6 +438,7 @@ describe('their plan from the copy kept on this device', () => {
     expect(await screen.findByRole('heading', { name: 'Parkrun PB' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Welcome back, Thandi' })).not.toBeInTheDocument()
     expect(window.location.search).toContain('goal=1470')
+    expect(screen.queryByText(/Opening your training|Your account is taking longer/)).not.toBeInTheDocument()
   })
 
   it('never opens over a plan link, or for someone else signed in on the same device', async () => {

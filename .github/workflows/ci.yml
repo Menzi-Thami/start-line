@@ -163,11 +163,14 @@ jobs:
           node-version-file: client/.nvmrc
           cache: npm
           cache-dependency-path: client/package-lock.json
+      - run: npm ci --silent
+        working-directory: client
+      - uses: ./.github/actions/install-browser
+        with:
+          engine: chromium
       - name: Private prescription persisted browser journeys
         working-directory: client
         run: |
-          npm ci --silent
-          npx playwright install --with-deps chromium
           npx playwright test --config playwright.private.config.ts
       - name: Keep synthetic private prescription browser evidence
         if: always()
@@ -267,23 +270,12 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci
         if: env.RUN_TESTS == 'true'
-      # Browsers cached under the exact @playwright/test version in package-lock.json. The install below still runs:
-      # it adds the system libraries and fetches the browser itself if the cached copy isn't the right one.
-      - name: Find the Playwright version
-        if: env.RUN_TESTS == 'true'
-        id: playwright
-        run: |
-          version=$(jq -er '.packages["node_modules/@playwright/test"].version' package-lock.json)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        if: env.RUN_TESTS == 'true'
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-chromium
       # The real API (no database needed: plans are stateless and accounts stay off) and a
       # production build of the client, driven through Chromium.
-      - run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/install-browser
         if: env.RUN_TESTS == 'true'
+        with:
+          engine: chromium
       - name: Wait for the API build
         if: env.RUN_TESTS == 'true'
         run: |
@@ -402,16 +394,9 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
-      - name: Find the Playwright version
-        id: playwright
-        run: |
-          version=$(jq -er '.packages["node_modules/@playwright/test"].version' package-lock.json)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/install-browser
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-${{ matrix.engine }}
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+          engine: ${{ matrix.engine }}
       - name: Wait for the API build
         run: |
           for second in $(seq 1 300); do [ -f "$RUNNER_TEMP/api-build.exit" ] && break; sleep 1; done

@@ -37,6 +37,7 @@ for (const width of [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
     await page.getByRole('button', { name: 'View run analysis', exact: true }).click()
     // The run is one scroll: no tabs, and the splits are there to inspect.
     await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveCount(0)
+    await page.getByText('Splits and pace', { exact: true }).click()
     const pacing = page.getByRole('region', { name: 'Your pace splits' })
     await expect(pacing).toBeVisible()
     await pacing.getByRole('button', { name: /Kilometre 2.*pace/ }).click()

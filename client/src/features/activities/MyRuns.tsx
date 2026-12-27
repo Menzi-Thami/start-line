@@ -1,3 +1,4 @@
+import { RunTypeTag } from '../shared/RunTypeTag'
 import { RunnerLoading } from '../shared/RunnerLoading'
 import './run-cards.css'
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
@@ -301,6 +302,7 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
                 <span className="week-name">{run.plannedTitle ?? KIND_LABEL[run.kind]}</span>
                 <span className="tag">{run.source.kind === 'Strava' ? 'From Strava' : 'Uploaded recording'}</span>
                 <br />
+                {run.plannedSessionType && <RunTypeTag session={{ type: run.plannedSessionType, title: run.plannedTitle }} />}
                 <span className="run-feed-match field-help">{run.plannedTitle ? `Matched to your plan: ${run.plannedTitle}` : 'Not matched to a planned session'}</span>
                 <br />
                 <span className="week-meta mono">

@@ -1,3 +1,4 @@
+import { RunTypeTag } from '../shared/RunTypeTag'
 import { useState } from 'react'
 import { formatDistance, formatPaceRange, type Units } from '../../lib/format'
 import type { ActivitySummary, PaceZoneRange, Session } from '../../lib/types'
@@ -42,8 +43,7 @@ export function SessionItem({ session, pace, units, done, onDoneChange, coach, d
   return (
     <div className={`session${strength ? ' session-strength' : ''}${isDone ? ' is-done' : ''}`}>
       <div className="session-head">
-        {strength && <span className="chip">Strength</span>}
-        {zone && <span className="effort-dot" style={{ background: zone.colour }} aria-hidden="true" />}
+        <RunTypeTag session={session} />
         <span className="session-title">{session.title}</span>
         {numbers.length > 0 && <span className="session-numbers">{numbers.join(' · ')}</span>}
         <RunWalkChip runWalk={session.runWalk} />

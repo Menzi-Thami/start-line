@@ -1,0 +1,10 @@
+.run-type-tag { display: inline-flex; align-items: center; gap: .4rem; width: fit-content; max-width: 100%; padding: .15rem .6rem; border: 1px solid var(--run-type); border-radius: 999px; background: color-mix(in srgb, var(--run-type) 14%, transparent); color: var(--ink); font: 600 .8125rem/1.4 var(--font-body); }
+.run-type-tag::before { content: ''; flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--run-type); }
+.run-type-tag.is-recovery { --run-type: var(--run-recovery); }
+.run-type-tag.is-easy { --run-type: var(--run-easy); }
+.run-type-tag.is-long { --run-type: var(--run-long); }
+.run-type-tag.is-tempo { --run-type: var(--run-tempo); }
+.run-type-tag.is-speed { --run-type: var(--run-speed); }
+.run-type-tag.is-race { --run-type: var(--run-race); }
+.run-type-tag.is-gym { --run-type: var(--run-gym); }
+.run-type-tags { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }

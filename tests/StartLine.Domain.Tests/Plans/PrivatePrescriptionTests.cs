@@ -50,6 +50,28 @@ public class PrivatePrescriptionTests
     }
 
     [Theory]
+    [InlineData(42.195, 317, 320, 310, 325, 295, 305, "Race pace (5:17–5:20/km)")] // race inside tempo
+    [InlineData(42.195, 300, 305, 310, 325, 280, 290, "Race pace (5:00–5:05/km)")] // race quicker than tempo
+    [InlineData(42.195, 335, 340, 315, 330, 295, 316, "Tempo pace (5:15–5:30/km)")] // tempo runs into intervals
+    [InlineData(42.195, 335, 340, 315, 335, 290, 315, null)] // bands that only touch are fine
+    [InlineData(10, 300, 305, 310, 325, 280, 290, null)] // a 10 km race is run faster than tempo
+    public void Contradicting_paces_are_pointed_out_but_still_import(double raceKm, int raceFast, int raceSlow, int tempoFast, int tempoSlow,
+        int intervalFast, int intervalSlow, string? expected)
+    {
+        var baseline = Baseline();
+        var prescription = Valid(baseline) with
+        {
+            Paces = [new(PaceZone.Recovery, 420, 490), new(PaceZone.Easy, 390, 465), new(PaceZone.LongRun, 395, 465), new(PaceZone.Tempo, tempoFast, tempoSlow),
+                new(PaceZone.Interval, intervalFast, intervalSlow), new(PaceZone.Race, raceFast, raceSlow)],
+        };
+
+        prescription.Validate(baseline, Today);
+        var warnings = prescription.PaceWarnings(raceKm);
+        if (expected is null) warnings.ShouldBeEmpty();
+        else warnings.ShouldHaveSingleItem().ShouldStartWith(expected);
+    }
+
+    [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
     [InlineData(-1)]

@@ -10,7 +10,7 @@ import { JOURNEY_CHANGED } from '../journey/useJourney'
 export function PrivateImport() {
   const auth = useAuth()
   const [enabled, setEnabled] = useState(false)
-  const [preview, setPreview] = useState<{ importId: string; token: string; expiresAt: string; replacesCurrent: boolean; plan: TrainingPlan } | null>(null)
+  const [preview, setPreview] = useState<{ importId: string; token: string; expiresAt: string; replacesCurrent: boolean; plan: TrainingPlan; warnings?: string[] } | null>(null)
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState<'reading' | 'saving' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -62,6 +62,10 @@ export function PrivateImport() {
     {preview && <section aria-label="Private prescription preview">
       <h4>{preview.plan.race.name} · {formatDate(preview.plan.race.date)}</h4>
       <p>{formatDate(preview.plan.startDate)} to race day · {preview.plan.weeks.length} weeks · {formatDistance(preview.plan.weeks.reduce((km, week) => km + week.plannedKm, 0), 'km')}</p>
+      {preview.warnings && preview.warnings.length > 0 && <div className="callout" role="note" aria-label="Paces to check">
+        {preview.warnings.map(warning => <p key={warning}>{warning}</p>)}
+        <p>You can still use this plan.</p>
+      </div>}
       <details className="disclosure"><summary>Review every session</summary>
         {preview.plan.weeks.map(week => <div key={week.number}><h5>Week {week.number} · {formatDistance(week.plannedKm, 'km')}</h5><ul>{week.sessions.map(session => <li key={session.prescriptionId ?? `${session.date}|${session.type}`}><strong>{formatDate(session.date)} · {session.title}</strong>{session.distanceKm > 0 ? ` · ${formatDistance(session.distanceKm, 'km')}` : ''}{session.type === 'Strength' ? <p>{session.detail}</p> : <WorkoutCard session={session} units="km" showTitle={false} />}</li>)}</ul></div>)}
       </details>

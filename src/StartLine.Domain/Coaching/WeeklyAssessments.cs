@@ -121,15 +121,13 @@ public static class WeeklyAssessments
         var longest = runs.Where(r => r.Date >= evidence.ForWeek.AddDays(-LongestWindowDays)).Select(r => r.Kilometres).DefaultIfEmpty(0).Max();
         var longRun = runs.Where(r => r.Date >= evidence.ForWeek.AddDays(-LongestWindowDays)).OrderByDescending(r => r.Kilometres).FirstOrDefault();
         var decoupling = longRun is null ? null : Decoupling(longRun);
-        var status = decoupling > DecouplingFading ? EnduranceStatus.Fading
-            : decoupling is not null && longest >= 0.35 * recent ? EnduranceStatus.Durable
-            : EnduranceStatus.Building;
+        var durability = WatchDurability.Read(evidence);
         var history = evidence.HistoricalLongestKm is { } h && h > longest
             ? string.Create(CultureInfo.InvariantCulture, $" Your longest run from earlier history ({h:0.#} km) isn't used as the current starting point.") : "";
         var drift = decoupling is { } d
             ? string.Create(CultureInfo.InvariantCulture, $" Pace-to-heart-rate drift on that run: {d:0.0%}.") : " Heart-rate drift couldn't be measured from that run.";
-        return new EnduranceRead(status, recent, Math.Round(longest, 1), evidence.HistoricalLongestKm, decoupling is null ? null : Math.Round(decoupling.Value, 3),
-            string.Create(CultureInfo.InvariantCulture, $"Recent running about {recent:0.#} km a week; longest run in 30 days {longest:0.#} km.") + drift + history);
+        return new EnduranceRead(durability.Status, recent, Math.Round(longest, 1), evidence.HistoricalLongestKm, decoupling is null ? null : Math.Round(decoupling.Value, 3),
+            string.Create(CultureInfo.InvariantCulture, $"Recent running about {recent:0.#} km a week; longest run in 30 days {longest:0.#} km.") + drift + " " + durability.Summary + history);
     }
 
     /// <summary>

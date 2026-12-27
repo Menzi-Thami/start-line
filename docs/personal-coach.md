@@ -98,9 +98,16 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
 
 - **Three reads** (`WeeklyAssessments`): speed (work pace held across recent quality sessions, latest time trial),
   endurance (recorded weekly km, longest run in 30 days, pace-to-heart-rate drift on the longest run when its trace allows;
-  an older peak is shown, never used as the starting point), recovery (pain stops progression; load, resting heart rate,
+  an older peak is shown, never used as the starting point; see below), recovery (pain stops progression; load, resting heart rate,
   HRV, sleep and harder-than-planned efforts strain it; too few readings is unknown). Fuelling and gym are not part of the
   weekly coach: it never edits a gym session, and the plan guard protects gym without exception.
+- **Durability** (`WatchDurability`) asks as much as the Standard coach's `Durability`, in the runs the review reads
+  (five weeks). *Durable* takes two finished long runs, one of 60% of the race (about 25 km for a marathon), and the last
+  two holding together. *Fading* is two of the last three falling apart, or the longest easy one doing so. Falling apart is,
+  on an easy long run, more than 5% heart-rate drift, more than 5% slower late on (walking counts, standing doesn't) or
+  more than 10% of the time walked; on any long run, feeling 2 points harder than planned. A planned fast finish or
+  race-pace run is never read as a fade. Days before this plan count as easy, and a missing or partial trace never shows
+  durability. Fading still pauses increases, and marathon-pace blocks as a new format now wait for *Durable*.
 - **Rules proposal**: ease when recovery is strained or stopped (lighter easy and long running, a quality session made
   easy on pain). Grow after two progressing reviews: the long run by up to 2 km, never past the
   recent longest + 2 km, plus one easy km, within 10% of recent weekly running; or, with distance held, a new long-run

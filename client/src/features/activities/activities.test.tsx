@@ -278,7 +278,18 @@ describe('a run', () => {
     expect(screen.getAllByRole('heading', { name: 'Plan vs actual' })).toHaveLength(1)
     expect(screen.queryByText('Detailed zone and split evidence')).not.toBeInTheDocument()
     expect(screen.queryByText(/drift|provenance/i)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Splits and pace'))
+    await userEvent.click(screen.getByText('Heart rate zones'))
     for (const name of ['Your pace splits', 'Heart rate', 'Best efforts', 'Delete this run']) expect(screen.getByRole('heading', { name })).toBeVisible()
+  })
+
+  it('shows a short heading and a durable Garmin source for a direct watch recording', async () => {
+    runsApi([{ ...longRun, plan: { ...longRun.plan!, title: '15 km | Easy endurance at 6:35–7:45/km' },
+      source: { ...longRun.source, kind: 'Upload', recordedOnGarmin: true } } as Activity])
+    renderApp(`/?view=runs&run=${longRun.id}`)
+    expect(await screen.findByRole('heading', { name: 'Easy endurance' })).toBeVisible()
+    expect(screen.getByText(/Saved from Garmin/)).toBeVisible()
+    expect(screen.queryByText(/kept for 7 days/)).not.toBeInTheDocument()
   })
 
   it('says where an upload came from in one line', async () => {
@@ -291,6 +302,9 @@ describe('a run', () => {
     const fromStrava = { ...longRun, source: { ...longRun.source, kind: 'Strava', viewUrl: 'https://www.strava.com/activities/1', cachedUntil: '2027-01-08T06:00:00Z' } } as Activity
     runsApi([fromStrava])
     renderApp(`/?view=runs&run=${longRun.id}`)
+    const retention = await screen.findByText('How long is this run saved?')
+    expect(retention.closest('details')).not.toHaveAttribute('open')
+    await userEvent.click(retention)
     expect(await screen.findByText('From Strava · kept for 7 days')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Powered by Strava' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Removing this run' })).toBeInTheDocument()
@@ -315,6 +329,7 @@ describe('a run', () => {
     runsApi([longRun])
     renderApp(`/?view=runs&run=${longRun.id}`)
 
+    await userEvent.click(await screen.findByText('Splits and pace'))
     const splits = (await screen.findByRole('heading', { name: 'Your pace splits' })).closest('section')!
     expect(within(splits).getAllByRole('button')).toHaveLength(16)
     expect(within(splits).getByRole('button', { name: /0\.35.*partial split/ })).toBeInTheDocument()
@@ -341,6 +356,7 @@ describe('a run', () => {
     runsApi([longRun])
     renderApp(`/?view=runs&run=${longRun.id}`)
 
+    await userEvent.click(await screen.findByText('Heart rate zones'))
     const section = (await screen.findByRole('heading', { name: 'Heart rate' })).closest('section')!
     expect(within(section).getAllByRole('listitem')).toHaveLength(5)
     expect(within(section).getByText(/max heart rate you set \(188 bpm\)/)).toBeInTheDocument()
@@ -350,6 +366,7 @@ describe('a run', () => {
     runsApi([{ ...longRun, heartRate: { maxHeartRateSetting: null, zones: null } }])
     const user = renderApp(`/?view=runs&run=${longRun.id}`)
 
+    await userEvent.click(await screen.findByText('Heart rate zones'))
     const section = (await screen.findByRole('heading', { name: 'Heart rate' })).closest('section')!
     expect(within(section).getByText(/to see time in heart-rate zones\. We don’t guess it\./)).toBeInTheDocument()
     await user.click(within(section).getByRole('button', { name: 'in Account' }))
@@ -389,7 +406,7 @@ describe('a run', () => {
 
     expect(await screen.findByRole('heading', { name: 'Run', level: 2 })).toBeInTheDocument()
     const summary = screen.getByRole('region', { name: 'Run summary' })
-    expect(summary).toHaveTextContent('Run recorded')
+    expect(summary).toHaveTextContent('15.4 km')
     expect(screen.queryByRole('heading', { name: 'Plan vs actual' })).not.toBeInTheDocument()
     expect(screen.queryByText(/missed|behind target|failed/i)).not.toBeInTheDocument()
   })

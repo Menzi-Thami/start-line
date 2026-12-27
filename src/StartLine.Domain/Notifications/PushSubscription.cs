@@ -212,6 +212,13 @@ public sealed class PushSubscription
         _ => false,
     };
 
+    /// <summary>
+    /// The next allowed local time for one kind. The personal coach's review is only ready late on Sunday, so that evening
+    /// it doesn't wait for quiet hours to end; from midnight it does, like everything else.
+    /// </summary>
+    public DateTime NextAllowed(DateTime local, NotificationKind kind) =>
+        kind == NotificationKind.CoachReview && local.DayOfWeek == DayOfWeek.Sunday && local.Hour >= 12 ? local : NextAllowed(local);
+
     /// <summary>The next allowed local time, including quiet periods that cross midnight.</summary>
     public DateTime NextAllowed(DateTime local)
     {

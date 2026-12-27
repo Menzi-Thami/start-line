@@ -25,7 +25,7 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
         if (!settings.IsEnabled || !device.Allows(kind) || expires <= time.GetUtcNow()) return;
         var zone = await ZoneAsync(device.RunnerId, cancellationToken);
         var candidate = due > time.GetUtcNow() ? due : time.GetUtcNow();
-        var at = AllowedAt(device, candidate, zone);
+        var at = AllowedAt(device, candidate, zone, kind);
         if (at >= expires || await db.NotificationDeliveries.AnyAsync(d => d.DeviceId == device.Id && d.Kind == kind && d.EventKey == eventKey, cancellationToken)) return;
         var delivery = NotificationDelivery.Create(device.Id, subjectId, kind, eventKey, at, expires);
         db.NotificationDeliveries.Add(delivery);
@@ -54,7 +54,7 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
             if (device is null) continue;
             var zone = await ZoneAsync(device.RunnerId, cancellationToken);
             var observed = time.GetUtcNow();
-            var allowed = AllowedAt(device, observed, zone);
+            var allowed = AllowedAt(device, observed, zone, delivery.Kind);
             if (allowed > observed && allowed < delivery.ExpiresAt && device.Allows(delivery.Kind))
             {
                 delivery.Defer(allowed);
@@ -101,10 +101,10 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
     private async Task<TimeZoneInfo> ZoneAsync(Guid runnerId, CancellationToken cancellationToken) =>
         TimeProviderExtensions.ZoneOf(await db.Runners.Where(r => r.Id == runnerId).Select(r => r.TimeZone).SingleAsync(cancellationToken));
 
-    internal static DateTimeOffset AllowedAt(PushSubscription device, DateTimeOffset instant, TimeZoneInfo zone)
+    internal static DateTimeOffset AllowedAt(PushSubscription device, DateTimeOffset instant, TimeZoneInfo zone, NotificationKind? kind = null)
     {
         var local = TimeZoneInfo.ConvertTime(instant, zone).DateTime;
-        var allowed = device.NextAllowed(local);
+        var allowed = kind is { } known ? device.NextAllowed(local, known) : device.NextAllowed(local);
         // Preserve the actual instant during a repeated DST hour when no quiet period changes it.
         return allowed == local ? instant : TimeProviderExtensions.FromLocal(allowed, zone);
     }

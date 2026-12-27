@@ -121,6 +121,17 @@ public sealed class CoachReviewNotificationTests
         delivery.ClaimedAt.ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task Sunday_evenings_review_arrives_that_evening_even_during_quiet_hours()
+    {
+        await using var factory = new RemindersFactory();
+        var owner = await CreateOwner(factory, new TimeOnly(22, 0), new TimeOnly(6, 0));
+        factory.Time.SetUtcNow(Local(new DateOnly(2026, 10, 11), 22, 11));
+        await Queue(factory, owner);
+        await Flush(factory, owner);
+        factory.Push.To(owner.Endpoint).ShouldHaveSingleItem().Title.ShouldBe("Your coach's week is ready");
+    }
+
     [Theory]
     [InlineData("2026-10-12", "Today: Strength")]
     [InlineData("2026-10-13", "Today: Easy run · 6 km")]

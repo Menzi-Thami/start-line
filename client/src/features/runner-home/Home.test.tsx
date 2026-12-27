@@ -88,7 +88,7 @@ describe('Home', () => {
     const plan = { ...source, weeks: source.weeks.map(week => ({ ...week, sessions: week.sessions.flatMap(session => session.date === '2026-10-20' ? [session, { ...lift, date: '2026-10-20' }] : session.type === 'Strength' ? [] : [session]) })) }
     renderHome({ current, initialPlan: { id: 'plan-1', plan }, today: '2026-10-20' })
     const today = screen.getByRole('region', { name: 'Today' })
-    expect(within(today).getByText('Fartlek')).toBeInTheDocument()
+    expect(within(today).getByRole('heading', { name: 'Fartlek' })).toBeInTheDocument()
     expect(within(today).queryByText(lift.title)).toBeNull()
     const strength = screen.getByRole('region', { name: 'Strength today' })
     expect(strength).toHaveTextContent('Strength today · after your run')
@@ -104,7 +104,7 @@ describe('Home', () => {
     failed = false
     await user.click(screen.getByRole('button', { name: 'Retry plan' }))
     const today = screen.getByRole('region', { name: 'Today' })
-    expect(await within(today).findByText('Fartlek')).toBeInTheDocument()
+    expect(await within(today).findByRole('heading', { name: 'Fartlek' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry plan' })).toBeNull()
   })
 
@@ -113,7 +113,7 @@ describe('Home', () => {
     renderHome({ ...withPlan, today: '2026-10-20' }, { signIn: true })
     await screen.findByRole('button', { name: 'Retry plan' })
     expect(screen.getByText(/Showing the last plan loaded on this device/)).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Today' })).getByText('Fartlek')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Today' })).getByRole('heading', { name: 'Fartlek' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open your plan' })).toBeInTheDocument()
   })
   it('puts today before the weekly workouts and keeps the prescription identifiable', () => {

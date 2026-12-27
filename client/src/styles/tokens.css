@@ -41,6 +41,17 @@
   --effort-interval: var(--accent);
   --effort-race: var(--ink);
 
+  /* Run types: one colour each on every screen, always beside the type's name. Volt and ink are kept for the race. */
+  --run-recovery: #7592a0;
+  --run-easy: #6b8f5c;
+  --run-long: #2f6690;
+  --run-tempo: #b87a12;
+  --run-speed: #b8432f;
+  --run-race: var(--ink);
+  --run-gym: #77776f;
+  --on-run: #ffffff;
+  --on-run-soft: #111111;
+
   /* Surfaces the skin draws directly: the hero panel, frosted cards and bars, secondary hero text. */
   --hero-top: #c3d9b6;
   --hero-mid: #e1edda;
@@ -149,6 +160,16 @@
     --effort-interval: #d7ff3e;
     --effort-race: var(--ink);
 
+    --run-recovery: #a9bcc6;
+    --run-easy: #8fcf7a;
+    --run-long: #6db4e8;
+    --run-tempo: #f2b63c;
+    --run-speed: #ff7a5c;
+    --run-race: #d7ff3e;
+    --run-gym: #9ea2aa;
+    --on-run: #0a0a0b;
+    --on-run-soft: #0a0a0b;
+
     --hero-top: #1c2209;
     --hero-mid: #111309;
     --hero-end: #0c0c0d;
@@ -197,6 +218,16 @@
     --effort-interval: #d7ff3e;
     --effort-race: var(--ink);
 
+    --run-recovery: #a9bcc6;
+    --run-easy: #8fcf7a;
+    --run-long: #6db4e8;
+    --run-tempo: #f2b63c;
+    --run-speed: #ff7a5c;
+    --run-race: #d7ff3e;
+    --run-gym: #9ea2aa;
+    --on-run: #0a0a0b;
+    --on-run-soft: #0a0a0b;
+
     --hero-top: #1c2209;
     --hero-mid: #111309;
     --hero-end: #0c0c0d;
@@ -230,5 +261,14 @@
     --effort-tempo: #7d7d7d;
     --effort-interval: #4d4d4d;
     --effort-race: #111111;
+    --run-recovery: #9a9a9a;
+    --run-easy: #7d7d7d;
+    --run-long: #5e5e5e;
+    --run-tempo: #4d4d4d;
+    --run-speed: #333333;
+    --run-race: #111111;
+    --run-gym: #7d7d7d;
+    --on-run: #ffffff;
+    --on-run-soft: #111111;
   }
 }

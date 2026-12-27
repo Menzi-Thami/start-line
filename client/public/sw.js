@@ -23,6 +23,9 @@ const VERSION = 'taperday-v5'
 const SHELL = '/'
 const STATIC = ['/boot.css', '/favicon.svg', '/home-icon-192.png', '/manifest.webmanifest']
 const MAX_ASSETS = 60
+// Hashed files never change, so a kept copy is right whoever asks. Without this, a server that sends `Vary: Origin`
+// can make a file kept in the background invisible to the page, which then fails to open offline.
+const ANY_COPY = { ignoreVary: true }
 const OPENS_AT = '/?view=home'
 const API = apiOrigin(self.location.href)
 
@@ -94,7 +97,7 @@ async function keepAssetsOf(cache) {
   const html = await page.text()
   const wanted = [...new Set(html.match(/\/assets\/[\w.-]+\.(?:js|css|woff2?)/g) ?? [])]
   for (const path of wanted) {
-    if (!(await cache.match(path))) await cache.add(path).catch(() => undefined)
+    if (!(await cache.match(path, ANY_COPY))) await cache.add(path).catch(() => undefined)
   }
   await trim(cache)
 }
@@ -128,7 +131,7 @@ a{justify-self:center;display:inline-block;padding:.75rem 1.5rem;border-radius:9
 
 async function fromCacheThenNetwork(request) {
   const cache = await caches.open(VERSION)
-  const kept = await cache.match(request)
+  const kept = await cache.match(request, ANY_COPY)
   if (kept) return kept
   const response = await fetch(request)
   if (response.ok && response.type === 'basic') {

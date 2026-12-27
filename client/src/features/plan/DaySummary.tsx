@@ -1,3 +1,4 @@
+import { RunTypeTag } from '../shared/RunTypeTag'
 import { useEffect, useId, useRef, useState } from 'react'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../lib/format'
 import type { ActivitySummary, CheckIn, Session, TrainingPlan } from '../../lib/types'
@@ -146,6 +147,7 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
                   <span><strong>{entry?.status === 'CutShort' ? 'Done, cut short' : 'Done'}</strong>{viaStrava ? ' · from Strava' : ''}</span>
                 </p>}
                 <h5>{session.title}</h5>
+                <RunTypeTag session={session} />
                 {/* The status says it once: a finished run already has its Done line above. */}
                 {(!doneLine || viaStrava) && <p className="day-summary-status">{!historyReady ? 'Completion history unavailable' : entry?.status === 'Skipped' ? 'Skipped' : viaStrava ? 'Activity recorded via Strava · provisional' : future ? 'Upcoming' : date === today ? 'Scheduled today' : 'No completion recorded'}</p>}
                 {finished

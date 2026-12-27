@@ -1,3 +1,4 @@
+import { RunTypeTag } from '../shared/RunTypeTag'
 import { useState } from 'react'
 import { inUnits, formatDate, formatDistance, formatDuration, formatPace, formatPaceRange, type Units } from '../../lib/format'
 import { planProgress } from '../../lib/plan-day'
@@ -56,6 +57,7 @@ export function TodayFocus({ plan, failed, today, units, runs, coach, onOpenPlan
     <p className="plan-kicker">Today</p>
     {session && coach?.get(session)?.status === 'Done' && <span className="chip home-done-chip">Done</span>}
     <h2 id="home-today" className="home-card-heading">{recording ? formatDistance(recording.distanceKm, units) : progress?.kind === 'race' ? 'Race day.' : day?.runs[0]?.title ?? (day?.strength.length ? 'No run today' : progress?.kind === 'before' ? 'Your plan' : 'Rest day')}</h2>
+    {session && progress?.kind !== 'before' && progress?.kind !== 'race' && <p className="run-type-tags"><RunTypeTag session={session} /></p>}
     {!plan ? failed ? <p>Today’s session will appear when your plan loads.</p> : <div className="skeleton-stack" role="status" aria-label="Loading today’s session"><span className="skeleton-line skeleton-line-wide" /><span className="skeleton-line" /></div>
       : progress?.kind === 'before' ? <p>Your plan starts {formatDate(plan.startDate, 'long')}. Easy running until then.</p>
       : progress?.kind === 'race' ? <p className="home-today-title">{plan.race.name}. Start easy, trust your training and enjoy it.</p>

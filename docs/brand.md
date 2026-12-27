@@ -15,6 +15,24 @@ comes back at full size. Race day, fresh.
 The site's look is **Frame**: a grey page, a white rounded frame, Instrument Serif over Instrument Sans, sage as the one colour,
 with a dark mode. Its full description is in `docs/design/race-signal/style_guide.md`.
 
+## Run types
+
+Sage (light) and volt (dark) stay the one brand colour. Run types are the exception: each family has its own colour, the same
+on Home, the plan, a day and recorded runs, so a week can be read at a glance.
+
+| Family | Types | Token |
+|---|---|---|
+| Recovery | Recovery, shakeout | `--run-recovery` (slate) |
+| Easy | Easy, easy with strides | `--run-easy` (sage green) |
+| Long | Easy long run, medium-long, fast finish, long run with race pace | `--run-long` (blue) |
+| Tempo | Tempo, threshold, progression | `--run-tempo` (amber) |
+| Speed | Intervals, Norwegian 4x4, hills, fartlek | `--run-speed` (red) |
+| Race | Race pace, time trial, race day | `--run-race` (ink, volt in dark mode) |
+| Gym | Strength | `--run-gym` (grey) |
+
+Always use `RunTypeTag`, which writes the type's name beside the colour: colour is never the only clue. A recorded run is
+tagged only when it matched a planned session. Heart-rate zones and splits keep the `--effort-*` ramp.
+
 ## Logo (the wordmark)
 
 | Part | Light | Dark |

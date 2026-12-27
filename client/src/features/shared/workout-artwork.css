@@ -2,13 +2,13 @@
 .workout-artwork-track { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .2; stroke-width: 1.25; }
 .workout-artwork > .runner { position: relative; flex: none; color: inherit; max-width: 80%; animation: none; }
 .workout-artwork .limb, .workout-artwork .runner-breathe { animation: none; }
-.workout-artwork.is-recovery { background: var(--run-recovery); color: var(--on-run-soft); }
-.workout-artwork.is-easy { background: var(--run-easy); color: var(--on-run-soft); }
-.workout-artwork.is-long { background: var(--run-long); color: var(--on-run); }
-.workout-artwork.is-tempo { background: var(--run-tempo); color: var(--on-run-soft); }
-.workout-artwork.is-speed { background: var(--run-speed); color: var(--on-run); }
-.workout-artwork.is-race { background: var(--run-race); color: var(--on-run); }
-.workout-artwork.is-strength { background: var(--surface-sunk); color: var(--ink-2); }
-.workout-artwork.is-rest, .workout-artwork.is-outside { background: var(--surface); color: var(--muted); }
-.workout-artwork.is-rest .workout-artwork-track, .workout-artwork.is-outside .workout-artwork-track { display: none; }
+.workout-artwork.type-recovery { background: var(--run-recovery); color: var(--on-run-soft); }
+.workout-artwork.type-easy { background: var(--run-easy); color: var(--on-run-soft); }
+.workout-artwork.type-long { background: var(--run-long); color: var(--on-run); }
+.workout-artwork.type-tempo { background: var(--run-tempo); color: var(--on-run-soft); }
+.workout-artwork.type-speed { background: var(--run-speed); color: var(--on-run); }
+.workout-artwork.type-race { background: var(--run-race); color: var(--on-run); }
+.workout-artwork.type-strength { background: var(--surface-sunk); color: var(--ink-2); }
+.workout-artwork.type-rest, .workout-artwork.type-outside { background: var(--surface); color: var(--muted); }
+.workout-artwork.type-rest .workout-artwork-track, .workout-artwork.type-outside .workout-artwork-track { display: none; }
 .workout-artwork-strength { width: 60%; height: 60%; }

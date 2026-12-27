@@ -6,7 +6,7 @@ import './workout-artwork.css'
 /** A quiet, original Taperday illustration; the workout's name always carries its meaning. */
 export function WorkoutArtwork({ session, outside = false }: { session?: Session; outside?: boolean }) {
   const kind = outside ? 'outside' : !session ? 'rest' : session.type === 'Strength' ? 'strength' : runType(session).family
-  return <span className={`workout-artwork is-${kind}`} aria-hidden="true">
+  return <span className={`workout-artwork type-${kind}`} aria-hidden="true">
     <svg className="workout-artwork-track" viewBox="0 0 100 100" fill="none">
       <path d="M-20 100C-20 52 18 18 65 18H120M-20 100C-20 60 18 29 65 29H120M-20 100C-20 68 18 40 65 40H120" stroke="currentColor" />
     </svg>

@@ -9,7 +9,16 @@ Never use a real runner's account. Older release history: [completion handover](
 
 ## Post-run rating and adaptive training (PR #295)
 
-The runner-facing AI chat and AI provider were retired in PR #295 and stay retired. Runners rate a run in two taps
+The free-form coaching chat retired in PR #295 stays retired. Standard weekly decisions remain rules-based.
+Home reads a preview on Sundays and Mondays. Acceptance still requires the reviewed token. Goal suggestions
+open Plan for a separate decision. The optional focus button can ask Gemini to select one approved tip.
+Configure StandardCoach__GeminiKey as a server secret with a provider quota. Without it the local tip wins.
+Only workload bands, interruption flags and approved options go to this provider after a tap. Never pass
+raw recordings, names, IDs, notes, tokens or private credentials. A provider failure cannot block a review.
+Until that key is set, tips are Taperday's own and nothing is sent. The privacy notice says Taperday doesn't use AI:
+update it (and its version) before setting the key.
+Home also offers a new goal, faster or slower (`GoalOffer`, `GET/POST /me/plans/{id}/goal`): only on the coach's own calls,
+previewed first, and applied in place so check-ins, race and running days stay. Runners rate a run in two taps
 ([docs/post-run-rating.md](docs/post-run-rating.md)); only their own answers are stored, and the rules-only coach uses them.
 The owner has since requested a separate, single-owner private coaching pilot: bounded plan changes, an evidence-based
 race outlook and opt-in external MCP tools. It is off by default and does not restore chat. Its only provider call is the

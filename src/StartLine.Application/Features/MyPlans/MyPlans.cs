@@ -119,15 +119,8 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
 
         if (active is not null && active.IsForSameRace(inputs))
         {
-            // Freeze the runner's original prescription before changing the schedule. Actual answers and links stay intact.
             var calls = await CoachCalls.ForAsync(db, active.Id, cancellationToken);
-            var previous = builder.BuildPlan(active, calls, active.Adjustments)
-                .Weeks.SelectMany(w => w.Sessions).ToDictionary(s => (s.Date, s.Type));
-            var history = await db.SessionCheckIns.Where(c => c.SavedPlanId == active.Id && !c.IsAdditional && c.PrescribedKm == null)
-                .ToListAsync(cancellationToken);
-            foreach (var entry in history)
-                if (previous.TryGetValue((entry.Date, entry.SessionType), out var prescribed))
-                    entry.RememberPrescription(prescribed.DistanceKm);
+            await PlanHistory.RememberPrescriptionsAsync(db, builder, active, calls, cancellationToken);
             active.Update(inputs);
             active.Rename(name);
             await db.SaveChangesAsync(cancellationToken);
@@ -147,6 +140,21 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
         db.SavedPlans.Add(saved);
         await db.SaveChangesAsync(cancellationToken);
         return SavedPlanSummaries.Of(saved, catalogue);
+    }
+}
+
+internal static class PlanHistory
+{
+    /// <summary>Freezes what each logged run was prescribed before the schedule changes. Actual answers and links stay intact.</summary>
+    public static async Task RememberPrescriptionsAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, CancellationToken cancellationToken)
+    {
+        var previous = builder.BuildPlan(plan, calls, plan.Adjustments)
+            .Weeks.SelectMany(w => w.Sessions).ToDictionary(s => (s.Date, s.Type));
+        var history = await db.SessionCheckIns.Where(c => c.SavedPlanId == plan.Id && !c.IsAdditional && c.PrescribedKm == null)
+            .ToListAsync(cancellationToken);
+        foreach (var entry in history)
+            if (previous.TryGetValue((entry.Date, entry.SessionType), out var prescribed))
+                entry.RememberPrescription(prescribed.DistanceKm);
     }
 }
 

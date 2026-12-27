@@ -56,6 +56,23 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> ReviewCoaching(Guid id, CancellationToken cancellationToken, [FromQuery] RecoveryReadiness recovery = RecoveryReadiness.NotReported) =>
         Ok(await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: recovery), cancellationToken));
 
+    [HttpPost("{id:guid}/coach/focus")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [ProducesResponseType<CoachFocusDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CoachingFocus(Guid id, [FromBody] ApplyCoachingRequest request, [FromServices] ICoachFocus focus, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(focus);
+        var preview = await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: request.Recovery), cancellationToken);
+        if (!preview.CanApply || preview.UnsupportedReason is not null || preview.Token != request.Token)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Review your latest week first.");
+        }
+
+        return Ok(await focus.ExplainAsync(preview, cancellationToken));
+    }
+
     [HttpPost("{id:guid}/coach/apply")]
     [ProducesResponseType<CoachingProposalDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -73,6 +90,24 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
         return Ok(await dispatcher.Send(new ReviewCoachingCommand(id, request.Token, request.Recovery, Decline: true), cancellationToken));
+    }
+
+    /// <summary>The goal the rules suggest, faster or slower, with the plan it would give. Nothing changes.</summary>
+    [HttpGet("{id:guid}/goal/proposal")]
+    [ProducesResponseType<GoalReviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ReviewGoal(Guid id, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new ReviewGoalCommand(id), cancellationToken));
+
+    /// <summary>Takes the previewed goal: the same plan, race, days and history, with the training from its new time.</summary>
+    [HttpPost("{id:guid}/goal/apply")]
+    [ProducesResponseType<GoalReviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ApplyGoalRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token), cancellationToken));
     }
 
     /// <summary>How the runner has progressed over the last 4, 8 or 12 weeks against the same span before, worked out on each read.</summary>
@@ -223,6 +258,8 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
 public sealed record ReplanRequest(DateOnly ReplanFrom, Setback Setback, double? RecentWeeklyKm);
 
 public sealed record ApplyCoachingRequest([Required, StringLength(64, MinimumLength = 64)] string Token, RecoveryReadiness Recovery = RecoveryReadiness.NotReported);
+
+public sealed record ApplyGoalRequest([Required, StringLength(64, MinimumLength = 64)] string Token);
 
 /// <param name="Reported">The same mode as the preview the runner saw.</param>
 public sealed record ApplyRemainingWeekRequest([Required, StringLength(64, MinimumLength = 64)] string Token, bool Reported = false);

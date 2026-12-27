@@ -9,6 +9,7 @@ import { count } from '../../lib/plural'
 
 export interface AdjustmentActions extends Partial<RemainingWeekActions> {
   review: (recovery?: RecoveryReadiness) => Promise<CoachingProposal>
+  focus?: (token: string, recovery: RecoveryReadiness) => Promise<{ tip: string; assisted: boolean }>
   apply: (token: string, recovery?: RecoveryReadiness) => Promise<void>
   /** Says no to the reviewed change: the plan stays as it is and the answer is kept in the coaching history. */
   decline?: (token: string, recovery?: RecoveryReadiness) => Promise<void>
@@ -23,8 +24,8 @@ const RECOVERY_WORDS: Record<RecoveryReadiness, string> = {
 }
 
 /** A preview never saves a call; the runner applies the exact proposal they reviewed. */
-export function PlanAdjustment({ current, units, actions }: { current: TrainingPlan; units: Units; actions: AdjustmentActions }) {
-  const [proposal, setProposal] = useState<CoachingProposal | null>(null)
+export function PlanAdjustment({ current, units, actions, initial = null }: { initial?: CoachingProposal | null; current: TrainingPlan; units: Units; actions: AdjustmentActions }) {
+  const [proposal, setProposal] = useState<CoachingProposal | null>(initial)
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -124,6 +125,9 @@ export function PlanAdjustment({ current, units, actions }: { current: TrainingP
               : 'Your plan stays as it is. To rebuild future weeks, use Change my plan.')}
           </p>
           {proposal.canApply && proposal.proposed.coaching?.at(-1) && <CoachNote note={proposal.proposed.coaching.at(-1)!} preview />}
+          {proposal.canApply && !proposal.unsupportedReason && actions.focus && (
+            <FocusTip key={proposal.token} ai={!!proposal.aiTips} ask={() => actions.focus!(proposal.token, recovery)} />
+          )}
           {proposal.hasChanges && (
             <ul>
               {proposal.proposed.plan.weeks.flatMap((week, i) => {
@@ -216,5 +220,27 @@ export function PlanAdjustment({ current, units, actions }: { current: TrainingP
         </p>
       )}
     </section>
+  )
+}
+
+function FocusTip({ ai, ask }: { ai: boolean; ask: () => Promise<{ tip: string; assisted: boolean }> }) {
+  const [answer, setAnswer] = useState<{ tip: string; assisted: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  if (answer) return <p role="status"><strong>{answer.assisted ? 'AI pick' : 'Coach tip'}</strong> · {answer.tip}</p>
+  return (
+    <details>
+      <summary>What should I focus on?</summary>
+      {ai && <p className="field-help">Gemini can choose a tip using broad workload and attendance categories and a shortlist of tips. No names, routes or run files. You can skip this.</p>}
+      <button type="button" className="button button-quiet" disabled={busy} onClick={async () => {
+        setBusy(true)
+        try {
+          setAnswer(await ask())
+        } catch {
+          setAnswer({ tip: 'No extra tip available. You can still review your week.', assisted: false })
+        } finally {
+          setBusy(false)
+        }
+      }}>{busy ? 'Choosing…' : ai ? 'Get an AI tip' : 'Get a tip'}</button>
+    </details>
   )
 }

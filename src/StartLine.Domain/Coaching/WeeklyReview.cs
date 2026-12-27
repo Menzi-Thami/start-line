@@ -54,6 +54,8 @@ public static class WeeklyReview
         var reasons = candidate.Reasons.ToList();
         if (candidate.Verdict == CoachVerdict.Thriving && !progress) reasons.Add(recoveryWeek ? CoachReason.RecoveryWeek : CoachReason.BuildingConsistency);
         else if (progress && (volumeGrows || dose > 0)) reasons.Add(CoachReason.OneDemandAtATime);
-        return candidate with { DoseStep = dose, PaceFactor = factor, Fitness = !progress || volumeGrows || dose > 0 ? heldFitness : candidate.Fitness, Reasons = reasons };
+        // A fast session in an incomplete week cannot bank a strong week towards a future goal upgrade.
+        var verdict = candidate.Verdict == CoachVerdict.Thriving && !complete ? CoachVerdict.OnTrack : candidate.Verdict;
+        return candidate with { Verdict = verdict, DoseStep = dose, PaceFactor = factor, Fitness = !progress || volumeGrows || dose > 0 ? heldFitness : candidate.Fitness, Reasons = reasons };
     }
 }

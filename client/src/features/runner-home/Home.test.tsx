@@ -55,6 +55,16 @@ beforeEach(() => {
 })
 
 describe('Home', () => {
+  it('leads with the break while the runner is away, with no empty Today card beside it', async () => {
+    const away = { id: 'break-1', from: '2026-10-19', back: '2026-10-29', reason: 'Holiday', activity: 'Rest', days: null, return: 'ReducedWeek', welcomedBack: null, enteredOn: null }
+    const weeks = plan5k.weeks.map((week) => ({ ...week, sessions: week.sessions.filter((session) => session.date < away.from || session.date >= away.back) }))
+    const plan = { ...plan5k, weeks, breaks: [away] }
+    server.use(http.post('*/api/v1/me/plans/:id/coach', () => HttpResponse.json({ id: current.id, plan, coaching: [] })))
+    renderHome({ current, initialPlan: { id: 'plan-1', plan: plan as unknown as TrainingPlan } }, { signIn: true })
+    expect(await screen.findByRole('region', { name: 'Your training break' })).toHaveTextContent('6 days remaining')
+    expect(screen.queryByRole('region', { name: 'Today' })).toBeNull()
+  })
+
   it('shows strength-only training separately from running and never completes it from an uploaded run', () => {
     renderHome({ ...withPlan, today: '2026-10-19', runs: [run('2026-10-19', 5)] })
     const today = screen.getByRole('region', { name: 'Today' })

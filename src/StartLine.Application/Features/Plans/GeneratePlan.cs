@@ -29,6 +29,7 @@ namespace StartLine.Application.Features.Plans;
 /// the runner's own choice. Plans before version 3 ignore it.
 /// <see cref="ReplanGoal"/> is the goal the runner had when they rebuilt the plan: the slower goal a rebuild suggests is
 /// measured from it, so agreeing to one never leads to another.
+/// <see cref="Holidays"/> are the runner's known time away: recovery weeks are placed around them, and no training falls in them.
 /// </summary>
 public sealed record GeneratePlanQuery(
     string? RaceSlug,
@@ -51,7 +52,11 @@ public sealed record GeneratePlanQuery(
     DateOnly? RecentResultDate = null,
     DateOnly? StartOn = null,
     RunWalkMode? RunWalk = null,
-    TimeSpan? ReplanGoal = null) : IRequest<TrainingPlanDto>;
+    TimeSpan? ReplanGoal = null,
+    IReadOnlyList<PlannedHoliday>? Holidays = null) : IRequest<TrainingPlanDto>;
+
+/// <summary>Time away the runner already knows about when they build a plan. Training starts again on <paramref name="Back"/>.</summary>
+public sealed record PlannedHoliday(DateOnly From, DateOnly Back, BreakActivity Activity = BreakActivity.Rest);
 
 internal sealed class GeneratePlanValidator : AbstractValidator<GeneratePlanQuery>
 {
@@ -171,6 +176,31 @@ internal sealed class GeneratePlanValidator : AbstractValidator<GeneratePlanQuer
             .Must((q, d) => RaceDateFor(q, catalogue) is not { } race || race >= d!.Value.AddDays(MinDaysUntilRace))
             .When(q => q.StartOn is not null)
             .WithMessage($"Start at least {MinDaysUntilRace} days before your race, so there's a plan to follow.");
+
+        RuleFor(q => q.Holidays).Custom((_, context) =>
+        {
+            var q = context.InstanceToValidate;
+            if (HolidayProblem(q, From(q), RaceDateFor(q, catalogue)) is { } problem) context.AddFailure(problem);
+        }).When(q => q.Holidays is { Count: > 0 });
+    }
+
+    public const int MaxHolidays = 6;
+
+    private static string? HolidayProblem(GeneratePlanQuery q, DateOnly from, DateOnly? race)
+    {
+        var holidays = PlanBuilder.HolidaysOf(q);
+        if (holidays.Count > MaxHolidays) return $"Add up to {MaxHolidays} holidays. You can plan more breaks once your plan is saved.";
+        try
+        {
+            foreach (var holiday in holidays)
+            {
+                if (holiday.Back <= from) return "A holiday needs to end after your plan is built.";
+                if (holiday.Activity == BreakActivity.Flexible) return "Choose rest, light running or maintaining fitness for a holiday.";
+                TrainingBreaks.EnsureValid(holiday, race ?? DateOnly.MaxValue, holidays);
+            }
+        }
+        catch (Domain.Common.DomainException e) { return e.Message; }
+        return null;
     }
 
     private static DateOnly? RaceDateFor(GeneratePlanQuery q, IRaceCatalogue catalogue) =>

@@ -20,7 +20,7 @@ public static partial class TrainingPlanGenerator
     /// </list>
     /// Nothing here changes the plan.
     /// </summary>
-    public static GoalOutlook AssessGoal(PlanParameters p, TrainingPlan plan, DateOnly asOf, RecentResult? recent = null)
+    public static GoalOutlook AssessGoal(PlanParameters p, TrainingPlan plan, DateOnly asOf, RecentResult? recent = null, TrainingPlan? withoutBreaks = null)
     {
         ArgumentNullException.ThrowIfNull(p);
         ArgumentNullException.ThrowIfNull(plan);
@@ -35,7 +35,7 @@ public static partial class TrainingPlanGenerator
         var usualPeakKm = UsualPeakKm(p, profile);
         var kept = writtenPeakKm > 0 ? Math.Min(1, peakKm / writtenPeakKm) : 1;
         var buildWeeksLeft = plan.Weeks.Count(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && w.StartDate.AddDays(6) >= asOf);
-        var gain = GoalCheck.Gain(p.Experience, buildWeeksLeft) * kept;
+        var gain = GoalCheck.Gain(p.Experience, buildWeeksLeft) * kept * TrainingKept(plan, withoutBreaks, asOf);
 
         // The generator's own call, which the plan's own shape decides (a rebuild drops it and makes its own call below).
         var lowVolume = p.Replan is null && plan.Warnings.Any(w => w.Code == "low-volume");
@@ -55,6 +55,12 @@ public static partial class TrainingPlanGenerator
                 $"The coach has changed {changed} {(changed == 1 ? "week" : "weeks")} so far to fit how you’re running."));
         }
 
+        if (plan.Breaks?.Where(b => b.Back > asOf).Sum(b => b.Length) is > 0 and var daysOff)
+        {
+            reasons.Add(new("training-break",
+                $"You have {daysOff} {(daysOff == 1 ? "day" : "days")} off planned, so this looks at the training either side of {(daysOff == 1 ? "it" : "them")}."));
+        }
+
         reasons.Add(BuildReason(profile, peakKm, writtenPeakKm, usualPeakKm, adjusted, lowVolume));
 
         GoalVerdict verdict;
@@ -63,7 +69,7 @@ public static partial class TrainingPlanGenerator
         var atLeast = AtLeast(profile, recent, calls, lowVolume);
         var reliable = profile.Category is not (DistanceCategory.Ultra or DistanceCategory.LongUltra);
 
-        if (p.Replan is not null && plan.SuggestedGoal is { } slower && slower > p.GoalTime)
+        if ((p.Replan is not null || plan.Breaks is not null) && plan.SuggestedGoal is { } slower && slower > p.GoalTime)
         {
             // The rebuild's own call: there isn't time to win back the training the setback cost.
             (verdict, suggested) = (GoalVerdict.AtRisk, slower);
@@ -323,6 +329,16 @@ public static partial class TrainingPlanGenerator
     private static string Ask(TimeSpan goal, GoalFeasibility feasibility) => feasibility == GoalFeasibility.BigReach
         ? $"{Clock(goal)} is a big reach from where you are now."
         : $"{Clock(goal)} is aggressive: it asks for more than training usually brings in this time.";
+
+    /// <summary>How much of the build still ahead is left once the runner's breaks, and the way back from them, are taken out.</summary>
+    private static double TrainingKept(TrainingPlan plan, TrainingPlan? withoutBreaks, DateOnly asOf)
+    {
+        if (withoutBreaks is null) return 1;
+        double Ahead(TrainingPlan of) => of.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak)
+            .SelectMany(w => w.Sessions).Where(s => s.Date >= asOf).Sum(s => s.DistanceKm);
+        var written = Ahead(withoutBreaks);
+        return written > 0 ? Math.Min(1, Ahead(plan) / written) : 1;
+    }
 
     private static double BuildingPeakKm(TrainingPlan plan) =>
         plan.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak).Select(w => w.PlannedKm).DefaultIfEmpty().Max();

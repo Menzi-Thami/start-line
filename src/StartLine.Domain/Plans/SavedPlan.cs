@@ -138,6 +138,51 @@ public sealed class SavedPlan
 
     public IReadOnlyList<SessionRevision> Adjustments { get; private set; } = [];
 
+    /// <summary>Time off the runner planned, oldest first (<see cref="TrainingBreak"/>). The plan underneath stays as written.</summary>
+    public IReadOnlyList<TrainingBreak> Breaks { get; private set; } = [];
+
+    /// <summary>
+    /// Adds a break, or changes one that isn't over. A break already under way keeps its first day. Single-day changes from the
+    /// first day it affects are dropped: they were made to sessions that are now different.
+    /// </summary>
+    public void PlanBreak(TrainingBreak rest, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(rest);
+        if (Status != SavedPlanStatus.Active) throw new DomainException("Only the current plan can have a break.");
+        var earlier = Breaks.SingleOrDefault(b => b.Id == rest.Id);
+        // A new break may have begun already, or be over: life isn't always planned. One already saved keeps its first day.
+        if (earlier is null ? rest.From < today && rest.EnteredOn != today : earlier.Back < today || rest.Back < today || (earlier.From < today ? rest.From != earlier.From : rest.From < today))
+            throw new DomainException("Days already gone stay as they were. To change when a break began, cancel it and enter it again.");
+        // Told about it afterwards, they're already training again.
+        if (earlier is null && rest.Back < today) rest = rest with { WelcomedBack = today };
+        if (earlier is null && Breaks.Count >= TrainingBreaks.MaxPerPlan) throw new DomainException($"A plan can have up to {TrainingBreaks.MaxPerPlan} breaks.");
+        TrainingBreaks.EnsureValid(rest, Inputs.RaceDate ?? DateOnly.MaxValue, Breaks);
+        Breaks = [.. Breaks.Where(b => b.Id != rest.Id).Append(rest).OrderBy(b => b.From)];
+        var from = earlier is null ? rest.From : new[] { rest.From, earlier.From, today }.Where(d => d >= today).Min();
+        if (from < today) from = today;
+        Adjustments = [.. Adjustments.Where(r => r.Date < from && (r.MovedFrom is null || r.MovedFrom < from))];
+    }
+
+    /// <summary>Takes back a break that hasn't started, or one entered after it began, as if it was never planned.</summary>
+    public void CancelBreak(Guid id, DateOnly today)
+    {
+        var rest = Breaks.SingleOrDefault(b => b.Id == id);
+        if (Status != SavedPlanStatus.Active || rest is null || rest.From < today && rest.EnteredOn is null) throw new DomainException("Only a break that hasn't started can be cancelled. Resume early instead.");
+        Breaks = [.. Breaks.Where(b => b.Id != id)];
+        // The race goes back with it, unless the runner has changed the date again or planned another break across the old one.
+        if (rest.RaceMoved is { } moved && Inputs.RaceDate == moved.To && Breaks.All(b => b.Back <= moved.From))
+            Update(Inputs with { RaceDate = moved.From });
+        var from = rest.From > today ? rest.From : today;
+        Adjustments = [.. Adjustments.Where(r => r.Date < from && (r.MovedFrom is null || r.MovedFrom < from))];
+    }
+
+    /// <summary>The runner says they're ready to train again, so the app stops asking.</summary>
+    public void WelcomeBack(Guid id, DateOnly today)
+    {
+        if (!Breaks.Any(b => b.Id == id && b.Back <= today)) throw new DomainException("This break isn't over yet.");
+        Breaks = [.. Breaks.Select(b => b.Id == id ? b with { WelcomedBack = b.WelcomedBack ?? today } : b)];
+    }
+
     /// <summary>The coach's changes to a private prescription, oldest first, each with the sessions it replaced.</summary>
     public IReadOnlyList<PrescriptionChange> PrescriptionChanges { get; private set; } = [];
 

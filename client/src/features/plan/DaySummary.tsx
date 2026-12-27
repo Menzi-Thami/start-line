@@ -40,12 +40,14 @@ interface Props {
   onOpenStrength?: () => void
   /** Move one of this day's runs to another day this week (Life happens), when the runner can. */
   onMove?: (date: string) => void
+  /** Plan time off from this day on. */
+  onPlanBreak?: (date: string) => void
   /** The runner's own saved plan, when this is one: lets an upcoming run download as a .FIT workout. */
   savedPlanId?: string | null
 }
 
 /** One date, with prescription and history kept separate. Opening it never changes completion. */
-export default function DaySummary({ dedicated = false, id: panelId, trigger, date, today, plan, units, done, onDoneChange, runs, coach, canCompleteRuns, onOpenRun, onClose, onOpenStrength, onMove, savedPlanId }: Props) {
+export default function DaySummary({ dedicated = false, id: panelId, trigger, date, today, plan, units, done, onDoneChange, runs, coach, canCompleteRuns, onOpenRun, onClose, onOpenStrength, onMove, onPlanBreak, savedPlanId }: Props) {
   const id = useId()
   const panelRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -154,6 +156,7 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
                   </WorkoutCard>}
                 {historyReady && coach && <StravaCompletion session={session} coach={coach} withRating={!future && session.type !== 'Race'} />}
                 {onMove && movable && historyReady && !entry && !complete && session.type !== 'Race' && <button type="button" className="link-button day-move" onClick={() => onMove(session.date)}>Move this run</button>}
+                {onPlanBreak && (future || date === today) && historyReady && !entry && !complete && session.type !== 'Race' && <button type="button" className="link-button day-move" onClick={() => onPlanBreak(session.date)}>Plan a break</button>}
                 {/* Offer a two-tap rating for a recorded or confirmed run. An unlogged past workout stays quiet
                     until the runner deliberately chooses to log it. The saved feedback appears only here. */}
                 {historyReady && coach && !future && session.type !== 'Race' && fullForm !== sessionKey(session)

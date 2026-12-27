@@ -118,6 +118,8 @@ internal sealed partial class PersonalCoachRunner(
         if (runner is not { PrivatePrescriptionsEnabled: true } || WeekDue(runner, now) is not { } week) return false;
         var saved = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.RunnerId == runnerId && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (saved?.Prescription is null) return false;
+        // Neither a week on a break nor the gentler ones after it say how the training is going, and there's nothing to change in them.
+        if (builder.BreakChanges(saved, week, week.AddDays(13))) return false;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeProviderExtensions.ZoneOf(runner.TimeZone)).Date);
         var sunday = week.AddDays(6);
 
@@ -383,7 +385,7 @@ internal sealed partial class PersonalCoachRunner(
 
     /// <summary>Dates the runner already changed themselves: the coach leaves those sessions alone.</summary>
     internal static HashSet<DateOnly> ProtectedDates(SavedPlan saved) => saved.Adjustments.Select(a => a.Date)
-        .Concat(saved.Adjustments.Where(a => a.MovedFrom is not null).Select(a => a.MovedFrom!.Value)).ToHashSet();
+        .Concat(saved.Adjustments.Where(a => a.MovedFrom is not null).Select(a => a.MovedFrom!.Value)).Concat(saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
 
     private async Task TryNotifyAsync(Guid runnerId, Guid planId, DateOnly week, DateTimeOffset completedAt, CancellationToken cancellationToken)
     {

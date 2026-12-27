@@ -3,6 +3,7 @@ import './schedule-drag.css'
 import { DayPreview } from './DayPreview'
 import { dayStatus } from './training-status'
 import { MoveRunDialog } from './MoveRunDialog'
+import { breakToday } from './break-math'
 import { WorkoutExport } from './WorkoutExport'
 import { RacePrep } from './RacePrep'
 import { ChangePlan } from './ChangePlan'
@@ -151,6 +152,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
   // Open a focused confirmation for a single move, from a run's day or a drag on the calendar.
   const [moveRequest, setMoveRequest] = useState<{ from: string; to?: string; id: number } | null>(null)
   const moveSequence = useRef(0)
+  const [breakAsk, setBreakAsk] = useState<{ from: string; id: number } | null>(null)
   const closeMove = useCallback(() => setMoveRequest(null), [])
   const toolsRowRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -440,10 +442,20 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
     moveSequence.current += 1
     setMoveRequest({ from, to, id: moveSequence.current })
   }
+  // From a day, Plan a break opens in Change my plan with that day as the first one away.
+  const planBreakFrom = (date: string) => {
+    closeDay()
+    setBreakAsk((ask) => ({ from: date, id: (ask?.id ?? 0) + 1 }))
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const panel = document.getElementById('change-plan')
+      panel?.scrollIntoView?.({ block: 'start', behavior: prefersMotion() ? 'smooth' : 'auto' })
+      panel?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true })
+    }))
+  }
   const moveEnabled = !trainingEnded && !!coach?.adjustments?.life
   const previewDate = selectedDate ?? (shown && today >= shown.week.startDate && today <= weekEnd(shown.week) ? today : shown?.week.startDate ?? today)
   const sessionsOn = (date: string) => plan.weeks.flatMap(week => week.sessions).filter(session => session.date === date)
-  const statusOn = (date: string) => dayStatus(sessionsOn(date), effectiveDone, entries.filter(entry => entry.date === date), activityDates.includes(date), sessionsOn(date).some(session => completedViaStrava(session, coach)), date >= plan.startDate && date <= plan.race.date)
+  const statusOn = (date: string) => dayStatus(sessionsOn(date), effectiveDone, entries.filter(entry => entry.date === date), activityDates.includes(date), sessionsOn(date).some(session => completedViaStrava(session, coach)), date >= plan.startDate && date <= plan.race.date, null, !!breakToday(plan, date))
   // On a desktop the calendar shows today's day (or the first plan day) beside the month until a day is chosen.
   const calendarDefault = today >= plan.startDate && today <= plan.race.date ? today : plan.startDate
   const openStrengthFromDay = () => {
@@ -473,7 +485,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
   return (
     <section className={`plan plan-on-${tab}${reveal ? ' plan-reveal' : ''}`} aria-labelledby="plan-title">
       {moveRequest && coach?.adjustments?.life && <MoveRunDialog key={moveRequest.id} from={moveRequest.from} to={moveRequest.to} plan={plan} units={units} actions={coach.adjustments.life} onClose={closeMove} />}
-      {detailDate && <Suspense fallback={<RunnerLoading label="Opening day…" compact />}><DaySummary dedicated key={`${planKey}|${detailDate}`} id={`${daySummaryId}-detail`} date={detailDate} today={today} plan={plan} units={units} done={effectiveDone} onDoneChange={updateDone} runs={runs} coach={coach} canCompleteRuns={canLogTraining} onOpenRun={onOpenRun} onClose={closeDay} onOpenStrength={openStrengthFromDay} onMove={moveEnabled ? (moveDate) => { requestMove(moveDate); closeDay() } : undefined} savedPlanId={trainingEnded ? null : journeyPlanId} /></Suspense>}
+      {detailDate && <Suspense fallback={<RunnerLoading label="Opening day…" compact />}><DaySummary dedicated key={`${planKey}|${detailDate}`} id={`${daySummaryId}-detail`} date={detailDate} today={today} plan={plan} units={units} done={effectiveDone} onDoneChange={updateDone} runs={runs} coach={coach} canCompleteRuns={canLogTraining} onOpenRun={onOpenRun} onClose={closeDay} onOpenStrength={openStrengthFromDay} onMove={moveEnabled ? (moveDate) => { requestMove(moveDate); closeDay() } : undefined} onPlanBreak={!trainingEnded && coach?.adjustments?.breaks ? planBreakFrom : undefined} savedPlanId={trainingEnded ? null : journeyPlanId} /></Suspense>}
       <div hidden={detailDate !== null}>
       {onBack && (
         <button type="button" className="plan-back" aria-label="Back to Home" onClick={onBack}>
@@ -635,7 +647,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         </div>
       </div>
       <div className="plan-tools" hidden={tab === 'progress'}>
-        {!trainingEnded && <ChangePlan plan={plan} today={today} units={units} life={coach?.adjustments?.life} week={coach?.adjustments} onReplan={onReplan} onUseGoal={onUseGoal} />}
+        {!trainingEnded && <ChangePlan key={breakAsk?.id ?? 0} breakFrom={breakAsk?.from} breaks={coach?.adjustments?.breaks} plan={plan} today={today} units={units} life={coach?.adjustments?.life} week={coach?.adjustments} onReplan={onReplan} onUseGoal={onUseGoal} />}
         {/* Everything to take the plan elsewhere, in one row. */}
         <div className="plan-actions plan-tools-row" ref={toolsRowRef} role="group" aria-label="Plan tools">
           {!plan.isPrivate && <button type="button" className="button button-quiet" onClick={() => void copyLink()}>Share link</button>}

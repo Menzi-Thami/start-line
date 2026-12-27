@@ -23,6 +23,8 @@ import type {
   Feeling,
   LifeChange,
   LifeProposal,
+  BreakPreview,
+  BreakRequest,
   Readiness,
   SleepQuality,
   Soreness,
@@ -330,6 +332,14 @@ export const api = {
     previewLifeChange: (token: string, id: string, change: LifeChange) => request<LifeProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/life-happens/preview`, { method: 'POST', body: JSON.stringify(change) }, token),
     /** Applies exactly the previewed change. */
     applyLifeChange: (token: string, id: string, change: LifeChange, proposalToken: string) => request<LifeProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/life-happens/apply`, { method: 'POST', body: JSON.stringify({ change, token: proposalToken }) }, token),
+    /** What a planned break would do to the plan. Nothing is saved. */
+    previewBreak: (token: string, id: string, rest: BreakRequest) => request<BreakPreview>(`/api/v1/me/plans/${encodeURIComponent(id)}/breaks/preview`, { method: 'POST', body: JSON.stringify(rest) }, token),
+    /** Saves exactly the previewed break. With the break's id, it changes that one. */
+    saveBreak: (token: string, id: string, rest: BreakRequest, previewToken: string) => request<BreakPreview>(`/api/v1/me/plans/${encodeURIComponent(id)}/breaks`, { method: 'POST', body: JSON.stringify({ break: rest, token: previewToken }) }, token),
+    /** Takes back a break that hasn't started. */
+    cancelBreak: (token: string, id: string, breakId: string) => request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/breaks/${encodeURIComponent(breakId)}`, { method: 'DELETE' }, token),
+    /** The runner is ready to train again. */
+    welcomeBack: (token: string, id: string, breakId: string) => request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/breaks/${encodeURIComponent(breakId)}/welcome-back`, { method: 'POST' }, token),
     /** Puts upcoming days back as the plan first wrote them. */
     restoreSessions: (token: string, id: string, dates: string[]) => request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/adjustments/restore`, { method: 'POST', body: JSON.stringify({ dates }) }, token),
     /** The runner's check-ins on one saved plan: how each run went. */

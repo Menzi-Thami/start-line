@@ -45,6 +45,9 @@ public enum CoachReason
     /// <summary>Strong weeks with no timed run to judge them by: one honest time trial would say whether to aim higher.</summary>
     TimeTrialNext,
 
+    /// <summary>The runner was on a break they planned, so there's nothing to judge.</summary>
+    BackFromABreak,
+
     /// <summary>A planned lighter week, run as planned: it doesn't break a row of strong weeks (<see cref="StrongWeeks"/>).</summary>
     LighterWeekDone,
 }

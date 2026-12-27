@@ -176,7 +176,7 @@ export function PrivacyPolicy() {
           </li>
           <li>
             <strong>What you tell us about your training:</strong> which runs you did, skipped or changed, the distance and time if you type
-            them, how hard a run felt, any pain and where, how recovered you feel, and your notes. Pain and recovery are health information:
+            them, how hard a run felt, any pain and where, how recovered you feel, any breaks you plan and why, and your notes. Pain, recovery, illness and injury are health information:
             each is optional, and you can change or remove it. We also keep the coach’s weekly suggestions and what you decided. So your plan
             can fit how you’re running. This stays with your plan until you delete it or your account.
           </li>

@@ -5,9 +5,12 @@ import { ZONES } from '../plan/copy'
 import { CoachNote } from './CoachNote'
 import type { RemainingWeekActions } from './RemainingWeekAdjustment'
 import type { LifeHappensActions } from '../plan/LifeHappens'
+import type { BreakActions } from '../plan/PlanBreak'
 import { count } from '../../lib/plural'
 
 export interface AdjustmentActions extends Partial<RemainingWeekActions> {
+  /** Planned time off, for a saved plan. */
+  breaks?: BreakActions
   review: (recovery?: RecoveryReadiness) => Promise<CoachingProposal>
   focus?: (token: string, recovery: RecoveryReadiness) => Promise<{ tip: string; assisted: boolean }>
   apply: (token: string, recovery?: RecoveryReadiness) => Promise<void>

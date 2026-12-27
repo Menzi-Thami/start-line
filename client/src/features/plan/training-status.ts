@@ -15,9 +15,10 @@ export interface RecoveryMark {
  * runner accepted a recovery plan that covers it (then it's that plan's own day). Only a run recorded there makes it
  * "Outside plan": a day with nothing on it says nothing about the plan.
  */
-export function dayStatus(sessions: readonly Session[], done: ReadonlySet<string>, entries: readonly CheckIn[], recorded: boolean, provisional = false, inPlan = true, recovery?: RecoveryMark | null) {
+export function dayStatus(sessions: readonly Session[], done: ReadonlySet<string>, entries: readonly CheckIn[], recorded: boolean, provisional = false, inPlan = true, recovery?: RecoveryMark | null, onBreak = false) {
   const answers = entries.filter(entry => !entry.isAdditional)
   if (answers.some(entry => entry.status === 'CutShort')) return { kind: 'partial', icon: '−', label: sessions.length > 1 ? 'Mixed sessions · cut short' : 'Cut short' }
+  if (onBreak && !sessions.length && !recorded) return { kind: 'rest', icon: '○', label: 'On a break' }
   if (answers.some(entry => entry.status === 'Skipped')) return { kind: 'skipped', icon: '–', label: sessions.length > 1 ? 'Mixed sessions · includes skipped workout' : 'Skipped' }
   if (provisional) return { kind: 'recorded', icon: '↗', label: 'Recorded via Strava · provisional' }
   if (sessions.length && sessions.every(session => done.has(sessionKey(session)))) return { kind: 'complete', icon: '✓', label: 'Completed' }

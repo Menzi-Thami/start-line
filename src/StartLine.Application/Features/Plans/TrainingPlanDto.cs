@@ -19,6 +19,10 @@ public sealed record TrainingPlanDto(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsPrivate { get; init; }
 
+    /// <summary>Time off the runner planned, oldest first. The weeks already allow for it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BreakDto>? Breaks { get; init; }
+
     public static TrainingPlanDto From(TrainingPlan plan, RaceSummaryDto race, GoalOutlook? outlook = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -48,8 +52,20 @@ public sealed record TrainingPlanDto(
             [.. plan.Warnings.Select(w => new PlanWarningDto(w.Code, w.Message))],
             plan.Replan is { } replan ? new ReplanDto(replan.From, replan.Setback, replan.RecentWeeklyKm) : null,
             plan.SuggestedGoal,
-            outlook is null ? null : GoalOutlookDto.From(outlook));
+            outlook is null ? null : GoalOutlookDto.From(outlook))
+        {
+            Breaks = plan.Breaks is { } breaks ? [.. breaks.Select(b => BreakDto.Of(b, breaks))] : null,
+        };
     }
+}
+
+/// <summary>A break as the runner planned it: away from <c>From</c>, training again on <c>Back</c>.</summary>
+/// <param name="Return">How the plan takes them back.</param>
+/// <param name="EnteredOn">Set when they only said so after it had begun, so it can still be taken back.</param>
+public sealed record BreakDto(Guid Id, DateOnly From, DateOnly Back, BreakReason Reason, BreakActivity Activity, IReadOnlyList<DayOfWeek>? Days, BreakReturn Return, DateOnly? WelcomedBack, DateOnly? EnteredOn)
+{
+    public static BreakDto Of(TrainingBreak rest, IReadOnlyList<TrainingBreak> all) =>
+        new(rest.Id, rest.From, rest.Back, rest.Reason, rest.Activity, rest.Days, TrainingBreaks.For(rest, all).Kind, rest.WelcomedBack, rest.EnteredOn);
 }
 
 /// <summary>

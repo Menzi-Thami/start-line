@@ -170,7 +170,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             Fingerprint(access, protectedDates), input, Guid.NewGuid(), assistant);
         var before = builder.Build(access.Saved, paceDate: access.Today);
         return new(proofs.Protect(JsonSerializer.Serialize(proof)), expires, true,
-            Summary(input), before, Describe(access, revised), input.Reason.Trim(), assistant);
+            Summary(input), Shared(before, assistant), Shared(Describe(access, revised), assistant), input.Reason.Trim(), assistant);
     }
 
     public async Task<PrivateCoachPilotPreviewDto> ReviewAsync(PrivateCoachPilotApplyRequest input, CancellationToken cancellationToken)
@@ -272,7 +272,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload)
             .Select(a => a.LocalDate).ToListAsync(cancellationToken);
         return dates.Concat(uploads).Concat(access.Saved.Adjustments.Select(a => a.Date))
-            .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value)).ToHashSet();
+            .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value))
+            .Concat(access.Saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
     }
 
     private PrivatePrescription Propose(Access access, PrivateCoachPilotPreviewRequest input, IReadOnlySet<DateOnly> protectedDates)
@@ -309,6 +310,9 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(access.Saved));
         revised.Validate(baseline, baseline.StartDate);
     }
+
+    /// <summary>Why someone is away can be about their health, so an assistant gets the plan without its breaks. Those days have no sessions either way.</summary>
+    private static TrainingPlanDto Shared(TrainingPlanDto plan, bool assistant) => assistant ? plan with { Breaks = null } : plan;
 
     private TrainingPlanDto Describe(Access access, PrivatePrescription revised)
     {
@@ -363,7 +367,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (observed != null) outlook = PrivateObservedTraining.WithContext(outlook, observed.Training, access.Saved.Inputs.DistanceKm.Value);
         return new(access.Saved.Id, access.Saved.PilotConsent with { AutoEase = false }, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
             outlook,
-            builder.Build(access.Saved, paceDate: access.Today),
+            Shared(builder.Build(access.Saved, paceDate: access.Today), assistant),
             access.Saved.PilotRevisions.Where(r => !assistant || !r.Automatic).Reverse().Take(50).Select(r => new PrivateCoachPilotRevisionDto(r.Id, r.At, r.Kind, r.Reason, r.Assistant, r.Undoes, r.After.Select(s => s.Date).Distinct().ToList()) { Automatic = r.Automatic }).ToList(),
             entries.Select(c => new PrivateCoachPilotCheckInDto(c.Date, c.SessionType, c.Status, c.Effort, c.Pain, c.DistanceKm, c.Duration?.TotalSeconds)).ToList(),
             uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)

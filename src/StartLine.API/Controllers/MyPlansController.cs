@@ -174,6 +174,41 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
         return Ok(await dispatcher.Send(new LifeHappensCommand(id, request.Change, request.Token), cancellationToken));
     }
 
+    /// <summary>Shows what a break would do to the plan, the way back and the goal. Nothing is saved.</summary>
+    [HttpPost("{id:guid}/breaks/preview")]
+    [ProducesResponseType<BreakPreviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> PreviewBreak(Guid id, [FromBody] BreakRequest request, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new PlanBreakCommand(id, request), cancellationToken));
+
+    /// <summary>Saves exactly the previewed break, or change to one (an early return, an extension); 409 when the plan or running changed since.</summary>
+    [HttpPost("{id:guid}/breaks")]
+    [ProducesResponseType<BreakPreviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SaveBreak(Guid id, [FromBody] SaveBreakRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await dispatcher.Send(new PlanBreakCommand(id, request.Break, request.Token), cancellationToken));
+    }
+
+    /// <summary>Takes back a break that hasn't started. The plan is as it was.</summary>
+    [HttpDelete("{id:guid}/breaks/{breakId:guid}")]
+    [ProducesResponseType<SavedPlanDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CancelBreak(Guid id, Guid breakId, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new CancelBreakCommand(id, breakId), cancellationToken));
+
+    /// <summary>The runner is back from a break and ready to train.</summary>
+    [HttpPost("{id:guid}/breaks/{breakId:guid}/welcome-back")]
+    [ProducesResponseType<SavedPlanDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> WelcomeBack(Guid id, Guid breakId, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new WelcomeBackCommand(id, breakId), cancellationToken));
+
     /// <summary>Puts upcoming days back as the plan first wrote them; a moved session comes back whole.</summary>
     [HttpPost("{id:guid}/adjustments/restore")]
     [ProducesResponseType<SavedPlanDto>(StatusCodes.Status200OK)]
@@ -274,6 +309,8 @@ public sealed record ApplyGoalRequest([Required, StringLength(64, MinimumLength 
 
 /// <param name="Reported">The same mode as the preview the runner saw.</param>
 public sealed record ApplyRemainingWeekRequest([Required, StringLength(64, MinimumLength = 64)] string Token, bool Reported = false);
+
+public sealed record SaveBreakRequest([Required] BreakRequest Break, [Required, StringLength(64, MinimumLength = 64)] string Token);
 
 public sealed record ApplyLifeChangeRequest([Required] LifeChange Change, [Required, StringLength(64, MinimumLength = 64)] string Token);
 

@@ -4,6 +4,8 @@ import { LATEST_PLAN_VERSION, toRequest, withNewGoal, type PlanInputs } from '..
 import { SHORT_DAY, WEEK, type DayOfWeek, type Experience, type Race, type RunWalkMode } from '../../lib/types'
 import { DayChoice, DayPills, DurationInput, FieldError } from './controls'
 import { DatePicker } from './DatePicker'
+import { Holidays } from './Holidays'
+import { holidayProblem, type HolidayDraft } from './holiday-rules'
 import { durationSeconds, toDuration, type Duration } from './duration'
 import { GoalEstimator } from './GoalEstimator'
 import { GoalPreview } from './GoalPreview'
@@ -51,7 +53,7 @@ const RUN_WALK: { value: RunWalkMode; title: string; note: string }[] = [
   { value: 'Off', title: 'Never', note: 'Run all the way' },
 ]
 
-export type FieldErrors = Partial<Record<'race' | 'distance' | 'date' | 'goal' | 'runDays' | 'longRunDay' | 'startOn' | 'currentKm' | 'strength', string>>
+export type FieldErrors = Partial<Record<'race' | 'distance' | 'date' | 'goal' | 'runDays' | 'longRunDay' | 'startOn' | 'currentKm' | 'strength' | 'holidays', string>>
 type Field = keyof FieldErrors
 
 type StartChoice = 'monday' | 'today' | 'day'
@@ -65,7 +67,7 @@ const nextMonday = (today: string) => addDays(today, (8 - new Date(`${today}T00:
 const STEPS = [
   { title: 'Which race?', hint: 'Choose your own goal or pick an upcoming race.', fields: ['race', 'distance', 'date'] },
   { title: 'What’s your goal time?', hint: 'Your goal sets your training paces.', fields: ['goal'] },
-  { title: 'When can you run?', hint: 'Choose the days that work for you.', fields: ['runDays', 'longRunDay', 'startOn'] },
+  { title: 'When can you run?', hint: 'Choose the days that work for you.', fields: ['runDays', 'longRunDay', 'startOn', 'holidays'] },
   { title: 'Check and build', hint: 'Review your choices before building.', fields: ['currentKm', 'strength'] },
 ] as const satisfies readonly { title: string; hint: string; fields: readonly Field[] }[]
 
@@ -117,6 +119,8 @@ interface Props {
   preset?: PlanPreset | null
   /** Something to finish before the questions, like signing up. While present, it's the screen shown. */
   gate?: Gate
+  /** These are the answers of the runner's saved plan, so time away is planned there (Plan a break), not here. */
+  saved?: boolean
 }
 
 /** A screen in front of the questions that the wizard can't complete itself; it goes away when its job is done. */
@@ -148,6 +152,8 @@ interface Draft {
   startOn: string
   /** A recent race or time trial, optional: it lets the coach say whether the goal is realistic. */
   recent: RecentDraft
+  /** Known time away. Only for a plan that isn't saved yet: a saved one has Plan a break. */
+  holidays: HolidayDraft[]
 }
 
 function draftFrom(initial: PlanInputs | null, units: Units, today: string): Draft {
@@ -168,6 +174,7 @@ function draftFrom(initial: PlanInputs | null, units: Units, today: string): Dra
       start: 'monday',
       startOn: '',
       recent: emptyRecent(),
+      holidays: [],
     }
   }
   const fromKm = (km: number | undefined) => (km ? distanceText(km, units) : '')
@@ -187,6 +194,7 @@ function draftFrom(initial: PlanInputs | null, units: Units, today: string): Dra
     start: !initial.startOn ? 'monday' : initial.startOn === today ? 'today' : 'day',
     startOn: initial.startOn ?? '',
     recent: recentDraft(initial.recent, today),
+    holidays: (initial.holidays ?? []).map((h) => ({ activity: 'Rest' as const, ...h })),
   }
 }
 
@@ -229,6 +237,8 @@ function validate(draft: Draft, goalSeconds: number, today: string, raceDate: st
     else if (draft.startOn < today && draft.startOn !== savedStart) found.startOn = 'Pick today or a day after it.'
     else if (latest && draft.startOn > latest) found.startOn = 'Start at least two weeks before your race, so there’s a plan to follow.'
   }
+  const away = holidayProblem(draft.holidays, today, raceDate)
+  if (away) found.holidays = away
   return found
 }
 
@@ -302,7 +312,7 @@ function StartDay({ draft, today, raceDate, onChange, error }: {
   )
 }
 
-export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverErrors, today, onSubmit, intro, onCancel, gate, onOpenBeginner, preset }: Props) {
+export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverErrors, today, onSubmit, intro, onCancel, gate, onOpenBeginner, preset, saved = false }: Props) {
   // Latch the kind of wizard: loading can change initial props while an existing plan is being edited.
   const [creatingPlan] = useState(() => initial === null)
   const id = useId()
@@ -472,6 +482,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
       startOn: draft.start === 'today' ? today : draft.start === 'day' ? draft.startOn
         : sameRace && !initial?.startOn ? undefined : nextMonday(today),
       runWalk: draft.runWalk === 'Auto' ? undefined : draft.runWalk,
+      ...(draft.holidays.length > 0 ? { holidays: draft.holidays } : {}),
     }
   }
 
@@ -714,6 +725,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
                     onChange={(start, startOn) => setDraft((d) => ({ ...d, start, startOn }))}
                     error={errors.startOn}
                   />
+                  {!saved && <Holidays holidays={draft.holidays} today={today} raceDate={raceDate} onChange={(next) => set('holidays', next)} error={errors.holidays} />}
                 </>
               )}
     
@@ -724,6 +736,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
                     {reviewRow('Goal', `${formatDuration(goalSeconds)}${pacePreview ? `. ${pacePreview}` : ''}`, 1)}
                     {reviewRow('Days', `${dayList(draft.runDays)}. Long run on ${draft.longRunDay ?? '?'}.`, 2)}
                     {reviewRow('Preferred start', startSummary(draft, today), 2)}
+                    {draft.holidays.length > 0 && reviewRow('Holidays', draft.holidays.map((h) => `${formatDate(h.from)} to ${formatDate(addDays(h.back, -1))}`).join(', '), 2)}
                   </dl>
                   {preview && <GoalPreview request={preview} onAddResult={addResult} onUseGoal={(seconds) => set('goal', toDuration(seconds))} />}
                   {/* Optional answers with sensible defaults: a runner can build without opening this. */}

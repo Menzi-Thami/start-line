@@ -49,7 +49,7 @@ import { ownerOf, readSnapshot, saveSnapshot, type HomeSnapshot } from '../lib/h
 import { localToday, parseTimeSpan, type Units } from '../lib/format'
 import { fromRequest, fromSearchParams, toRequest, toSearchParams, withNewGoal, type PlanInputs, type ReplanInputs } from '../lib/plan-url'
 import { prefersMotion, type IntroAudience } from '../lib/motion'
-import type { Activity, CoachNote, GeneratePlanRequest, Runner, TrainingPlan } from '../lib/types'
+import type { Activity, CoachNote, GeneratePlanRequest, Runner, SavedPlan, TrainingPlan } from '../lib/types'
 import { useAuth } from './auth-context'
 
 const AccountPage = lazy(() => import('../features/account/AccountPage').then((module) => ({ default: module.AccountPage })))
@@ -89,6 +89,7 @@ const FIELD_FOR: Record<string, keyof FieldErrors> = {
   StartOn: 'startOn',
   CurrentWeeklyKm: 'currentKm',
   StrengthDays: 'strength',
+  Holidays: 'holidays',
 }
 
 function toFieldErrors(errors: Record<string, string[]>): FieldErrors {
@@ -608,6 +609,14 @@ export function App() {
     if (inputs) fetchPrivatePlan(id, inputs)
   }, [ownPlan, loadedPlan, view, plan, privateOwner, auth.account, fetchPrivatePlan])
 
+  // Once a plan is saved, its breaks are the ones that count. Holidays left in the link would bring a cancelled one back.
+  useEffect(() => {
+    if (!savedOnScreen || plan.kind !== 'ready' || !plan.inputs.holidays) return
+    const inputs = { ...plan.inputs, holidays: undefined }
+    window.history.replaceState(window.history.state, '', `?${toSearchParams(inputs)}`)
+    queueMicrotask(() => setPlan((current) => (current === plan ? { ...plan, inputs } : current)))
+  }, [plan, savedOnScreen])
+
   // A shared link builds its plan straight away.
   useEffect(() => {
     if (initial && !restoredEdit) fetchPlan(initial)
@@ -853,6 +862,17 @@ export function App() {
     setPlan({ kind: 'ready', plan: rebuilt, inputs: next })
     if (saved && token) currentPlan.refresh()
     window.scrollTo?.({ top: 0 })
+  }
+
+  // A break can move the runner's own race date, so the plan's answers and its link follow what was saved.
+  const showSaved = (saved: SavedPlan) => {
+    if (plan.kind !== 'ready') return
+    const moved = !saved.plan.isPrivate && !samePlan(toRequest(plan.inputs), saved.inputs) ? fromRequest(saved.inputs) : null
+    if (moved) {
+      window.history.replaceState(window.history.state, '', `?${toSearchParams(moved)}`)
+      currentPlan.remember({ id: saved.id, name: saved.name, inputs: saved.inputs, answers: saved.answers })
+    }
+    setPlan({ ...plan, plan: saved.plan, inputs: moved ?? plan.inputs })
   }
 
   const state = runner.state
@@ -1234,6 +1254,7 @@ export function App() {
                 races={races}
                 onRetryRaces={retryRaces}
                 initial={builderInitial}
+                saved={savedOnScreen !== null}
                 preset={preset}
                 units={units}
                 busy={plan.kind === 'loading'}
@@ -1337,7 +1358,7 @@ export function App() {
                 // The bar's Home does this job wherever the bar is shown.
                 onBack={state.kind === 'ready' && !showBar ? () => go('home') : undefined}
                 units={units}
-                shareUrl={plan.plan.isPrivate ? '' : `${window.location.origin}${window.location.pathname}?${toSearchParams(plan.inputs)}`}
+                shareUrl={plan.plan.isPrivate ? '' : `${window.location.origin}${window.location.pathname}?${toSearchParams({ ...plan.inputs, holidays: undefined })}`}
                 calendar={
                   plan.plan.isPrivate ? undefined : savedOnScreen && calendarLink.token
                     ? personalCalendarLinks(calendarLink.token, plan.plan.race.name, apiOrigin())
@@ -1369,6 +1390,12 @@ export function App() {
                     preview: async (change) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); return api.me.previewLifeChange(token, savedOnScreen, change) },
                     apply: async (change, proposalToken) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); const result = await api.me.applyLifeChange(token, savedOnScreen, change, proposalToken); setPlan({ ...plan, plan: result.proposed }) },
                     restore: async (dates) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); const result = await api.me.restoreSessions(token, savedOnScreen, dates); setPlan({ ...plan, plan: result.plan }) },
+                  },
+                  breaks: {
+                    preview: async (rest) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to plan a break.'); return api.me.previewBreak(token, savedOnScreen, rest) },
+                    save: async (rest, previewToken) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to plan a break.'); await api.me.saveBreak(token, savedOnScreen, rest, previewToken); showSaved(await api.me.plan(token, savedOnScreen)) },
+                    cancel: async (breakId) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your break.'); showSaved(await api.me.cancelBreak(token, savedOnScreen, breakId)) },
+                    welcomeBack: async (breakId) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your break.'); showSaved(await api.me.welcomeBack(token, savedOnScreen, breakId)) },
                   },
                 }, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional } : undefined}
                 coachNotes={notes}

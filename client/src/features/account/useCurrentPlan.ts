@@ -32,6 +32,8 @@ export function samePlan(a: GeneratePlanRequest, b: GeneratePlanRequest): boolea
   const right = fromRequest(b)
   const link = (inputs: PlanInputs) => toSearchParams({ ...inputs,
     raceSnapshot: undefined,
+    // Holidays become the saved plan's breaks, which change on their own from then on.
+    holidays: undefined,
     raceName: inputs.raceSlug ? undefined : inputs.raceName?.trim() || 'Your race',
   }).toString()
   return left !== null && right !== null && link(left) === link(right)

@@ -23,6 +23,9 @@ namespace StartLine.Domain.Plans;
 internal sealed record PlanShape(
     int CutbackEvery, bool FrontLoaded, double RampShare, double LongRunStepKm, bool LimitsRealGrowth)
 {
+    /// <summary>The weeks, counted from the first, that ease off, when they don't follow the usual pattern.</summary>
+    public IReadOnlySet<int>? Cutbacks { get; init; }
+
     public static readonly PlanShape Original =
         new(4, FrontLoaded: false, RampShare: 1, LongRunStepKm: 0, LimitsRealGrowth: false);
 

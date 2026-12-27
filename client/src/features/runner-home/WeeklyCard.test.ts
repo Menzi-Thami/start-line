@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { planFixture } from '../../test/server'
 import type { TrainingPlan } from '../../lib/types'
-import { goalPrompt } from './WeeklyCard'
+import { goalPrompt } from './goal-prompt'
 
 const today = '2026-11-02'
 const plan: TrainingPlan = {

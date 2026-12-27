@@ -46,6 +46,8 @@ export interface ReplanInputs {
   setback: Setback
   /** What the runner ran last week. Needed when they're behind; optional otherwise. */
   recentWeeklyKm?: number
+  /** The goal they had that day. The slower goal a rebuild suggests is worked out from it, so agreeing never slows it twice. */
+  goalSeconds?: number
 }
 
 /** The generator version a new plan is built with. Older links and saved plans keep theirs. */
@@ -123,8 +125,17 @@ export function toSearchParams(inputs: PlanInputs): URLSearchParams {
     p.set('re', inputs.replan.from)
     p.set('why', SETBACK_CODES[inputs.replan.setback])
     if (inputs.replan.recentWeeklyKm) p.set('last', String(inputs.replan.recentWeeklyKm))
+    if (inputs.replan.goalSeconds) p.set('rg', String(Math.round(inputs.replan.goalSeconds)))
   }
   return p
+}
+
+const withGoal = (goalSeconds: number | null | undefined) => (goalSeconds ? { goalSeconds } : {})
+
+/** The same plan with a new goal. A rebuilt plan remembers the goal it was rebuilt with. */
+export function withNewGoal(inputs: PlanInputs, goalSeconds: number): PlanInputs {
+  if (goalSeconds === inputs.goalSeconds) return inputs
+  return { ...inputs, goalSeconds, replan: inputs.replan && { ...inputs.replan, goalSeconds: inputs.replan.goalSeconds ?? inputs.goalSeconds } }
 }
 
 function replanFrom(params: URLSearchParams): ReplanInputs | undefined {
@@ -134,7 +145,7 @@ function replanFrom(params: URLSearchParams): ReplanInputs | undefined {
   const recentWeeklyKm = positive(params.get('last'))
   // Behind means "pick up from what I ran", so without that distance the replan is dropped, not guessed at.
   if (setback === 'Behind' && recentWeeklyKm === undefined) return undefined
-  return { from, setback, recentWeeklyKm }
+  return { from, setback, recentWeeklyKm, ...withGoal(positive(params.get('rg'))) }
 }
 
 // A recent result is a distance, a time and a day, all or nothing: part of one is dropped, not guessed at.
@@ -215,7 +226,7 @@ export function fromRequest(request: GeneratePlanRequest): PlanInputs | null {
     runWalk: explicitRunWalk(request.runWalk),
     replan:
       request.replanFrom && request.setback
-        ? { from: request.replanFrom, setback: request.setback, recentWeeklyKm: request.recentWeeklyKm ?? undefined }
+        ? { from: request.replanFrom, setback: request.setback, recentWeeklyKm: request.recentWeeklyKm ?? undefined, ...withGoal(request.replanGoal ? parseTimeSpan(request.replanGoal) : null) }
         : undefined,
     recent: recentFromRequest(request),
   }
@@ -247,6 +258,7 @@ export function toRequest(inputs: PlanInputs): GeneratePlanRequest {
     replanFrom: inputs.replan?.from ?? null,
     setback: inputs.replan?.setback ?? null,
     recentWeeklyKm: inputs.replan?.recentWeeklyKm ?? null,
+    replanGoal: inputs.replan?.goalSeconds ? toTimeSpan(inputs.replan.goalSeconds) : null,
     recentResultKm: inputs.recent?.km ?? null,
     recentResultTime: inputs.recent ? toTimeSpan(inputs.recent.seconds) : null,
     recentResultDate: inputs.recent?.date ?? null,

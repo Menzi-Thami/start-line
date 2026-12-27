@@ -2442,6 +2442,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/plans/{id}/goal/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApplyGoalRequest"];
+                    "text/json": components["schemas"]["ApplyGoalRequest"];
+                    "application/*+json": components["schemas"]["ApplyGoalRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["GoalReviewDto"];
+                        "application/json": components["schemas"]["GoalReviewDto"];
+                        "text/json": components["schemas"]["GoalReviewDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plans/{id}/progress": {
         parameters: {
             query?: never;
@@ -5965,6 +6032,8 @@ export interface components {
             unsupportedReason?: null | string;
             /** @default false */
             aiTips: boolean;
+            /** @default false */
+            declined: boolean;
         };
         CoachNoteDto: {
             /** Format: date */
@@ -5981,9 +6050,13 @@ export interface components {
              * @default 1
              */
             paceFactor: number;
+            /** Format: double */
+            weeklyKm?: null | number;
+            longRun?: null | components["schemas"]["LongRunFormat"];
+            durability?: null | components["schemas"]["EnduranceStatus"];
         };
         /** @enum {unknown} */
-        CoachReason: "FewCheckIns" | "RanAsPlanned" | "FeltHarderThanPlanned" | "MissedVolume" | "HighHeartRateDrift" | "Niggles" | "Pain" | "FeltEasierThanPlanned" | "FasterThanPlanned" | "StrugglingTwice" | "ThrivingTwice" | "JustReplanned" | "BuildingConsistency" | "RecoveryFatigue" | "RecoveryIllness" | "RecoveryWeek" | "OneDemandAtATime";
+        CoachReason: "FewCheckIns" | "RanAsPlanned" | "FeltHarderThanPlanned" | "MissedVolume" | "HighHeartRateDrift" | "Niggles" | "Pain" | "FeltEasierThanPlanned" | "FasterThanPlanned" | "StrugglingTwice" | "ThrivingTwice" | "JustReplanned" | "BuildingConsistency" | "RecoveryFatigue" | "RecoveryIllness" | "RecoveryWeek" | "OneDemandAtATime" | "TimeTrialNext" | "LighterWeekDone";
         /** @enum {unknown} */
         CoachSuggestionStatus: "None" | "Pending" | "Accepted" | "Declined";
         /** @enum {unknown} */
@@ -6103,6 +6176,7 @@ export interface components {
             /** Format: date */
             startOn?: null | string;
             runWalk?: null | components["schemas"]["RunWalkMode"];
+            replanGoal?: null | string;
         };
         GoalOutlookDto: {
             verdict: components["schemas"]["GoalVerdict"];
@@ -7313,9 +7387,14 @@ export interface components {
             recentResultTime?: null | string;
             /** Format: date */
             recentResultDate?: null | string;
+            replanGoal?: null | string;
             hasRaceSnapshot?: boolean;
             replan?: components["schemas"]["PlanReplan"];
         };
+        /** @enum {unknown} */
+        EnduranceStatus: "Unknown" | "Building" | "Durable" | "Fading";
+        /** @enum {unknown} */
+        LongRunFormat: "Easy" | "Progression" | "MarathonPaceBlocks" | "FastFinish" | "DressRehearsal";
         /** @enum {unknown} */
         SavedPlanStatus: "Active" | "Archived" | "Concluded";
         SavedPlanSummaryDto: {
@@ -7966,6 +8045,7 @@ export interface components {
             recovery: components["schemas"]["RecoveryReadiness"];
             /** @default false */
             recoveryFromCheckIn: boolean;
+            durability?: null | components["schemas"]["EnduranceStatus"];
         };
         WorkoutDeliveryDto: {
             fileDownload: boolean;

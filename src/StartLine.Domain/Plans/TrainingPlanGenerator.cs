@@ -1,4 +1,5 @@
 using System.Globalization;
+using StartLine.Domain.Coaching;
 using StartLine.Domain.Common;
 using StartLine.Domain.Running;
 
@@ -109,6 +110,7 @@ public static partial class TrainingPlanGenerator
         // Version 2 holds every training week to the 10% limit on its real distance, the first against where the runner
         // is now. A version 1 plan is only fitted from the coach's first call on, and not at all before it.
         var lastFullWeekKm = shape.LimitsRealGrowth && trainingWeeks > 0 ? volumes[0] : double.MaxValue;
+        var mileage = new CoachedMileage(UsualPeakKm(parameters, profile));
         PlanWeek Built(int number, WeekContext week, bool limitsRealGrowth = false)
         {
             List<PlannedSession> sessions;
@@ -120,6 +122,7 @@ public static partial class TrainingPlanGenerator
                 // its target but within 10% keeps everything. The coach's calls still apply on top.
                 var call = CallFor(parameters, week.Start);
                 var hold = call?.HoldVolume == true;
+                week = mileage.Apply(week, call, ref lastFullWeekKm);
                 week = Coached(week, call, lastFullWeekKm);
                 week = week with { TargetKm = Math.Min(week.TargetKm, lastFullWeekKm * (hold ? 1 : MaxWeeklyIncrease)) };
                 var fitted = week with { FitToVolume = true, KeepsFirstHardSession = true };
@@ -129,6 +132,7 @@ public static partial class TrainingPlanGenerator
             else if (IsCoachedFrom(parameters, week.Start))
             {
                 var call = CallFor(parameters, week.Start);
+                week = mileage.Apply(week, call, ref lastFullWeekKm);
                 week = Coached(week, call, lastFullWeekKm);
                 sessions = FittedWeek(parameters, profile, workoutsFor(week.Start), layout, ref week, lastFullWeekKm, call?.HoldVolume == true);
             }
@@ -160,7 +164,7 @@ public static partial class TrainingPlanGenerator
                 shape.LimitsRealGrowth));
         }
 
-        var peakKm = volumes.Max();
+        var peakKm = mileage.TaperFrom(volumes.Max(), lastFullWeekKm);
         var taperFactors = TaperFactors(taperWeeks - 1);
         for (var t = 0; t < taperFactors.Length; t++)
         {
@@ -241,6 +245,7 @@ public static partial class TrainingPlanGenerator
     /// <param name="LongRunKm">The long run's own track (generator v2). Null: the long run is a share of the week.</param>
     /// <param name="KeepsFirstHardSession">Fitting to volume gives up the second hard session, never the first.</param>
     /// <param name="LongRunFitsWeek">The long run's track gives way to the week: at most half its target.</param>
+    /// <param name="LongRun">The coach's format for the long run. Null: the one its phase gives it.</param>
     private sealed record WeekContext(
         DateOnly Start,
         double TargetKm,
@@ -254,7 +259,8 @@ public static partial class TrainingPlanGenerator
         int DoseStep = 0,
         double? LongRunKm = null,
         bool KeepsFirstHardSession = false,
-        bool LongRunFitsWeek = false)
+        bool LongRunFitsWeek = false,
+        LongRunFormat? LongRun = null)
     {
         /// <summary>Lighter than usual: a cutback or a return week. Either way, no hard sessions.</summary>
         public bool IsEasier => IsCutback || EasyOnly;
@@ -372,15 +378,20 @@ public static partial class TrainingPlanGenerator
     }
 
     /// <summary>The peak week this race usually needs, for this many runs a week and this much experience.</summary>
-    private static double UsualPeakKm(PlanParameters p, PlanProfile profile)
+    private static double UsualPeakKm(PlanParameters p, PlanProfile profile) => UsualPeakKm(profile, p.RunsPerWeek, p.Experience);
+
+    /// <inheritdoc cref="UsualPeakKm(PlanParameters, PlanProfile)"/>
+    public static double UsualPeakKm(Distance race, int runsPerWeek, Experience experience) => UsualPeakKm(PlanProfile.For(race), runsPerWeek, experience);
+
+    private static double UsualPeakKm(PlanProfile profile, int runsPerWeek, Experience experience)
     {
-        var experienceFactor = p.Experience switch
+        var experienceFactor = experience switch
         {
             Experience.New => 0.8,
             Experience.Experienced => 1.15,
             _ => 1.0,
         };
-        return profile.PeakKmAtFiveRuns * PlanProfile.RunsFactor(p.RunsPerWeek) * experienceFactor;
+        return profile.PeakKmAtFiveRuns * PlanProfile.RunsFactor(runsPerWeek) * experienceFactor;
     }
 
     private static int ProgressionWeeks(int weeks, PlanShape shape) => Enumerable.Range(0, weeks).Count(i => !IsCutback(i, weeks, shape));
@@ -475,7 +486,9 @@ public static partial class TrainingPlanGenerator
 
         // Version 3: on four runs a week or fewer, a long run with goal-pace work counts as a hard day, so the week keeps
         // to two: the second session becomes easy running with strides.
-        var hardLongRunFillsWeek = IsV3(p) && p.RunsPerWeek <= 4 && longType != SessionType.LongRun;
+        // A coach's easier long run doesn't hand that hard day back.
+        var hardLongRunFillsWeek = IsV3(p) && p.RunsPerWeek <= 4
+            && (longType != SessionType.LongRun || (week.LongRun is { } format && LongRunChoice.TypeOf(format) != SessionType.LongRun));
 
         foreach (var (dayIndex, role) in layout.Days)
         {
@@ -489,7 +502,7 @@ public static partial class TrainingPlanGenerator
             switch (role)
             {
                 case DayRole.Long:
-                    sessions.Add(workouts.Long(date, longType, longKm));
+                    sessions.Add(week is { LongRun: { } chosen, IsEasier: false } ? workouts.Long(date, chosen, longKm) : workouts.Long(date, longType, longKm));
                     break;
                 case DayRole.Quality when !week.IsEasier && !easyStart:
                     hardSessions.Add((SizedQuality(p, workouts, date, first, week, progress), false));

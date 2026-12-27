@@ -1,0 +1,56 @@
+using StartLine.Domain.Plans;
+
+namespace StartLine.Domain.Coaching;
+
+/// <summary>
+/// Which of the five long-run formats a week gets, from how long runs have been going. The distance never changes here,
+/// and a week the plan wrote as easy stays easy unless the whole week has earned one step up (<see cref="WeeklyReview"/>).
+/// </summary>
+public static class LongRunChoice
+{
+    /// <summary>The dress rehearsal goes about three weeks out: late enough to be specific, early enough to recover from.</summary>
+    public const int RehearsalFromDays = 14;
+    public const int RehearsalToDays = 27;
+
+    /// <summary>Shorter than this, a long run has no room for the format.</summary>
+    public const double MinProgressionKm = 10;
+    public const double MinBlocksKm = 14;
+    public const double MinRehearsalKm = 14;
+
+    public static SessionType TypeOf(LongRunFormat format) => format switch
+    {
+        LongRunFormat.Easy => SessionType.LongRun,
+        LongRunFormat.Progression or LongRunFormat.FastFinish => SessionType.LongRunFastFinish,
+        _ => SessionType.LongRunRacePace,
+    };
+
+    /// <summary>The format for a long run the plan wrote with faster running in it; null keeps it exactly as written.</summary>
+    /// <param name="easing">The coach is easing this week, so nothing faster belongs in its longest run.</param>
+    /// <param name="lastFormat">The last format the coach chose, so two durable weeks don't repeat the same one.</param>
+    public static LongRunFormat? For(PlannedSession written, DistanceCategory category, int daysToRace, EnduranceStatus durability, bool easing, LongRunFormat? lastFormat)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        if (written.Type is not (SessionType.LongRunFastFinish or SessionType.LongRunRacePace)) return null;
+        if (easing || durability == EnduranceStatus.Fading) return LongRunFormat.Easy;
+
+        var km = written.DistanceKm;
+        var chosen = daysToRace is >= RehearsalFromDays and <= RehearsalToDays && km >= MinRehearsalKm && Durability.Matters(category) ? LongRunFormat.DressRehearsal
+            : durability switch
+            {
+                // Endurance still being built: finish a little quicker rather than hold goal pace on tired legs.
+                EnduranceStatus.Building when km >= MinProgressionKm => LongRunFormat.Progression,
+                EnduranceStatus.Durable when Durability.Matters(category) && km >= MinBlocksKm && lastFormat != LongRunFormat.MarathonPaceBlocks => LongRunFormat.MarathonPaceBlocks,
+                EnduranceStatus.Durable => LongRunFormat.FastFinish,
+                _ => (LongRunFormat?)null,
+            };
+
+        // The plan's own fast finish and rehearsal are these two formats already.
+        return chosen is LongRunFormat.FastFinish && written.Type == SessionType.LongRunFastFinish
+            || chosen is LongRunFormat.DressRehearsal && written.Type == SessionType.LongRunRacePace ? null : chosen;
+    }
+
+    /// <summary>Whether an easy long run may become a progression run as the week's one step up.</summary>
+    public static bool MayStepUp(PlannedSession? written, EnduranceStatus durability, bool lastWasQuality) =>
+        written is { Type: SessionType.LongRun, DistanceKm: >= MinProgressionKm } && !lastWasQuality
+        && durability is EnduranceStatus.Building or EnduranceStatus.Durable;
+}

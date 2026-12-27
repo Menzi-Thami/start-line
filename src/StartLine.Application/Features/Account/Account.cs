@@ -49,11 +49,12 @@ public sealed record RunnerDto(
 public static class PrivacyNotice
 {
     /// <summary>
-    /// 2026-10-25: adds reminders (a device's push address, kept only if the runner turns them on, and the browsers' push
+    /// 2026-12-27: says when AI is used (a coaching tip the runner asks for), what is sent and to whom; it said never before.
+    /// 2026-10-25 added reminders (a device's push address, kept only if the runner turns them on, and the browsers' push
     /// services that carry them). 2026-10-21 named uploaded and synced runs, heart rate (asked for separately), Strava, and
     /// the contact.
     /// </summary>
-    public const string CurrentVersion = "2026-10-25";
+    public const string CurrentVersion = "2026-12-27";
 }
 
 /// <summary>Signs up on first call, updates the profile after. Email comes from the token, never the body.</summary>

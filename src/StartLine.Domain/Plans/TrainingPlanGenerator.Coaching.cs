@@ -13,8 +13,6 @@ public static partial class TrainingPlanGenerator
     /// <summary>One dose step moves a hard session this far along its phase's progression: about one rep or set.</summary>
     private const double DoseStepProgress = 0.5;
 
-    /// <summary>Three strong weeks in a row, and fitness at least this far ahead of the goal: a faster goal is suggested.</summary>
-    private const int StrongWeeksForAFasterGoal = 3;
     private const double FasterGoalMargin = 0.02;
 
     /// <summary>
@@ -24,7 +22,7 @@ public static partial class TrainingPlanGenerator
     /// </summary>
     private static TimeSpan? TrainingTime(PlanParameters p, CoachDecision call) =>
         call.Fitness is { } fitness ? (fitness > p.GoalTime ? fitness : null)
-        : Math.Abs(call.PaceFactor - 1) > 0.0001 ? TimeSpan.FromSeconds(Math.Round(p.GoalTime.TotalSeconds * call.PaceFactor))
+        : Math.Abs(call.PaceFactor - 1) > 0.0001 ? TimeSpan.FromSeconds(Math.Round(p.GoalTime.TotalSeconds * call.FactorAgainst(p.GoalTime)))
         : null;
 
     /// <summary>Training zones from the time the runner trains to. Race pace stays the goal's: that's what it's for.</summary>
@@ -76,12 +74,11 @@ public static partial class TrainingPlanGenerator
             plan = plan with { Paces = PacesFor(p, time) };
         }
 
-        var recent = calls.TakeLast(StrongWeeksForAFasterGoal).ToList();
         if (plan.SuggestedGoal is null
-            && recent.Count == StrongWeeksForAFasterGoal
-            && recent.All(c => c.Verdict == CoachVerdict.Thriving)
-            && recent[^1].WeekStart.DayNumber - recent[0].WeekStart.DayNumber == 7 * (StrongWeeksForAFasterGoal - 1)
-            && recent[^1].Fitness is { } fitness
+            && StrongWeeks.Enough(calls)
+            && calls[^1].Fitness is { } fitness
+            // Short, quick runs flatter a marathon: a faster one needs long runs that hold up. Calls made before that was read don't say.
+            && (profile.Category != DistanceCategory.Marathon || calls[^1].Durability is null or EnduranceStatus.Building or EnduranceStatus.Durable)
             && fitness.TotalSeconds < p.GoalTime.TotalSeconds * (1 - FasterGoalMargin))
         {
             var faster = RoundedGoal(fitness, profile);
@@ -125,7 +122,42 @@ public static partial class TrainingPlanGenerator
         var targetKm = call.CutbackNow ? Math.Min(week.TargetKm, lastFullWeekKm * CutbackFactor)
             : call.HoldVolume ? Math.Min(week.TargetKm, lastFullWeekKm)
             : week.TargetKm;
-        return week with { TargetKm = targetKm, IsCutback = week.IsCutback || call.CutbackNow, DoseStep = call.DoseStep, FitToVolume = true };
+        return week with { TargetKm = targetKm, IsCutback = week.IsCutback || call.CutbackNow, DoseStep = call.DoseStep, FitToVolume = true, LongRun = call.LongRun };
+    }
+
+    /// <summary>
+    /// The coach's calls on weekly distance (<see cref="WeeklyMileage"/>), carried through the weeks after them. A step up
+    /// stays for the rest of the build, up to what the race needs, until a week has to ease. A restart lowers what the next
+    /// weeks grow from, so the build climbs back at the usual 10% at most, and the taper comes off the weeks really built.
+    /// </summary>
+    private sealed class CoachedMileage(double mostKm)
+    {
+        private double lift = 1;
+        private bool restarted;
+
+        public WeekContext Apply(WeekContext week, CoachDecision? call, ref double lastFullWeekKm)
+        {
+            if (call is { HoldVolume: true } or { CutbackNow: true })
+            {
+                lift = 1;
+                if (call.WeeklyKm is { } from && from < lastFullWeekKm)
+                {
+                    lastFullWeekKm = from;
+                    restarted = true;
+                }
+
+                return week;
+            }
+
+            if (call?.WeeklyKm is { } km && !week.IsCutback && km > week.TargetKm)
+            {
+                lift = Math.Min(km / week.TargetKm, lift * MaxWeeklyIncrease);
+            }
+
+            return lift > 1 ? week with { TargetKm = Math.Max(week.TargetKm, Math.Min(week.TargetKm * lift, mostKm)) } : week;
+        }
+
+        public double TaperFrom(double writtenPeakKm, double lastFullWeekKm) => restarted ? Math.Min(writtenPeakKm, lastFullWeekKm) : writtenPeakKm;
     }
 
     /// <summary>

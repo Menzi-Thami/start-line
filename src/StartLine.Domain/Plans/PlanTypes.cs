@@ -120,6 +120,10 @@ public sealed record TrainingPlan(
 /// Run/walk on the long runs and race day: Auto (decided from the goal), On or Off. Version 3 plans and later only;
 /// older versions ignore it, so their plans never change.
 /// </param>
+/// <param name="ReplanGoal">
+/// The goal the runner had when they rebuilt the plan. The slower goal a rebuild suggests is worked out from it, once, so
+/// agreeing to one never leads to a slower one still. Null: the goal they have now.
+/// </param>
 public sealed record PlanParameters(
     Distance RaceDistance,
     TimeSpan GoalTime,
@@ -134,7 +138,8 @@ public sealed record PlanParameters(
     IReadOnlyList<CoachDecision>? Coaching = null,
     int GeneratorVersion = TrainingPlanGenerator.OriginalVersion,
     DateOnly? StartOn = null,
-    RunWalkMode RunWalk = RunWalkMode.Auto)
+    RunWalkMode RunWalk = RunWalkMode.Auto,
+    TimeSpan? ReplanGoal = null)
 {
     public int RunsPerWeek => RunDays.Where(Enum.IsDefined).Distinct().Count();
 }

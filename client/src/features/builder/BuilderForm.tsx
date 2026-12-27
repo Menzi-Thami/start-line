@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { addDays, formatDate, formatDistance, formatDuration, formatPace, KM_PER_MILE, toKilometres, type Units } from '../../lib/format'
-import { LATEST_PLAN_VERSION, type PlanInputs } from '../../lib/plan-url'
+import { LATEST_PLAN_VERSION, withNewGoal, type PlanInputs } from '../../lib/plan-url'
 import { SHORT_DAY, WEEK, type DayOfWeek, type Experience, type Race, type RunWalkMode } from '../../lib/types'
 import { DayChoice, DayPills, DurationInput, FieldError } from './controls'
 import { DatePicker } from './DatePicker'
@@ -437,7 +437,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
       planFrom: sameRace ? initial?.planFrom ?? today : today,
       // Editing availability does not silently restart training or upgrade a historical generator.
       version: sameRace ? initial?.version : LATEST_PLAN_VERSION,
-      replan: sameRace ? initial?.replan : undefined,
+      replan: sameRace && initial ? withNewGoal(initial, goalSeconds).replan : undefined,
       recent: recentInputs(draft.recent, today),
       // A visible 'Next Monday' is an actual start-date choice, not an omitted
       // field. Preserve null for historical plans being edited without a new start.

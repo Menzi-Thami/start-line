@@ -23,6 +23,14 @@ const RECOVERY_WORDS: Record<RecoveryReadiness, string> = {
   Unwell: 'unwell',
 }
 
+/** How long runs have been holding up, which a fast short run never shows. */
+const ENDURANCE: Record<NonNullable<NonNullable<CoachingProposal['review']>['durability']>, string> = {
+  Unknown: 'Long-run endurance: log two long runs with how they felt and I can judge it',
+  Building: 'Long-run endurance: building',
+  Durable: 'Long-run endurance: strong, you’re holding up to the end',
+  Fading: 'Long-run endurance: fading late in recent long runs, so they stay easy',
+}
+
 /** A preview never saves a call; the runner applies the exact proposal they reviewed. */
 export function PlanAdjustment({ current, units, actions, initial = null }: { initial?: CoachingProposal | null; current: TrainingPlan; units: Units; actions: AdjustmentActions }) {
   const [proposal, setProposal] = useState<CoachingProposal | null>(initial)
@@ -102,6 +110,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                 <li>
                   {count(proposal.review.substitutions, 'substitution')} · {count(proposal.review.unknownDistances, 'run')} without a reported distance
                 </li>
+                {proposal.review.durability && <li>{ENDURANCE[proposal.review.durability]}</li>}
                 {proposal.review.recoveryFromCheckIn && (
                   <li>
                     Using your daily check-in: {RECOVERY_WORDS[proposal.review.recovery]}. Choose an answer above to use that instead.

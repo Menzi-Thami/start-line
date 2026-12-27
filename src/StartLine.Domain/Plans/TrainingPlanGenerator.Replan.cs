@@ -97,19 +97,21 @@ public static partial class TrainingPlanGenerator
         var taperFactors = TaperFactors(original.Weeks.Count(w => w.Phase == TrainingPhase.Taper));
         var easyOnly = EasyOnlyWeeks(replan.Setback);
         var lastFullWeekKm = restartKm;
+        var mileage = new CoachedMileage(UsualPeakKm(p, profile));
 
         for (var i = 0; i < ahead.Count - 1; i++)
         {
             var week = ahead[i];
             var (index, length) = PhasePosition(original, week);
             var context = week.Phase == TrainingPhase.Taper
-                ? new WeekContext(week.StartDate, peakKm * taperFactors[index], TrainingPhase.Taper, index, 0,
+                ? new WeekContext(week.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * taperFactors[index], TrainingPhase.Taper, index, 0,
                     IsCutback: false, IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true)
                 : new WeekContext(week.StartDate, volumes[i], week.Phase, index, length <= 1 ? 1 : index / (double)(length - 1),
                     IsCutback(i, building, shape), IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true, LongRunKm: longRuns?[i]);
             // The coach's calls still apply on top of the rebuild, and every rebuilt week is held to the 10% limit. A
             // version 2 rebuild that still can't fit lets the long run's track give way to the week as a last resort.
             var call = CallFor(p, week.StartDate);
+            context = mileage.Apply(context, call, ref lastFullWeekKm);
             context = Coached(context, call, lastFullWeekKm);
             (context, var sessions) = FirstFittedWeek(p, profile, workoutsFor(week.StartDate), layout, lastFullWeekKm, call?.HoldVolume == true,
                 shape.LimitsRealGrowth ? new[] { context, context with { LongRunFitsWeek = true } } : new[] { context });
@@ -124,7 +126,7 @@ public static partial class TrainingPlanGenerator
 
         var raceWeek = ahead[^1];
         weeks.Add(new PlanWeek(raceWeek.Number, raceWeek.StartDate, TrainingPhase.RaceWeek, false,
-            RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, peakKm * profile.RaceWeekFactor), IsReplanned: true));
+            RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * profile.RaceWeekFactor), IsReplanned: true));
 
         // The other warnings describe the plan as first built, not the rebuild.
         var warnings = original.Warnings.Where(w => w.Code == "back-to-back").ToList();
@@ -239,6 +241,8 @@ public static partial class TrainingPlanGenerator
     private static TimeSpan? SuggestedGoal(PlanParameters p, PlanProfile profile, double originalPeakKm, double peakKm, Setback setback)
     {
         var shortfall = Math.Max(0, 1 - peakKm / originalPeakKm);
+        // Measured from the goal the runner had when they rebuilt, not the one they have now: agreeing to it once settles it.
+        var from = p.ReplanGoal ?? p.GoalTime;
         if (peakKm >= UsualPeakKm(p, profile) * LowVolumeShare || shortfall < GoalRiskShortfall)
         {
             return null;
@@ -246,8 +250,9 @@ public static partial class TrainingPlanGenerator
 
         var slower = Math.Min(MaxGoalSlowdown, shortfall * GoalSlowdownPerShortfall + GoalPenalty(setback));
         var step = profile.Category is DistanceCategory.FiveK or DistanceCategory.TenK ? 10 : 60;
-        var seconds = Math.Ceiling(Math.Round(p.GoalTime.TotalSeconds * (1 + slower)) / step) * step;
-        return TimeSpan.FromSeconds(Math.Max(seconds, Math.Floor(p.GoalTime.TotalSeconds / step) * step + step));
+        var seconds = Math.Ceiling(Math.Round(from.TotalSeconds * (1 + slower)) / step) * step;
+        var realistic = TimeSpan.FromSeconds(Math.Max(seconds, Math.Floor(from.TotalSeconds / step) * step + step));
+        return realistic > p.GoalTime ? realistic : null;
     }
 
     private static string Clock(TimeSpan time) => time.TotalHours >= 1

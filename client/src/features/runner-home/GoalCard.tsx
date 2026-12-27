@@ -8,7 +8,7 @@ interface Props {
   today: string
   units: Units
   onAccept: (token: string) => Promise<void>
-  onKeep: () => void
+  onKeep: (token: string) => Promise<void>
 }
 
 /** A suggested goal, faster or slower: the runner sees what it changes, then takes it or keeps their own. */
@@ -21,11 +21,11 @@ export function GoalCard({ review, today, units, onAccept, onKeep }: Props) {
   const to = review.suggestedGoal ? parseTimeSpan(review.suggestedGoal) : null
   if (!token || !current || !proposed || from === null || to === null) return null
   const faster = to < from
-  const accept = async () => {
+  const answer = async (send: (token: string) => Promise<void>) => {
     setBusy(true)
     setError(null)
     try {
-      await onAccept(token)
+      await send(token)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work. Try again.')
       setBusy(false)
@@ -42,9 +42,9 @@ export function GoalCard({ review, today, units, onAccept, onKeep }: Props) {
       </>}
       <div className="submit-row">
         {open
-          ? <button type="button" className="button button-primary" disabled={busy} aria-busy={busy} onClick={() => void accept()}>{busy ? 'Updating…' : `Train for ${formatDuration(to)}`}</button>
+          ? <button type="button" className="button button-primary" disabled={busy} aria-busy={busy} onClick={() => void answer(onAccept)}>{busy ? 'Updating…' : `Train for ${formatDuration(to)}`}</button>
           : <button type="button" className="button button-primary" onClick={() => setOpen(true)}>{faster ? 'Preview upgrade' : 'Preview change'}</button>}
-        <button type="button" className="button button-quiet" disabled={busy} onClick={onKeep}>Keep {formatDuration(from)}</button>
+        <button type="button" className="button button-quiet" disabled={busy} onClick={() => void answer(onKeep)}>Keep {formatDuration(from)}</button>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
     </section>

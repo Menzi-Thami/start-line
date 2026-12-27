@@ -305,11 +305,22 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                     b.Property<int>("DoseStep")
                         .HasColumnType("int");
 
+                    b.Property<string>("Durability")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<double?>("FitnessSeconds")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("GoalSeconds")
                         .HasColumnType("float");
 
                     b.Property<bool>("HoldVolume")
                         .HasColumnType("bit");
+
+                    b.Property<string>("LongRun")
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
 
                     b.Property<double>("PaceFactor")
                         .ValueGeneratedOnAdd()
@@ -331,6 +342,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly>("WeekStart")
                         .HasColumnType("date");
+
+                    b.Property<double?>("WeeklyKm")
+                        .HasColumnType("float");
 
                     b.HasKey("Id");
 
@@ -1061,6 +1075,10 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<long?>("DeclinedGoal")
+                        .HasColumnType("bigint")
+                        .HasColumnName("DeclinedGoalSeconds");
+
                     b.Property<string>("GymCompletions")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1202,6 +1220,10 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                             b1.Property<DateOnly?>("ReplanFrom")
                                 .HasColumnType("date")
                                 .HasColumnName("ReplanFrom");
+
+                            b1.Property<long?>("ReplanGoal")
+                                .HasColumnType("bigint")
+                                .HasColumnName("ReplanGoalSeconds");
 
                             b1.Property<int>("RunDays")
                                 .HasColumnType("int")

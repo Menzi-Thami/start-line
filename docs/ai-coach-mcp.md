@@ -127,7 +127,7 @@ from an external client.
 - AI is **opt-in** per runner, off by default, explained where it's switched on, and can be withdrawn at any time.
 - No question, answer or chat history is stored. `AiUsageDays` holds counts only, is in the account export (`aiCoach`) and goes with the
   account (cascade delete).
-- **Before AI is enabled in production**, the privacy notice must change: it currently says Taperday doesn't use AI
+- **Before AI is enabled in production**, the privacy notice must change: it covers only the weekly tip (27 December 2026)
   (`client/src/features/account`, "We don’t sell your data, show ads or use AI"). Proposed wording: "We don’t sell your data or show
   ads. If you switch on AI help in the coach, your question, your plan and the runs you logged or uploaded are sent to our AI provider
   (OpenAI) to understand it; nothing is kept by them or us, and Strava data is never sent." Decide whether this needs a new notice

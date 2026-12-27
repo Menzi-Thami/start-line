@@ -49,6 +49,24 @@ public static class Fitness
         return predictions.Count == 0 ? null : TimeSpan.FromSeconds(Math.Round(predictions.Min()));
     }
 
+    /// <summary>A typed-in result can pull the estimate this far ahead of the goal at most: a slip of the keyboard shouldn't move it further.</summary>
+    public const double MostAheadFromReported = 0.05;
+
+    /// <summary>
+    /// What runs the runner timed themselves say, and only when it's quicker than the goal. The time covers the whole run,
+    /// warm-up and all, so it can prove someone is faster than they thought but never that they're slower.
+    /// </summary>
+    public static TimeSpan? FromReported(Distance race, TimeSpan goal, DateOnly asOf, IEnumerable<Effort> reported)
+    {
+        var estimate = Estimate(race, asOf, reported.Where(e => e.DistanceMetres <= race.Kilometres * 1000 * 1.05 && IsBelievable(e)));
+        return estimate is { } time && time < goal
+            ? TimeSpan.FromSeconds(Math.Round(Math.Max(time.TotalSeconds, goal.TotalSeconds * (1 - MostAheadFromReported))))
+            : null;
+    }
+
+    // Quicker than 2:30/km over 3 km or more isn't a run anyone logs here: it's a typo.
+    private static bool IsBelievable(Effort e) => e.Elapsed.TotalSeconds / (e.DistanceMetres / 1000) >= 150;
+
     /// <summary>
     /// For a runner without recorded runs: when every hard session last week felt much harder than it should, the paces
     /// ease; when every one felt much easier, they quicken a little. Otherwise they stay where they were.

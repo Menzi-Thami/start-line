@@ -79,6 +79,15 @@ public class GoalOutlookTests
     }
 
     [Fact]
+    public void A_fast_5_km_alone_never_points_to_a_faster_marathon()
+    {
+        var fiveK = new RecentResult(Distance.FiveK, TimeSpan.FromMinutes(23), new DateOnly(2026, 10, 1));
+        var outlook = Assess(Marathon(Hm(4, 0)), fiveK);
+        outlook.SuggestedGoal.ShouldBeNull();
+        outlook.Verdict.ShouldNotBe(GoalVerdict.AheadOfGoal);
+    }
+
+    [Fact]
     public void Fitness_today_is_the_result_carried_to_the_race_distance()
     {
         var outlook = Assess(Marathon(), TenKInFifty);

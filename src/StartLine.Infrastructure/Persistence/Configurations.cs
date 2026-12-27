@@ -72,6 +72,8 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
         builder.Property(p => p.Name).HasMaxLength(SavedPlan.MaxNameLength).IsRequired();
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.Version).IsRowVersion();
+        builder.Property(p => p.DeclinedGoal).HasColumnName("DeclinedGoalSeconds")
+            .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         PrivatePlanJson.Property(builder.Property(p => p.Prescription));
         PrivatePlanJson.Property(builder.Property(p => p.GymCompletions).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.GymMoves).HasDefaultValueSql("N'[]'"));
@@ -119,6 +121,8 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
             inputs.Property(i => i.RecentResultTime).HasColumnName("RecentResultSeconds")
                 .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
             inputs.Property(i => i.RecentResultDate).HasColumnName("RecentResultDate");
+            inputs.Property(i => i.ReplanGoal).HasColumnName("ReplanGoalSeconds")
+                .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         });
     }
 }
@@ -340,6 +344,8 @@ internal sealed class CoachWeekConfiguration : IEntityTypeConfiguration<CoachWee
         builder.Property(w => w.Reasons).HasMaxLength(400).IsRequired();
         // Calls made before paces followed fitness had no nudge.
         builder.Property(w => w.PaceFactor).HasDefaultValue(1.0);
+        builder.Property(w => w.LongRun).HasConversion<string>().HasMaxLength(24);
+        builder.Property(w => w.Durability).HasConversion<string>().HasMaxLength(16);
 
         // One call per week of a plan; the plan going takes its calls with it.
         builder.HasIndex(w => new { w.SavedPlanId, w.WeekStart }).IsUnique();

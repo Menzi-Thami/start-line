@@ -15,8 +15,12 @@ open Plan for a separate decision. The optional focus button can ask Gemini to s
 Configure StandardCoach__GeminiKey as a server secret with a provider quota. Without it the local tip wins.
 Only workload bands, interruption flags and approved options go to this provider after a tap. Never pass
 raw recordings, names, IDs, notes, tokens or private credentials. A provider failure cannot block a review.
-Until that key is set, tips are Taperday's own and nothing is sent. The privacy notice says Taperday doesn't use AI:
-update it (and its version) before setting the key.
+Until that key is set, tips are Taperday's own and nothing is sent. The privacy notice (version 2026-12-27) describes exactly
+this use: change it, and its version, before sending the provider anything else.
+The weekly call can also step up distance or the long run (one thing a week, after three strong weeks; a planned lighter week
+doesn't break the row), choose between five long-run formats, and restart the distance after two short weeks. All of it lives in
+nullable fields on `CoachDecision`, so older calls rebuild the same plan. A faster goal needs a timed result, and for a marathon
+long runs that hold up. A runner with no uploads gets there by logging a timed 5 or 10 km as an extra run.
 Home also offers a new goal, faster or slower (`GoalOffer`, `GET/POST /me/plans/{id}/goal`): only on the coach's own calls,
 previewed first, and applied in place so check-ins, race and running days stay. Runners rate a run in two taps
 ([docs/post-run-rating.md](docs/post-run-rating.md)); only their own answers are stored, and the rules-only coach uses them.

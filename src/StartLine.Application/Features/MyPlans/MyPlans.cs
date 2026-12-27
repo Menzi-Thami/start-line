@@ -22,13 +22,13 @@ public sealed record SavedPlanDto(
     IReadOnlyList<CoachNoteDto>? Coaching = null);
 
 public sealed record SavedPlanExportDto(Guid Id, string Name, SavedPlanStatus Status, DateTimeOffset CreatedAt, GeneratePlanQuery Inputs, IReadOnlyList<SessionRevision>? Adjustments = null, PrivatePrescription? Prescription = null, IReadOnlyList<PrivateGymCompletion>? GymCompletions = null, IReadOnlyList<PrivateGymMove>? GymMoves = null, IReadOnlyList<PrescriptionChange>? PrescriptionChanges = null,
-    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null)
+    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null)
 {
     public static SavedPlanExportDto From(SavedPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return new(plan.Id, plan.Name, plan.Status, plan.CreatedAt, SavedPlanMapping.ToQuery(plan.Inputs), plan.Adjustments, plan.Prescription, plan.GymCompletions, plan.GymMoves, plan.PrescriptionChanges,
-            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback);
+            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal);
     }
 }
 
@@ -53,12 +53,13 @@ internal static class SavedPlanMapping
         q.StartOn,
         // Auto is the default, so it is stored as null: one way to say it, as in a plan link.
         q.RunWalk is RunWalkMode.Auto ? null : q.RunWalk,
-        q.RecentResultKm, q.RecentResultTime, q.RecentResultDate);
+        q.RecentResultKm, q.RecentResultTime, q.RecentResultDate,
+        q.ReplanFrom is null || q.Setback is null ? null : q.ReplanGoal);
 
     public static GeneratePlanQuery ToQuery(SavedPlanInputs i) => new(
         i.RaceSlug, i.RaceName, i.DistanceKm, i.RaceDate, i.GoalTime, i.RunDays, i.LongRunDay, i.CurrentWeeklyKm,
         i.Experience, i.StrengthDays, i.PlanFrom, i.ReplanFrom, i.Setback, i.RecentWeeklyKm, i.GeneratorVersion,
-        i.RecentResultKm, i.RecentResultTime, i.RecentResultDate, i.StartOn, i.RunWalk);
+        i.RecentResultKm, i.RecentResultTime, i.RecentResultDate, i.StartOn, i.RunWalk, i.ReplanGoal);
 
     public static GeneratePlanQuery ToQuery(SavedPlan plan)
     {

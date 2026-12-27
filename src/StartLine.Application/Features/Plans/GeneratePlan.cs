@@ -27,6 +27,8 @@ namespace StartLine.Application.Features.Plans;
 /// Without it the plan starts the next Monday, as every plan did before.
 /// <see cref="RunWalk"/> is run/walk on the long runs and race day: Auto (or none) decides from the goal, On and Off are
 /// the runner's own choice. Plans before version 3 ignore it.
+/// <see cref="ReplanGoal"/> is the goal the runner had when they rebuilt the plan: the slower goal a rebuild suggests is
+/// measured from it, so agreeing to one never leads to another.
 /// </summary>
 public sealed record GeneratePlanQuery(
     string? RaceSlug,
@@ -48,7 +50,8 @@ public sealed record GeneratePlanQuery(
     TimeSpan? RecentResultTime = null,
     DateOnly? RecentResultDate = null,
     DateOnly? StartOn = null,
-    RunWalkMode? RunWalk = null) : IRequest<TrainingPlanDto>;
+    RunWalkMode? RunWalk = null,
+    TimeSpan? ReplanGoal = null) : IRequest<TrainingPlanDto>;
 
 internal sealed class GeneratePlanValidator : AbstractValidator<GeneratePlanQuery>
 {
@@ -93,6 +96,10 @@ internal sealed class GeneratePlanValidator : AbstractValidator<GeneratePlanQuer
 
         RuleFor(q => q.GoalTime)
             .Must((q, time) => DistanceFor(q, catalogue) is not { } km || GoalTimeRules.IsPlausible(km, time))
+            .WithMessage(GoalTimeRules.Message);
+        RuleFor(q => q.ReplanGoal)
+            .Must((q, time) => DistanceFor(q, catalogue) is not { } km || GoalTimeRules.IsPlausible(km, time!.Value))
+            .When(q => q.ReplanGoal is not null)
             .WithMessage(GoalTimeRules.Message);
         RuleFor(q => q.RunDays).Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Choose the days you can run.")

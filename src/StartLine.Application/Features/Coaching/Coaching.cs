@@ -28,12 +28,15 @@ public sealed record CoachNoteDto(
     bool CutbackNow,
     IReadOnlyList<CoachReason> Reasons,
     TimeSpan? Fitness = null,
-    double PaceFactor = 1)
+    double PaceFactor = 1,
+    double? WeeklyKm = null,
+    LongRunFormat? LongRun = null,
+    EnduranceStatus? Durability = null)
 {
     public static CoachNoteDto From(CoachDecision d)
     {
         ArgumentNullException.ThrowIfNull(d);
-        return new(d.WeekStart, d.Verdict, d.HoldVolume, d.DoseStep, d.CutbackNow, d.Reasons, d.Fitness, d.PaceFactor);
+        return new(d.WeekStart, d.Verdict, d.HoldVolume, d.DoseStep, d.CutbackNow, d.Reasons, d.Fitness, d.PaceFactor, d.WeeklyKm, d.LongRun, d.Durability);
     }
 }
 
@@ -146,6 +149,10 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
             .ToListAsync(cancellationToken);
 
         var evidence = CoachEvidence.ForWeek(lastWeek.Sessions, checkIns, runs);
+        // One time trial is a test the coach may have asked for, not extra load on top of the week.
+        var trial = checkIns.FirstOrDefault(CoachEvidence.IsTimeTrial);
+        var additional = checkIns.Any(c => c.IsAdditional && c.Status != CheckInStatus.Skipped && c != trial);
+        var hurt = checkIns.Any(c => c.Pain == PainLevel.ChangedRunning);
 
         // A replan last week or this week has just rebuilt the plan from where the runner is: judging the week behind it
         // again would count the same setback twice.
@@ -154,12 +161,60 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
             // Paces carry on as they were: the replan already starts from where the runner is.
             var previous = calls.LastOrDefault(c => c.WeekStart < week.StartDate);
             var asPlanned = CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack, CoachReason.JustReplanned);
-            return WeeklyReview.Guide(asPlanned with { Fitness = previous?.Fitness, PaceFactor = previous?.PaceFactor ?? 1 }, evidence, calls, new(week, lastWeek, recovery, plan.GoalTime, checkIns.Any(c => c.IsAdditional && c.Status != CheckInStatus.Skipped), checkIns.Any(c => c.Pain == PainLevel.ChangedRunning)));
+            return WeeklyReview.Guide(asPlanned with { Fitness = previous?.Fitness, PaceFactor = previous?.FactorAgainst(plan.GoalTime) ?? 1, Goal = plan.GoalTime }, evidence, calls, new(week, lastWeek, recovery, plan.GoalTime, additional, hurt));
+        }
+
+        var history = await HistoryAsync(saved, runner, plan, week.StartDate, cancellationToken);
+        if (trial is not null)
+        {
+            var ahead = Fitness.FromReported(plan.RaceDistance, plan.GoalTime, week.StartDate, CoachEvidence.ReportedEfforts([trial])) is not null;
+            evidence = CoachEvidence.WithTimeTrial(evidence, trial, ahead);
         }
 
         var call = WeeklyCoach.Decide(week.StartDate, evidence, calls.FirstOrDefault(c => c.WeekStart == lastWeek.StartDate));
-        call = await WithFitnessAsync(call, runner, plan, evidence, calls, cancellationToken);
-        return WeeklyReview.Guide(call, evidence, calls, new(week, lastWeek, recovery, plan.GoalTime, checkIns.Any(c => c.IsAdditional && c.Status != CheckInStatus.Skipped), checkIns.Any(c => c.Pain == PainLevel.ChangedRunning)));
+        call = WithFitness(call, plan, evidence, calls, history) with { Goal = plan.GoalTime };
+        var durability = Durability.Read(plan.RaceDistance, history.LongRuns).Status;
+        var facts = new WeeklyReviewFacts(week, lastWeek, recovery, plan.GoalTime, additional, hurt, new ProgressFacts(plan.Category, plan.RaceDate,
+            TrainingPlanGenerator.UsualPeakKm(plan.RaceDistance, saved.Inputs.RunDays.Count, saved.Inputs.Experience), durability,
+            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7)))));
+        var guided = WeeklyReview.Guide(call, evidence, calls, facts) with { Durability = durability };
+
+        // Easy runs have a longest length, so a plan can have no room for more distance. The hard session steps up instead.
+        if (guided is { WeeklyKm: { } km, HoldVolume: false } && WeekKm(guided) < Math.Min(km, week.PlannedKm + WeeklyMileage.SmallestStepKm) - 0.5)
+        {
+            guided = guided with { WeeklyKm = null, DoseStep = Math.Max(0, call.DoseStep) };
+        }
+
+        return guided;
+
+        double WeekKm(CoachDecision tried) => builder.BuildPlan(saved, [.. calls, tried], saved.Adjustments, today).Weeks.First(w => w.StartDate == week.StartDate).PlannedKm;
+    }
+
+    /// <summary>
+    /// The weeks behind the call, from what may be kept for good: check-ins and uploads. A Strava run is never read here.
+    /// </summary>
+    private sealed record History(IReadOnlyList<PlanWeek> Weeks, IReadOnlyList<SessionCheckIn> CheckIns, IReadOnlyList<Activity> Uploads)
+    {
+        public IReadOnlyList<RunEvidence> LongRuns => CoachEvidence.ForWeek(Weeks.SelectMany(w => w.Sessions), CheckIns, Uploads);
+
+        public double? RanKm(PlanWeek? week)
+        {
+            if (week is null) return null;
+            var end = week.StartDate.AddDays(7);
+            var extra = CheckIns.Where(c => c.IsAdditional && c.Status != CheckInStatus.Skipped && c.Date >= week.StartDate && c.Date < end).Select(c => c.DistanceKm);
+            return WeeklyMileage.RanKm(CoachEvidence.ForWeek(week.Sessions, CheckIns, Uploads), extra);
+        }
+    }
+
+    private async Task<History> HistoryAsync(SavedPlan saved, Runner runner, TrainingPlan plan, DateOnly before, CancellationToken cancellationToken)
+    {
+        var since = before.AddDays(-7 * Math.Max(Durability.WindowWeeks, Fitness.WindowDays / 7));
+        return new(
+            [.. plan.Weeks.Where(w => w.StartDate >= since && w.StartDate < before)],
+            await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= since && c.Date < before).ToListAsync(cancellationToken),
+            await db.Activities.AsNoTracking()
+                .Where(a => a.RunnerId == runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= since && a.LocalDate < before)
+                .ToListAsync(cancellationToken));
     }
 
     /// <summary>
@@ -167,15 +222,13 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
     /// week's hard sessions felt nudges the paces instead. Kept with the call, so never worked out from a Strava run: those
     /// stay seven days at most, and so must anything derived from them.
     /// </summary>
-    private async Task<CoachDecision> WithFitnessAsync(
-        CoachDecision call, Runner runner, TrainingPlan plan, IReadOnlyList<RunEvidence> lastWeek, IReadOnlyList<CoachDecision> calls, CancellationToken cancellationToken)
+    private static CoachDecision WithFitness(CoachDecision call, TrainingPlan plan, IReadOnlyList<RunEvidence> lastWeek, IReadOnlyList<CoachDecision> calls, History history)
     {
-        var since = call.WeekStart.AddDays(-Fitness.WindowDays);
-        var runs = await db.Activities.AsNoTracking()
-            .Where(a => a.RunnerId == runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= since && a.LocalDate < call.WeekStart)
-            .ToListAsync(cancellationToken);
-        var fitness = Fitness.Estimate(plan.RaceDistance, call.WeekStart, CoachEvidence.Efforts(runs));
-        var previousFactor = calls.LastOrDefault(c => c.WeekStart < call.WeekStart)?.PaceFactor ?? 1;
+        var recorded = Fitness.Estimate(plan.RaceDistance, call.WeekStart, CoachEvidence.Efforts(history.Uploads));
+        // A run they timed themselves counts too, but only as proof they're quicker than the goal, never slower.
+        var reported = Fitness.FromReported(plan.RaceDistance, plan.GoalTime, call.WeekStart, CoachEvidence.ReportedEfforts(history.CheckIns));
+        var fitness = recorded is null || reported < recorded ? reported ?? recorded : recorded;
+        var previousFactor = calls.LastOrDefault(c => c.WeekStart < call.WeekStart)?.FactorAgainst(plan.GoalTime) ?? 1;
         return call with
         {
             Fitness = fitness,
@@ -190,8 +243,8 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
 /// </summary>
 public sealed record WeeklyReviewDto(DateOnly ReviewedWeek, DateOnly TargetWeek, int RunsPlanned, int RunsCompleted, int Skipped,
     int MissingCheckIns, int Substitutions, double PlannedKm, double ReportedKm, int UnknownDistances, RecoveryReadiness Recovery,
-    bool RecoveryFromCheckIn = false);
-public sealed record CoachingProposalDto(string Token, bool HasChanges, bool CanApply, SavedPlanDto Proposed, WeeklyReviewDto? Review = null, string? UnsupportedReason = null, bool AiTips = false);
+    bool RecoveryFromCheckIn = false, EnduranceStatus? Durability = null);
+public sealed record CoachingProposalDto(string Token, bool HasChanges, bool CanApply, SavedPlanDto Proposed, WeeklyReviewDto? Review = null, string? UnsupportedReason = null, bool AiTips = false, bool Declined = false);
 
 public sealed record ReviewCoachingCommand(Guid Id, string? AcceptToken = null, RecoveryReadiness Recovery = RecoveryReadiness.NotReported, bool Decline = false) : IRequest<CoachingProposalDto>;
 
@@ -228,6 +281,11 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
                 logged.Count(c => c.Entry is { } e && (e.Status == CheckInStatus.SwappedForEasy || e.ActualSessionType is { } actual && actual != e.SessionType)),
                 reviewed.PlannedKm, km, answers.Count(c => c.Status != CheckInStatus.Skipped && c.DistanceKm is null && !uploads.Any(a => a.Id == c.ActivityId || !c.IsAdditional && a.LocalDate == c.Date)), recovery, fromCheckIn is not null);
         }
+        if (review is not null && Durability.Matters(plan.Category))
+        {
+            review = review with { Durability = proposed.LastOrDefault(c => c.WeekStart == targetWeek)?.Durability };
+        }
+
         var completedToday = await db.SessionCheckIns.AnyAsync(c => c.SavedPlanId == saved.Id && c.Date == today && !c.IsAdditional && c.Status != CheckInStatus.Skipped, cancellationToken);
         var originalPast = original.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date < today || completedToday && s.Date == today);
         var proposedPast = plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date < today || completedToday && s.Date == today);
@@ -265,7 +323,16 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
             dto = dto with { Plan = builder.Build(saved, proposed, saved.Adjustments, today) };
         }
 
+        var declined = pending is not null && await DeclinedWeeks.HasAsync(db, saved.Id, pending, cancellationToken);
         return new(token, changed, canApply, dto, review, saved.Prescription is null ? null :
-            "Weekly regeneration is unavailable for private prescriptions. Rate your runs and preview Ease the rest of this week for a safe reduction, or import a reviewed replacement.", AiTips: focus.UsesProvider);
+            "Weekly regeneration is unavailable for private prescriptions. Rate your runs and preview Ease the rest of this week for a safe reduction, or import a reviewed replacement.", AiTips: focus.UsesProvider, Declined: declined);
     }
+}
+
+/// <summary>A week's suggestion the runner said no to, on any device. It comes back only if the coach now reads the week differently.</summary>
+internal static class DeclinedWeeks
+{
+    public static async Task<bool> HasAsync(IApplicationDbContext db, Guid planId, CoachDecision call, CancellationToken cancellationToken) =>
+        await db.CoachingDecisions.AsNoTracking().Where(d => d.SavedPlanId == planId && d.WeekStart == call.WeekStart)
+            .OrderByDescending(d => d.DecidedAt).FirstOrDefaultAsync(cancellationToken) is { Outcome: CoachingOutcome.Declined } last && last.Verdict == call.Verdict;
 }

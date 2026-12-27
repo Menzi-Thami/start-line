@@ -46,7 +46,7 @@ import { api, ApiError, apiOrigin } from '../lib/api-client'
 import { calendarLinks, personalCalendarLinks } from '../lib/calendar-links'
 import { ownerOf, readSnapshot, saveSnapshot, type HomeSnapshot } from '../lib/home-snapshot'
 import { localToday, parseTimeSpan, type Units } from '../lib/format'
-import { fromRequest, fromSearchParams, toRequest, toSearchParams, type PlanInputs, type ReplanInputs } from '../lib/plan-url'
+import { fromRequest, fromSearchParams, toRequest, toSearchParams, withNewGoal, type PlanInputs, type ReplanInputs } from '../lib/plan-url'
 import { prefersMotion, type IntroAudience } from '../lib/motion'
 import type { Activity, CoachNote, GeneratePlanRequest, Runner, TrainingPlan } from '../lib/types'
 import { useAuth } from './auth-context'
@@ -830,7 +830,7 @@ export function App() {
   // too, so it opens rebuilt on every device. Failures go back to the replan form, never to the builder.
   const replanWith = async (replan: ReplanInputs | undefined) => {
     if (plan.kind !== 'ready') return
-    const next: PlanInputs = { ...plan.inputs, replan }
+    const next: PlanInputs = { ...plan.inputs, replan: replan && { ...replan, goalSeconds: plan.inputs.goalSeconds } }
     const saved = currentPlan.current
     const token = saved && samePlan(toRequest(plan.inputs), saved.inputs) ? await auth.getToken() : null
     const savedResult =
@@ -1368,7 +1368,7 @@ export function App() {
                 }, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional } : undefined}
                 coachNotes={notes}
                 onInjuryReplan={plan.plan.isPrivate ? undefined : () => replanWith({ from: today, setback: 'Injury' })}
-                onUseGoal={plan.plan.isPrivate ? undefined : (goalSeconds) => build({ ...plan.inputs, goalSeconds })}
+                onUseGoal={plan.plan.isPrivate ? undefined : (goalSeconds) => build(withNewGoal(plan.inputs, goalSeconds))}
                 onReplan={plan.plan.isPrivate ? undefined : replanWith}
                 toolbarExtra={plan.plan.isPrivate ? undefined :
                   <>

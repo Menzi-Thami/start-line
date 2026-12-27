@@ -28,6 +28,16 @@ public sealed class PlansController(IDispatcher dispatcher, TimeProvider timePro
     public async Task<IActionResult> Generate([FromBody] GeneratePlanQuery request, CancellationToken cancellationToken) =>
         Ok(await dispatcher.Send(request, cancellationToken));
 
+    /// <summary>How big an ask the goal is for this runner, with other goals to weigh up. Nothing is stored.</summary>
+    [HttpPost("goal")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [RequestSizeLimit(16 * 1024)]
+    [ProducesResponseType<GoalOutlookDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CheckGoal([FromBody] GeneratePlanQuery request, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new CheckGoalQuery(request), cancellationToken));
+
     /// <summary>
     /// The same plan as a calendar feed, for Apple Calendar, Google Calendar or Outlook to subscribe to. The plan's
     /// inputs are the query string (lists repeat the key: runDays=Tuesday&amp;runDays=Thursday), so the feed needs no

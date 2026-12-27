@@ -1,3 +1,4 @@
+import type { PlanPreset } from '../features/journey/next-plan'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Home } from '../features/runner-home/Home'
 import { ProfileForm } from '../features/account/ProfileForm'
@@ -157,6 +158,7 @@ export function App() {
     const draft = query.has('editingPlan') ? query.get('editDraft') : null
     return (draft ? fromSearchParams(new URLSearchParams(draft)) : null) ?? fromSearchParams(query)
   })
+  const [preset, setPreset] = useState<PlanPreset | null>(null)
   // An interrupted edit restores its answers for review, never an automatic save on reload.
   const [restoredEdit] = useState(() => {
     const query = new URLSearchParams(window.location.search)
@@ -737,14 +739,16 @@ export function App() {
     setBuilderKey((k) => k + 1)
   }
 
-  // A blank builder, whenever the runner asks to build a new plan.
-  const startFresh = () => {
+  // A blank builder, whenever the runner asks to build a new plan, or one that follows on from their last race.
+  const openBuilder = (next: PlanPreset | null) => {
     clearPlan()
+    setPreset(next)
     setView('build')
     setOpenRun(null)
     moveTo('', true)
     window.scrollTo?.({ top: 0 })
   }
+  const startFresh = () => openBuilder(null)
 
   // Home, from the Taperday wordmark: the runner's Home when they're signed in (or, while the account loads, the Home kept
   // on this device), and never a half-edited form. Signed out, the builder (or the plan from their link, which lives only
@@ -1145,7 +1149,7 @@ export function App() {
         {view === 'journey' && state.kind === 'ready' && (
           <JourneyPage key={state.runner.id} units={units} today={today} onNewRace={startFresh} onArchived={currentPlan.refresh} onOpenRecovery={openRecovery} journey={journey} />
         )}
-        {view === 'recovery' && state.kind === 'ready' && <RecoveryPlanPage key={state.runner.id} units={units} today={today} journey={journey} onNewRace={startFresh} onOpenJourney={() => openChapter()} onOpenRaces={openRaces} onOpenTraining={ownPlan ? () => openOwnPlan() : undefined} />}
+        {view === 'recovery' && state.kind === 'ready' && <RecoveryPlanPage key={state.runner.id} units={units} today={today} journey={journey} onNewRace={startFresh} onNextPlan={openBuilder} onOpenJourney={() => openChapter()} onOpenRaces={openRaces} onOpenTraining={ownPlan ? () => openOwnPlan() : undefined} />}
         {view === 'runs' && state.kind === 'ready' && (
           compact ? (
             openRun ? (
@@ -1230,6 +1234,7 @@ export function App() {
                 races={races}
                 onRetryRaces={retryRaces}
                 initial={builderInitial}
+                preset={preset}
                 units={units}
                 busy={plan.kind === 'loading'}
                 serverErrors={fieldErrors}

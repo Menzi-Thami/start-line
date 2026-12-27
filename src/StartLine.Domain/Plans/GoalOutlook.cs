@@ -34,7 +34,19 @@ public sealed record GoalOutlook(
     string Summary,
     IReadOnlyList<OutlookReason> Reasons,
     TimeSpan? SuggestedGoal = null,
-    TimeSpan? FitnessToday = null);
+    TimeSpan? FitnessToday = null)
+{
+    /// <summary>How big an ask the goal is, on the scale every goal is judged on (<see cref="GoalCheck"/>).</summary>
+    public GoalFeasibility Feasibility { get; init; }
+
+    public IReadOnlyList<GoalFactor> Factors { get; init; } = [];
+
+    /// <summary>Other goals to weigh up, slowest first. Empty without a fitness to judge them by.</summary>
+    public IReadOnlyList<GoalOption> Options { get; init; } = [];
+
+    /// <summary>How the goal has looked since training began, when that has changed.</summary>
+    public IReadOnlyList<GoalStep> Steps { get; init; } = [];
+}
 
 /// <summary>A recent race or hard effort the runner tells us about, to judge a goal before any runs are recorded.</summary>
 public sealed record RecentResult(Distance Distance, TimeSpan Time, DateOnly Date);

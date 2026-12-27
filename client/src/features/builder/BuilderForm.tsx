@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { addDays, formatDate, formatDistance, formatDuration, formatPace, KM_PER_MILE, toKilometres, type Units } from '../../lib/format'
-import { LATEST_PLAN_VERSION, withNewGoal, type PlanInputs } from '../../lib/plan-url'
+import { LATEST_PLAN_VERSION, toRequest, withNewGoal, type PlanInputs } from '../../lib/plan-url'
 import { SHORT_DAY, WEEK, type DayOfWeek, type Experience, type Race, type RunWalkMode } from '../../lib/types'
 import { DayChoice, DayPills, DurationInput, FieldError } from './controls'
 import { DatePicker } from './DatePicker'
 import { durationSeconds, toDuration, type Duration } from './duration'
 import { GoalEstimator } from './GoalEstimator'
+import { GoalPreview } from './GoalPreview'
+import type { PlanPreset } from '../journey/next-plan'
 import { PlanTheatre } from './PlanTheatre'
 import { RaceSearch } from './RaceSearch'
 import { api } from '../../lib/api-client'
@@ -111,6 +113,8 @@ interface Props {
   onCancel?: () => void
   /** Open the first-class beginner journey from the race builder. */
   onOpenBeginner?: () => void
+  /** A new plan that follows on from a finished one: its answers are filled in, and the runner starts at the race. */
+  preset?: PlanPreset | null
   /** Something to finish before the questions, like signing up. While present, it's the screen shown. */
   gate?: Gate
 }
@@ -183,6 +187,26 @@ function draftFrom(initial: PlanInputs | null, units: Units, today: string): Dra
     start: !initial.startOn ? 'monday' : initial.startOn === today ? 'today' : 'day',
     startOn: initial.startOn ?? '',
     recent: recentDraft(initial.recent, today),
+  }
+}
+
+/** The next plan's starting answers, over the usual blank ones. */
+function draftFor(preset: PlanPreset, units: Units, today: string): Draft {
+  return {
+    ...draftFrom(null, units, today),
+    race: OTHER,
+    otherKm: distanceText(preset.distanceKm, units),
+    otherExactKm: preset.distanceKm,
+    otherDate: preset.raceDate,
+    goal: toDuration(preset.goalSeconds),
+    runDays: preset.runDays,
+    longRunDay: preset.longRunDay,
+    strengthDays: preset.strengthDays,
+    experience: preset.experience,
+    currentKm: preset.currentWeeklyKm ? distanceText(Math.round(units === 'mi' ? preset.currentWeeklyKm / KM_PER_MILE * 10 : preset.currentWeeklyKm * 10) / 10, 'km') : '',
+    start: 'day',
+    startOn: preset.startOn,
+    recent: recentDraft(preset.recent, today),
   }
 }
 
@@ -278,11 +302,11 @@ function StartDay({ draft, today, raceDate, onChange, error }: {
   )
 }
 
-export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverErrors, today, onSubmit, intro, onCancel, gate, onOpenBeginner }: Props) {
+export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverErrors, today, onSubmit, intro, onCancel, gate, onOpenBeginner, preset }: Props) {
   // Latch the kind of wizard: loading can change initial props while an existing plan is being edited.
   const [creatingPlan] = useState(() => initial === null)
   const id = useId()
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(initial, units, today))
+  const [draft, setDraft] = useState<Draft>(() => preset && !initial ? draftFor(preset, units, today) : draftFrom(initial, units, today))
   const [moreOpen, setMoreOpen] = useState(() => hasMoreAnswers(draft, today) || MORE_FIELDS.some((field) => serverErrors[field]))
   const [clientErrors, setClientErrors] = useState<FieldErrors>({})
   // Changing an existing plan opens on the summary: every answer is already there.
@@ -420,8 +444,12 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
       onSubmit({ ...initial, strengthDays: draft.strengthDays })
       return
     }
+    onSubmit(answers(draft.longRunDay))
+  }
+
+  const answers = (longRunDay: DayOfWeek): PlanInputs => {
     const currentKm = Number(draft.currentKm)
-    onSubmit({
+    return {
       raceSlug: draft.race === OTHER ? undefined : draft.race,
       ...(initial?.raceSnapshot && chosenRace && draft.race === initial.raceSlug
         ? { raceSnapshot: { name: chosenRace.name, date: chosenRace.date, distanceKm: chosenRace.distanceKm } } : {}),
@@ -430,7 +458,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
       raceDate: draft.race === OTHER ? draft.otherDate : undefined,
       goalSeconds,
       runDays: draft.runDays,
-      longRunDay: draft.longRunDay,
+      longRunDay,
       currentWeeklyKm: currentKm > 0 ? toKilometres(currentKm, units) : undefined,
       experience: draft.experience,
       strengthDays: draft.strengthDays,
@@ -444,7 +472,16 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
       startOn: draft.start === 'today' ? today : draft.start === 'day' ? draft.startOn
         : sameRace && !initial?.startOn ? undefined : nextMonday(today),
       runWalk: draft.runWalk === 'Auto' ? undefined : draft.runWalk,
-    })
+    }
+  }
+
+  // Only answers that could be built are worth a read on the goal.
+  const preview = step === LAST_STEP && !gate && draft.longRunDay
+    && Object.keys(validate(draft, goalSeconds, today, raceDate, sameRace ? initial?.startOn : undefined, goalLimit)).length === 0
+    ? toRequest(answers(draft.longRunDay)) : null
+  const addResult = () => {
+    setMoreOpen(true)
+    requestAnimationFrame(() => document.getElementById('recent-distance')?.focus())
   }
 
   const current = STEPS[step]!
@@ -519,6 +556,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
     
               {step === 0 && (
                 <>
+                  {preset && !initial && <p className="field-help">Your goal, days and distance are filled in from your last plan. Pick your next race, or keep this date as your own target.</p>}
                   <div className="choice-list" role="radiogroup" aria-label="Race" aria-describedby={errors.race ? 'race-error' : undefined}>
                     <label className="choice choice-other">
                       <input ref={manualChoiceRef} type="radio" name="race" value={OTHER} checked={draft.race === OTHER} onChange={() => pickRace(OTHER)} />
@@ -687,6 +725,7 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
                     {reviewRow('Days', `${dayList(draft.runDays)}. Long run on ${draft.longRunDay ?? '?'}.`, 2)}
                     {reviewRow('Preferred start', startSummary(draft, today), 2)}
                   </dl>
+                  {preview && <GoalPreview request={preview} onAddResult={addResult} onUseGoal={(seconds) => set('goal', toDuration(seconds))} />}
                   {/* Optional answers with sensible defaults: a runner can build without opening this. */}
                   <details className="disclosure builder-more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
                     <summary>More options</summary>

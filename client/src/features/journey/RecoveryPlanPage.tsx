@@ -3,13 +3,16 @@ import { formatDate, type Units } from '../../lib/format'
 import { Runner } from '../shared/Runner'
 import { isLiveRecovery, recoveryOnHome, recoveryWelcome } from './journey-model'
 import { MaintenanceCard, NextChapter } from './NextChapter'
+import type { PlanPreset } from './next-plan'
+import { NextGoals } from './NextGoals'
 import { RecoveryDashboard, RecoveryOffer } from './Recovery'
 import { useRaceHistory } from './useRaceHistory'
 import type { useJourney } from './useJourney'
 import './journey.css'
 
-export function RecoveryPlanPage({ journey, today, onNewRace, onOpenJourney, onOpenRaces, onOpenTraining }: {
+export function RecoveryPlanPage({ journey, today, units, onNextPlan, onNewRace, onOpenJourney, onOpenRaces, onOpenTraining }: {
   journey: ReturnType<typeof useJourney>; today: string; units: Units
+  onNextPlan?: (preset: PlanPreset) => void
   onNewRace: () => void; onOpenJourney: () => void; onOpenRaces: () => void; onOpenTraining?: () => void
 }) {
   const data = journey.state.kind === 'ready' ? journey.state.journey : null
@@ -59,6 +62,8 @@ export function RecoveryPlanPage({ journey, today, onNewRace, onOpenJourney, onO
       </ol></details>
     </div>}
     {!maintaining && !recovery && source?.distanceKm != null && <div className="panel"><RecoveryOffer key={result?.id} today={today} {...source} onStart={actions.startRecovery} /></div>}
+    {/* Something to look forward to, never while a warning sign needs seeing to. */}
+    {onNextPlan && !recovery?.seekCare && <NextGoals units={units} today={today} onStart={onNextPlan} />}
     {error && <p role="alert" className="field-error">{error}</p>}
     {!maintaining && !recovery && !chapter?.raceResult && races.state.kind === 'loading' && <p role="status">Finding your saved race…</p>}
     {!maintaining && !recovery && !chapter?.raceResult && races.state.kind === 'error' && <section className="panel" role="alert">

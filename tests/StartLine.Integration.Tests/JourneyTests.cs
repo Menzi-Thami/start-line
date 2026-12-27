@@ -648,6 +648,69 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
         (await db.MaintenancePlans.CountAsync(m => m.RunnerId == runnerId)).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task A_finish_leads_to_goals_that_follow_on_from_the_plan_behind_it()
+    {
+        var (client, runnerId) = await Runner();
+        var goalsUrl = Url("/api/v1/me/journey/next-goals");
+        (await Json(await client.GetAsync(goalsUrl))).GetProperty("goals").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        var plan = await PastPlan(runnerId);
+        await TickAll(client, plan);
+        // A time read off a synced run is never kept to train by.
+        var synced = await RaceRecording(runnerId, ActivityOrigin.Strava(9301, StartLineApiFactory.Now, false));
+        var saved = await Json(await PutResult(client, plan, new { outcome = "Finished", finishTime = "00:52:30", activityId = synced.Id, timeKind = "RecordedElapsed" }));
+        (await Json(await client.GetAsync(goalsUrl))).GetProperty("goals").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        await Json(await PutResult(client, plan, new { outcome = "Finished", finishTime = "00:50:40", timeKind = "OfficialChip", expectedVersion = saved.GetProperty("version").GetString() }));
+        var next = await Json(await client.GetAsync(goalsUrl));
+        next.GetProperty("finishTime").GetString().ShouldBe("00:50:40");
+        var goals = next.GetProperty("goals");
+        goals.GetProperty("recommended").GetProperty("goal").GetString().ShouldBe("00:50:00");
+        goals.GetProperty("recommended").GetProperty("isMilestone").GetBoolean().ShouldBeTrue();
+        // Monday, once a hard 10K's recovery is over.
+        goals.GetProperty("startOn").GetString().ShouldBe("2026-10-12");
+        var defaults = next.GetProperty("defaults");
+        defaults.GetProperty("runDays").GetArrayLength().ShouldBe(4);
+        defaults.GetProperty("currentWeeklyKm").GetDouble().ShouldBeInRange(15, 45);
+
+        // Another runner sees nothing of it, and a race that wasn't finished says nothing.
+        var (other, _) = await Runner();
+        (await Json(await other.GetAsync(goalsUrl))).GetProperty("finishTime").ValueKind.ShouldBe(JsonValueKind.Null);
+        (await factory.CreateClient().GetAsync(goalsUrl)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task A_goal_is_weighed_up_before_a_plan_is_built_exactly_as_the_plan_would()
+    {
+        var client = factory.CreateClient();
+        object Ask(string goal) => new
+        {
+            raceName = "Goal check",
+            distanceKm = 42.195,
+            raceDate = "2027-02-28",
+            goalTime = goal,
+            runDays = new[] { "Tuesday", "Thursday", "Saturday", "Sunday" },
+            longRunDay = "Sunday",
+            currentWeeklyKm = 40,
+            version = 3,
+            recentResultKm = 10,
+            recentResultTime = "00:50:00",
+            recentResultDate = "2026-10-01",
+        };
+        var kinds = new List<string>();
+        foreach (var goal in new[] { "04:00:00", "03:47:00", "03:40:00", "03:32:00", "03:05:00" })
+        {
+            var check = await Json(await client.PostAsJsonAsync(Url("/api/v1/plans/goal"), Ask(goal)));
+            var plan = await Json(await client.PostAsJsonAsync(Url("/api/v1/plans"), Ask(goal)));
+            check.GetRawText().ShouldBe(plan.GetProperty("outlook").GetRawText());
+            kinds.Add(check.GetProperty("feasibility").GetString()!);
+        }
+
+        kinds.ShouldBe(["Comfortable", "Realistic", "Ambitious", "Aggressive", "BigReach"]);
+        (await client.PostAsJsonAsync(Url("/api/v1/plans/goal"), new { goalTime = "00:00:00" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     private static List<JsonElement> Days(JsonElement recovery) => [.. recovery.GetProperty("days").EnumerateArray()];
 }
 

@@ -54,6 +54,15 @@ public sealed class MyJourneyController(IDispatcher dispatcher) : ControllerBase
         return Ok(await dispatcher.Send(new GetMyJourneyQuery(page), cancellationToken));
     }
 
+    /// <summary>Goals to train for after the race just finished, and what the next plan can take from the last one.</summary>
+    [HttpGet("next-goals")]
+    [ProducesResponseType<NextGoalsDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> NextGoals(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new GetNextGoalsQuery(), cancellationToken));
+    }
+
     /// <summary>One plan's chapter, week by week.</summary>
     [HttpPost("plans/{planId:guid}/archive")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

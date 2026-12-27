@@ -146,6 +146,12 @@ weeks of building left and the share of the original peak a rebuilt plan keeps; 
 `OnTrack`, up to all of it `Stretch`, more `AtRisk`. Beyond the marathon only the build is judged. Every threshold is a
 named constant with a test (`GoalOutlookTests`).
 
+How big an ask a goal is (`GoalFeasibility`, `GoalCheck.Classify`) is one scale, used by the outlook, the wizard's check
+(`POST /plans/goal`, stateless, always the same answer the plan would give) and the goals offered after a race
+(`NextChapterGoals`, `GET /me/journey/next-goals`). It never blocks a goal and never changes a session. Ranges for easier
+and harder weeks (`WeeklyMileage`: 3%, 5%, 8%, 10% up; 10% down) are candidate values to check against real training.
+Next goals never read a time taken from a synced Strava run.
+
 A runner can choose the day their plan starts (`PlanParameters.StartOn`, `start=` in the link, `GeneratePlanQuery.StartOn`,
 a `StartOn` column on saved plans), from the day it's built to two weeks before the race. Weeks still run Monday to
 Sunday, so a start mid-week makes a short first week holding only the runs from that day. Without it a plan starts the next

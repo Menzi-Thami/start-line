@@ -16,6 +16,8 @@ import { weekEnd } from '../../lib/plan-runs'
 import { NotificationTick } from './NotificationTick'
 import { BeginnerHomeCard } from './BeginnerHomeCard'
 import { LatestRun } from './LatestRun'
+import { BreakCard } from './BreakCard'
+import { breakToday } from '../plan/break-math'
 import { TodayFocus } from './TodayFocus'
 import { PersonalCoachCard } from '../personal-coach/PersonalCoachCard'
 import { CoachStatusPanel } from '../personal-coach/CoachStatusPanel'
@@ -72,6 +74,12 @@ export function Home(props: HomeProps) {
       apply: async (change, token) => { await api.me.applyLifeChange(await signedIn(), planId, change, token); retry() },
       restore: async dates => { await api.me.restoreSessions(await signedIn(), planId, dates); retry() },
     },
+    breaks: {
+      preview: async rest => api.me.previewBreak(await signedIn(), planId, rest),
+      save: async (rest, token) => { await api.me.saveBreak(await signedIn(), planId, rest, token); retry(); props.onRetryCurrentPlan?.() },
+      cancel: async id => { await api.me.cancelBreak(await signedIn(), planId, id); retry(); props.onRetryCurrentPlan?.() },
+      welcomeBack: async id => { await api.me.welcomeBack(await signedIn(), planId, id); retry() },
+    },
   } : undefined
   const { coach: personalCoach, answer: answerCoach, undo: undoCoach } = usePersonalCoach(retry,
     checkIns.entries?.map(entry => `${entry.date}|${entry.sessionType}|${entry.updatedAt}`).join(','))
@@ -82,6 +90,9 @@ export function Home(props: HomeProps) {
     recoveryQuestions: !!personalCoach,
   } : undefined
   const week = plan?.weeks.find(value => value.startDate <= today && today <= weekEnd(value))
+  const away = !!plan && !!breakToday(plan, today)
+  // On a break with nothing planned today, the break is the whole story: no empty Today card, and no review of a week off.
+  const resting = away && !plan.weeks.some(value => value.sessions.some(session => session.date === today))
   const showWeek = !pending && !afterTraining && !!current && !!plan && !!week && plan.race.date !== today
   return <div className={`home home-simple${afterTraining ? ' is-after-training' : ''}${showWeek ? ' has-week' : ''}`}>
     <div>
@@ -96,11 +107,12 @@ export function Home(props: HomeProps) {
         {current && failed && <div className="home-data-state" role="alert"><p>{plan ? 'Your plan couldn’t refresh. Showing the last plan loaded on this device.' : 'Your plan couldn’t load. You can try again.'}</p><button type="button" className="button" onClick={retry}>Retry plan</button></div>}
         {!pending && !beginnerActive && (afterTraining || current === null) && <JourneyHomeCard journey={journey} today={today} currentPlanId={null} onOpenPlan={onOpenPlan} onOpenJourney={props.onOpenJourney} onOpenRecovery={props.onOpenRecovery} onNewRace={onBuildPlan} />}
         {!pending && !afterTraining && !current && <BeginnerHomeCard today={today} primary onAvailable={setBeginnerActive} onOpenProgramme={props.onOpenBeginner ?? onBuildPlan} />}
-        {!pending && !afterTraining && current && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
+        {!pending && !afterTraining && current && plan && adjustments?.breaks && <BreakCard plan={plan} today={today} units={units} actions={adjustments.breaks} />}
+        {!pending && !afterTraining && current && !resting && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
         {!pending && !afterTraining && current && personalCoach && <CoachStatusPanel />}
-        {showWeek && plan && !plan.isPrivate && planId && adjustments && checkIns.ready && !personalCoach && (
+        {showWeek && plan && !away && !plan.isPrivate && planId && adjustments && checkIns.ready && !personalCoach && (
           <WeeklyCard key={planId + today + checkIns.entries?.map(entry => entry.updatedAt).join(',')} plan={plan} planId={planId} today={today} units={units} actions={adjustments} onGoalChanged={() => { retry(); props.onRetryCurrentPlan?.() }} />
         )}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}

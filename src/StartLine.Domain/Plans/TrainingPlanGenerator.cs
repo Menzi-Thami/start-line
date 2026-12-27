@@ -103,6 +103,7 @@ public static partial class TrainingPlanGenerator
         var taperWeeks = Math.Min(profile.TaperWeeks, weekCount - 1);
         var trainingWeeks = weekCount - taperWeeks;
         var phases = AllocatePhases(trainingWeeks, parameters.Experience);
+        shape = shape with { Cutbacks = CutbacksAround(parameters, startDate, trainingWeeks, shape) };
         var volumes = PlanVolumes(parameters, profile, shape, phases, warnings);
         var longRuns = LongRunTrack(parameters, profile, workoutsFor(startDate), shape, volumes, i => IsCutback(i, trainingWeeks, shape));
 
@@ -353,7 +354,28 @@ public static partial class TrainingPlanGenerator
 
     // Every fourth week eases off (every third for a new runner in v2), except the last week before the taper.
     private static bool IsCutback(int weekIndex, int trainingWeeks, PlanShape shape) =>
-        (weekIndex + 1) % shape.CutbackEvery == 0 && weekIndex != trainingWeeks - 1;
+        shape.Cutbacks?.Contains(weekIndex) ?? ((weekIndex + 1) % shape.CutbackEvery == 0 && weekIndex != trainingWeeks - 1);
+
+    /// <summary>
+    /// The easier weeks when the runner is already away for some: those weeks do the job, and the count to the next one starts
+    /// again after them. Null when no such week is in the build, so every other plan keeps its pattern.
+    /// </summary>
+    private static HashSet<int>? CutbacksAround(PlanParameters p, DateOnly startDate, int trainingWeeks, PlanShape shape)
+    {
+        if (!IsV3(p) || p.RecoveryWeeks is not { Count: > 0 } away
+            || !Enumerable.Range(0, trainingWeeks).Any(i => away.Contains(startDate.AddDays(7 * i)))) return null;
+        HashSet<int> cutbacks = [];
+        var since = 0;
+        for (var i = 0; i < trainingWeeks; i++)
+        {
+            since++;
+            if (!away.Contains(startDate.AddDays(7 * i)) && (since < shape.CutbackEvery || i == trainingWeeks - 1)) continue;
+            cutbacks.Add(i);
+            since = 0;
+        }
+
+        return cutbacks;
+    }
 
     private static double[] PlanVolumes(
         PlanParameters p,

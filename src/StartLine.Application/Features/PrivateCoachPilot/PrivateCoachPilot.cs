@@ -272,7 +272,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var uploads = await db.Activities.AsNoTracking().Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload)
             .Select(a => a.LocalDate).ToListAsync(cancellationToken);
         return dates.Concat(uploads).Concat(access.Saved.Adjustments.Select(a => a.Date))
-            .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value)).ToHashSet();
+            .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value))
+            .Concat(access.Saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
     }
 
     private PrivatePrescription Propose(Access access, PrivateCoachPilotPreviewRequest input, IReadOnlySet<DateOnly> protectedDates)

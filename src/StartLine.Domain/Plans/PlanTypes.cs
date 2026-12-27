@@ -109,7 +109,12 @@ public sealed record TrainingPlan(
     IReadOnlyList<PlanWeek> Weeks,
     IReadOnlyList<PlanWarning> Warnings,
     PlanReplan? Replan = null,
-    TimeSpan? SuggestedGoal = null);
+    TimeSpan? SuggestedGoal = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TrainingBreak>? Breaks = null)
+{
+    /// <summary>Whether the runner has planned this day off (<see cref="TrainingBreak"/>).</summary>
+    public bool IsAway(DateOnly day) => Breaks?.Any(b => b.Covers(day)) == true;
+}
 
 /// <param name="GeneratorVersion">
 /// Which shape of plan to build: 1 for plans made before the per-distance shapes, 2 since. A plan keeps the version it
@@ -128,6 +133,10 @@ public sealed record TrainingPlan(
 /// The goal the runner had when they rebuilt the plan. The slower goal a rebuild suggests is worked out from it, once, so
 /// agreeing to one never leads to a slower one still. Null: the goal they have now.
 /// </param>
+/// <param name="RecoveryWeeks">
+/// Mondays of weeks that are recovery weeks whatever the pattern says, because the runner is away. The count to the next one
+/// starts again after them. Version 3 plans only.
+/// </param>
 public sealed record PlanParameters(
     Distance RaceDistance,
     TimeSpan GoalTime,
@@ -143,7 +152,8 @@ public sealed record PlanParameters(
     int GeneratorVersion = TrainingPlanGenerator.OriginalVersion,
     DateOnly? StartOn = null,
     RunWalkMode RunWalk = RunWalkMode.Auto,
-    TimeSpan? ReplanGoal = null)
+    TimeSpan? ReplanGoal = null,
+    IReadOnlyCollection<DateOnly>? RecoveryWeeks = null)
 {
     public int RunsPerWeek => RunDays.Where(Enum.IsDefined).Distinct().Count();
 }

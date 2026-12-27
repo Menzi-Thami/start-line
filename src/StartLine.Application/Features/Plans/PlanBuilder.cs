@@ -20,11 +20,14 @@ namespace StartLine.Application.Features.Plans;
 internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timeProvider)
 {
     /// <param name="coaching">The coach's calls, for a saved plan. A plan from a link has none.</param>
-    public TrainingPlanDto Build(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null, PastTraining? past = null)
+    public TrainingPlanDto Build(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null, PastTraining? past = null,
+        IReadOnlyList<TrainingBreak>? breaks = null)
     {
-        var (plan, parameters, race) = Generate(request, coaching, paceDate);
-        var outlook = TrainingPlanGenerator.AssessGoal(parameters, plan, timeProvider.Today(), RecentResultOf(request));
-        var dto = TrainingPlanDto.From(RemainingWeek.Apply(past?.Apply(plan) ?? plan, adjustments), race.Summary, outlook) with { Adjustments = adjustments };
+        breaks ??= HolidaysOf(request);
+        var (written, parameters, race) = Generate(request, coaching, paceDate, breaks);
+        var plan = WithBreaks(written, parameters, breaks);
+        var outlook = TrainingPlanGenerator.AssessGoal(parameters, plan, timeProvider.Today(), RecentResultOf(request), written);
+        var dto = TrainingPlanDto.From(TrainingBreaks.Forget(RemainingWeek.Apply(past?.Apply(plan, keepEarlier: breaks.Count > 0) ?? plan, adjustments), breaks), race.Summary, outlook) with { Adjustments = adjustments };
         return race.Caveats.Count == 0 ? dto : dto with { Warnings = [.. race.Caveats, .. dto.Warnings] };
     }
 
@@ -39,21 +42,97 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         var changes = original ? null : adjustments ?? saved.Adjustments;
         if (saved.Prescription is not { } prescription)
         {
-            var written = Generate(SavedPlanMapping.ToQuery(saved), coaching, paceDate).Plan;
-            return RemainingWeek.Apply(saved.Past?.Apply(written) ?? written, changes);
+            var (generated, parameters, _) = Generate(SavedPlanMapping.ToQuery(saved), coaching, paceDate, saved.Breaks);
+            var written = WithBreaks(generated, parameters, saved.Breaks);
+            return TrainingBreaks.Forget(RemainingWeek.Apply(saved.Past?.Apply(written, keepEarlier: saved.Breaks.Count > 0) ?? written, changes), saved.Breaks);
         }
 
         // A prescription is authoritative. Generic coaching and replan must never rewrite its steps or pace bands.
         var baseline = Generate(SavedPlanMapping.ToQuery(saved), null, paceDate).Plan;
         var moved = prescription with { Sessions = [.. prescription.Sessions.Select(s => saved.GymMoves.SingleOrDefault(m => m.SessionId == s.Id) is { } move ? s with { Date = move.Date } : s)] };
-        return RemainingWeek.Apply(moved.Apply(baseline), changes);
+        // A break only lays over a prescription: the sessions its coach wrote are kept, and come back if the break changes.
+        return RemainingWeek.Apply(TrainingBreaks.Apply(moved.Apply(baseline), saved.Breaks), changes);
     }
+
+    /// <summary>How big an ask the runner's goal is with these breaks, or none.</summary>
+    public GoalFeasibility Feasibility(SavedPlan saved, IReadOnlyList<CoachDecision> coaching, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        var query = SavedPlanMapping.ToQuery(saved);
+        var isPrivate = saved.Prescription is not null;
+        var (generated, parameters, _) = Generate(query, isPrivate ? null : coaching, today, saved.Breaks);
+        var written = isPrivate ? saved.Prescription!.Apply(generated) : generated;
+        var plan = isPrivate ? TrainingBreaks.Apply(written, saved.Breaks) : WithBreaks(written, parameters, saved.Breaks);
+        return TrainingPlanGenerator.AssessGoal(parameters, plan, today, RecentResultOf(query), written).Feasibility;
+    }
+
+    /// <summary>Whether a break, or the way back from one, changes what a private prescription asks for on these days.</summary>
+    public bool BreakChanges(SavedPlan saved, DateOnly from, DateOnly to)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        return saved is { Prescription: { } prescription, Breaks.Count: > 0 }
+            && TrainingBreaks.Changes(prescription.Apply(Generate(SavedPlanMapping.ToQuery(saved), null, null).Plan), saved.Breaks, from, to);
+    }
+
+    /// <summary>
+    /// The plan with the runner's breaks laid over it. After more than four weeks away the rest of the plan is built again
+    /// from where they'll be, with the same rules as a replan; if the race is too close for that, the way back is only eased.
+    /// </summary>
+    private static TrainingPlan WithBreaks(TrainingPlan written, PlanParameters parameters, IReadOnlyList<TrainingBreak>? breaks)
+    {
+        if (breaks is not { Count: > 0 }) return written;
+        // A rebuild the runner asked for since they came back already starts from where they are.
+        var rebuiltFrom = parameters.Replan?.From;
+        var longest = breaks.OrderBy(b => b.From).LastOrDefault(b => TrainingBreaks.For(b, breaks).Kind == BreakReturn.Reassess);
+        if (longest is null || rebuiltFrom >= longest.Back
+            || TrainingBreaks.Before(written, TrainingBreaks.RunUpTo(longest, breaks)[0].From) is not { } before)
+            return TrainingBreaks.Apply(written, breaks, rebuiltFrom);
+
+        var startKm = before.WeekKm * longest.FitnessShare * TrainingBreaks.For(longest, breaks).StartShare;
+        var setback = longest.Reason switch { BreakReason.Illness => Setback.Illness, BreakReason.Injury => Setback.Injury, _ => Setback.MissedTraining };
+        try
+        {
+            // A replan starts a tenth above what the runner last ran, so it's told a tenth less.
+            var rebuilt = TrainingPlanGenerator.Generate(parameters with
+            {
+                Replan = new PlanReplan(longest.Back, setback, Math.Round(startKm / 1.1, 1)),
+                ReplanGoal = parameters.ReplanGoal ?? parameters.GoalTime,
+            });
+            var monday = longest.Back.AddDays(-(((int)longest.Back.DayOfWeek + 6) % 7));
+            var plan = written with
+            {
+                Weeks = [.. written.Weeks.Where(w => w.StartDate < monday), .. rebuilt.Weeks.Where(w => w.StartDate >= monday)],
+                Warnings = [.. written.Warnings, .. rebuilt.Warnings.Where(w => !written.Warnings.Any(o => o.Code == w.Code))],
+                SuggestedGoal = rebuilt.SuggestedGoal ?? written.SuggestedGoal,
+            };
+            return TrainingBreaks.Apply(plan, breaks, longest.Back);
+        }
+        catch (Domain.Common.DomainException)
+        {
+            return TrainingBreaks.Apply(written, breaks, rebuiltFrom);
+        }
+    }
+
+    /// <summary>Holidays entered while building a plan, before there's a saved plan to keep them.</summary>
+    public static IReadOnlyList<TrainingBreak> HolidaysOf(GeneratePlanQuery request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return [.. (request.Holidays ?? []).OrderBy(h => h.From).Select((h, i) => new TrainingBreak(new Guid(i + 1, 0, 0, new byte[8]), h.From, h.Back, BreakReason.Holiday, h.Activity, KnownFromTheStart: true))];
+    }
+
+    // A holiday this long is a recovery week in itself, in every week it takes most of.
+    private const int RecoveryWeekFromDays = 4;
+
+    private static List<DateOnly> RecoveryWeeks(IReadOnlyList<TrainingBreak>? breaks) =>
+        [.. (breaks ?? []).Where(b => b.KnownFromTheStart && b.Length >= RecoveryWeekFromDays)
+            .SelectMany(b => Enumerable.Range(0, b.Length).Select(b.From.AddDays))
+            .GroupBy(d => d.AddDays(-(((int)d.DayOfWeek + 6) % 7))).Where(g => g.Count() >= RecoveryWeekFromDays).Select(g => g.Key)];
 
     public TrainingPlanDto Build(SavedPlan saved, IReadOnlyList<CoachDecision>? coaching = null,
         IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null)
     {
         ArgumentNullException.ThrowIfNull(saved);
-        if (saved.Prescription is null) return Build(SavedPlanMapping.ToQuery(saved), coaching, adjustments ?? saved.Adjustments, paceDate, saved.Past);
+        if (saved.Prescription is null) return Build(SavedPlanMapping.ToQuery(saved), coaching, adjustments ?? saved.Adjustments, paceDate, saved.Past, saved.Breaks);
         var plan = BuildPlan(saved, coaching, adjustments, paceDate);
         var race = new RaceSummaryDto(null, saved.Inputs.RaceName ?? saved.Name, plan.RaceDate, plan.RaceDistance.Kilometres);
         var dto = TrainingPlanDto.From(plan, race) with
@@ -88,7 +167,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
             : null;
 
     private (TrainingPlan Plan, PlanParameters Parameters, (Distance Distance, DateOnly Date, RaceSummaryDto Summary, IReadOnlyList<PlanWarningDto> Caveats) Race) Generate(
-        GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching, DateOnly? paceDate)
+        GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching, DateOnly? paceDate, IReadOnlyList<TrainingBreak>? breaks = null)
     {
         var race = ResolveRace(request);
         var parameters = new PlanParameters(
@@ -106,7 +185,8 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
             request.Version ?? TrainingPlanGenerator.OriginalVersion,
             request.StartOn,
             request.RunWalk ?? RunWalkMode.Auto,
-            request.ReplanGoal);
+            request.ReplanGoal,
+            RecoveryWeeks(breaks));
         var plan = TrainingPlanGenerator.Generate(parameters);
         var active = (coaching ?? []).Where(c => c.WeekStart <= (paceDate ?? timeProvider.Today())).ToList();
         if (active.Count < (coaching?.Count ?? 0))

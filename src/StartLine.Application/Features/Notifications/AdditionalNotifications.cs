@@ -121,6 +121,7 @@ internal sealed class AdditionalNotifications(IApplicationDbContext db, Notifica
 
             for (var date = today; date < today.AddDays(Reminders.LookAheadDays) && date < plan.RaceDate; date = date.AddDays(1))
             {
+                if (plan.IsAway(date.AddDays(1))) continue;
                 var sessions = plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date == date.AddDays(1)).ToList();
                 var kind = device.RacePreparation && sessions.Any(s => s.Type == SessionType.Race) ? NotificationKind.RacePreparation
                     : awaitsFirstRun && firstRun!.Date == date.AddDays(1) && !sessions.Any(s => s.Type == SessionType.Race) ? NotificationKind.FirstRun

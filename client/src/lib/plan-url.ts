@@ -1,4 +1,4 @@
-import { WEEK, type DayOfWeek, type Experience, type GeneratePlanRequest, type RunWalkMode, type Setback } from './types'
+import { WEEK, type BreakActivity, type PlannedHoliday, type DayOfWeek, type Experience, type GeneratePlanRequest, type RunWalkMode, type Setback } from './types'
 import { parseTimeSpan, toTimeSpan } from './format'
 
 /** Everything needed to rebuild a plan. It lives in the URL, so a plan is shared by sharing the link. */
@@ -30,6 +30,8 @@ export interface PlanInputs {
   runWalk?: Exclude<RunWalkMode, 'Auto'>
   /** "Replan from here": the plan is rebuilt from this day, after this setback. Both or neither. */
   replan?: ReplanInputs
+  /** Known time away, entered with a new plan. A saved plan keeps its own breaks instead. */
+  holidays?: PlannedHoliday[]
   /** A recent race or hard effort. It never changes the plan: it lets the coach say whether the goal is realistic. */
   recent?: RecentResultInputs
 }
@@ -116,6 +118,7 @@ export function toSearchParams(inputs: PlanInputs): URLSearchParams {
   if (inputs.startOn) p.set('start', inputs.startOn)
   if (inputs.version && inputs.version > 1) p.set('v', String(inputs.version))
   if (inputs.runWalk) p.set('rw', RUN_WALK_CODES[inputs.runWalk])
+  if (inputs.holidays?.length) p.set('away', encodeHolidays(inputs.holidays))
   if (inputs.recent) {
     p.set('rk', String(inputs.recent.km))
     p.set('rt', String(Math.round(inputs.recent.seconds)))
@@ -128,6 +131,20 @@ export function toSearchParams(inputs: PlanInputs): URLSearchParams {
     if (inputs.replan.goalSeconds) p.set('rg', String(Math.round(inputs.replan.goalSeconds)))
   }
   return p
+}
+
+// Short and readable: away=2026-11-23.2026-11-30.rest_2026-12-20.2026-12-28.light
+const AWAY_CODES: Partial<Record<BreakActivity, string>> = { Rest: 'rest', LightRunning: 'light', MaintainFitness: 'steady' }
+
+const encodeHolidays = (holidays: readonly PlannedHoliday[]) => holidays.map((h) => `${h.from}.${h.back}.${AWAY_CODES[h.activity ?? 'Rest'] ?? 'rest'}`).join('_')
+
+function decodeHolidays(value: string | null): PlannedHoliday[] | undefined {
+  const holidays = (value ?? '').split('_').flatMap((part): PlannedHoliday[] => {
+    const [from = '', back = '', code] = part.split('.')
+    const activity = (Object.keys(AWAY_CODES) as BreakActivity[]).find((a) => AWAY_CODES[a] === code)
+    return ISO_DATE.test(from) && ISO_DATE.test(back) && back > from && activity ? [{ from, back, activity }] : []
+  })
+  return holidays.length > 0 ? holidays : undefined
 }
 
 const withGoal = (goalSeconds: number | null | undefined) => (goalSeconds ? { goalSeconds } : {})
@@ -200,6 +217,7 @@ export function fromSearchParams(params: URLSearchParams): PlanInputs | null {
     runWalk: (Object.keys(RUN_WALK_CODES) as Exclude<RunWalkMode, 'Auto'>[]).find((c) => RUN_WALK_CODES[c] === params.get('rw')),
     replan: replanFrom(params),
     recent: recentFrom(params),
+    ...(params.has('away') ? { holidays: decodeHolidays(params.get('away')) } : {}),
   }
 }
 
@@ -229,6 +247,7 @@ export function fromRequest(request: GeneratePlanRequest): PlanInputs | null {
         ? { from: request.replanFrom, setback: request.setback, recentWeeklyKm: request.recentWeeklyKm ?? undefined, ...withGoal(request.replanGoal ? parseTimeSpan(request.replanGoal) : null) }
         : undefined,
     recent: recentFromRequest(request),
+    ...(request.holidays?.length ? { holidays: request.holidays } : {}),
   }
 }
 
@@ -262,5 +281,6 @@ export function toRequest(inputs: PlanInputs): GeneratePlanRequest {
     recentResultKm: inputs.recent?.km ?? null,
     recentResultTime: inputs.recent ? toTimeSpan(inputs.recent.seconds) : null,
     recentResultDate: inputs.recent?.date ?? null,
+    ...(inputs.holidays?.length ? { holidays: inputs.holidays } : {}),
   }
 }

@@ -49,7 +49,11 @@ internal static class CoachCalls
             .Where(w => w.SavedPlanId == planId)
             .OrderBy(w => w.WeekStart)
             .ToListAsync(cancellationToken);
-        return [.. weeks.Select(w => w.ToDecision())];
+        IReadOnlyList<CoachDecision> calls = [.. weeks.Select(w => w.ToDecision())];
+        // Only a call that found last week short can turn out to have been a break.
+        return calls.Any(c => c.Reasons.Contains(CoachReason.MissedVolume))
+            ? TrainingBreaks.Forgive(calls, await db.SavedPlans.AsNoTracking().Where(p => p.Id == planId).Select(p => p.Breaks).SingleOrDefaultAsync(cancellationToken))
+            : calls;
     }
 
     /// <summary>Today where the runner is: a week starts on their Monday, not UTC's.</summary>
@@ -132,7 +136,9 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
         var targetDay = today.DayOfWeek == DayOfWeek.Sunday ? today.AddDays(1) : today;
         var week = plan.Weeks.FirstOrDefault(w => w.StartDate <= targetDay && targetDay < w.StartDate.AddDays(7));
         var lastWeek = week is null ? null : plan.Weeks.FirstOrDefault(w => w.StartDate == week.StartDate.AddDays(-7));
-        if (week is null || lastWeek is null || week.Phase == TrainingPhase.RaceWeek || calls.Any(c => c.WeekStart == week.StartDate))
+        if (week is null || lastWeek is null || week.Phase == TrainingPhase.RaceWeek || calls.Any(c => c.WeekStart == week.StartDate)
+            // A planned break isn't reviewed while it lasts.
+            || plan.IsAway(today))
         {
             return null;
         }
@@ -156,11 +162,13 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
 
         // A replan last week or this week has just rebuilt the plan from where the runner is: judging the week behind it
         // again would count the same setback twice.
-        if (saved.Inputs.Replan is { } replan && replan.From >= lastWeek.StartDate)
+        // Nor is a week the runner took off: being away is a plan, not a sign of anything.
+        var wasAway = plan.Breaks?.Any(b => b.From < week.StartDate && b.Back > lastWeek.StartDate) == true;
+        if (wasAway || saved.Inputs.Replan is { } replan && replan.From >= lastWeek.StartDate)
         {
             // Paces carry on as they were: the replan already starts from where the runner is.
             var previous = calls.LastOrDefault(c => c.WeekStart < week.StartDate);
-            var asPlanned = CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack, CoachReason.JustReplanned);
+            var asPlanned = CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack, wasAway ? CoachReason.BackFromABreak : CoachReason.JustReplanned);
             return WeeklyReview.Guide(asPlanned with { Fitness = previous?.Fitness, PaceFactor = previous?.FactorAgainst(plan.GoalTime) ?? 1, Goal = plan.GoalTime }, evidence, calls, new(week, lastWeek, recovery, plan.GoalTime, additional, hurt));
         }
 

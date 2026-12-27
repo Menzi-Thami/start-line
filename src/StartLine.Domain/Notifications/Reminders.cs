@@ -179,8 +179,9 @@ public static class Reminders
     private static List<PlannedSession> RunsOn(TrainingPlan plan, DateOnly day) =>
         [.. plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date == day && s.Type != SessionType.Strength)];
 
+    /// <summary>Nothing is said while the runner is on a break they planned, whatever they're doing with it. The race always is.</summary>
     private static bool HasSomethingToSay(TrainingPlan plan, DateOnly day, bool weekAhead, bool daily = false) =>
-        RunsOn(plan, day).Count > 0 || (weekAhead && OpensAWeek(plan, day) is not null) || daily && day >= plan.StartDate && day <= plan.RaceDate;
+        !plan.IsAway(day) && (RunsOn(plan, day).Count > 0 || (weekAhead && OpensAWeek(plan, day) is not null) || daily && day >= plan.StartDate && day <= plan.RaceDate);
 
     /// <summary>
     /// The week a Monday starts, if it's after the first and short of race week: the weeks the coach makes a call on, so

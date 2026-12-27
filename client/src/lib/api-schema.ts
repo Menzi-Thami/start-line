@@ -1144,43 +1144,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/journey/next-goals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "text/plain": components["schemas"]["NextGoalsDto"];
-                        "application/json": components["schemas"]["NextGoalsDto"];
-                        "text/json": components["schemas"]["NextGoalsDto"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/me/journey/races": {
         parameters: {
             query?: never;
@@ -1344,6 +1307,43 @@ export interface paths {
                         "text/plain": components["schemas"]["JourneyDto"];
                         "application/json": components["schemas"]["JourneyDto"];
                         "text/json": components["schemas"]["JourneyDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/journey/next-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["NextGoalsDto"];
+                        "application/json": components["schemas"]["NextGoalsDto"];
+                        "text/json": components["schemas"]["NextGoalsDto"];
                     };
                 };
             };
@@ -2826,6 +2826,264 @@ export interface paths {
                 };
                 /** @description Conflict */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/breaks/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BreakRequest"];
+                    "text/json": components["schemas"]["BreakRequest"];
+                    "application/*+json": components["schemas"]["BreakRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["BreakPreviewDto"];
+                        "application/json": components["schemas"]["BreakPreviewDto"];
+                        "text/json": components["schemas"]["BreakPreviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/breaks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaveBreakRequest"];
+                    "text/json": components["schemas"]["SaveBreakRequest"];
+                    "application/*+json": components["schemas"]["SaveBreakRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["BreakPreviewDto"];
+                        "application/json": components["schemas"]["BreakPreviewDto"];
+                        "text/json": components["schemas"]["BreakPreviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/breaks/{breakId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    breakId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SavedPlanDto"];
+                        "application/json": components["schemas"]["SavedPlanDto"];
+                        "text/json": components["schemas"]["SavedPlanDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/breaks/{breakId}/welcome-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    breakId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SavedPlanDto"];
+                        "application/json": components["schemas"]["SavedPlanDto"];
+                        "text/json": components["schemas"]["SavedPlanDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4625,6 +4883,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/personal-coach/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CoachStatusDto"];
+                        "application/json": components["schemas"]["CoachStatusDto"];
+                        "text/json": components["schemas"]["CoachStatusDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/personal-coach/status/check-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CoachCheckDto"];
+                        "application/json": components["schemas"]["CoachCheckDto"];
+                        "text/json": components["schemas"]["CoachCheckDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/personal-coach/status/check-garmin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["CoachCheckDto"];
+                        "application/json": components["schemas"]["CoachCheckDto"];
+                        "text/json": components["schemas"]["CoachCheckDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/personal-coach/changes/{weekStart}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    weekStart: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PersonalCoachDto"];
+                        "application/json": components["schemas"]["PersonalCoachDto"];
+                        "text/json": components["schemas"]["PersonalCoachDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans": {
         parameters: {
             query?: never;
@@ -4785,6 +5248,8 @@ export interface paths {
                     RecentResultDate?: string;
                     StartOn?: string;
                     RunWalk?: components["schemas"]["RunWalkMode"];
+                    ReplanGoal?: string;
+                    Holidays?: components["schemas"]["PlannedHoliday"][];
                     units?: string;
                 };
                 header?: never;
@@ -4908,6 +5373,39 @@ export interface paths {
                         "application/json": components["schemas"]["PrivateCoachPilotDto"];
                         "text/json": components["schemas"]["PrivateCoachPilotDto"];
                     };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-coach-pilot/assistant-package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -5965,6 +6463,47 @@ export interface components {
         AssessmentAlignment: "WholeRecording" | "Inferred" | "Unavailable";
         /** @enum {unknown} */
         AssessmentConfidence: "Recorded" | "Estimated" | "Unknown";
+        AssistantGarminWeek: {
+            /** Format: date */
+            weekStart: string;
+            /** Format: double */
+            plannedKm: number;
+            /** Format: double */
+            doneKm: number;
+            /** Format: int32 */
+            runsMatched: null | number;
+            /** Format: int32 */
+            runsPlanned: number;
+            /** Format: double */
+            loadRatio: null | number;
+            /** Format: double */
+            restingHeartRateChange: null | number;
+            /** Format: int32 */
+            hrvOffNights: number;
+            /** Format: double */
+            sleepHours: null | number;
+            /** Format: double */
+            easyPaceAtCap: null | number;
+            /** Format: double */
+            easyPaceAtCapBefore: null | number;
+            sessions: components["schemas"]["AssistantRun"][];
+        };
+        AssistantRun: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            plannedKm: number;
+            /** Format: double */
+            doneKm: number;
+            /** Format: date */
+            doneOn: null | string;
+            /** Format: double */
+            shareAboveCap: null | number;
+            /** Format: double */
+            workMinutesPlanned: null | number;
+            /** Format: double */
+            workMinutesAtPace: null | number;
+        };
         BeginnerProgressState: {
             /** Format: date */
             startedOn: string;
@@ -5994,6 +6533,74 @@ export interface components {
         };
         /** @enum {unknown} */
         BodyArea: "Foot" | "Ankle" | "Achilles" | "Calf" | "Shin" | "Knee" | "Hamstring" | "Quad" | "Hip" | "Glute" | "LowerBack" | "Other";
+        /**
+         * @default Rest
+         * @enum {unknown}
+         */
+        BreakActivity: "Rest" | "LightRunning" | "MaintainFitness" | "Flexible";
+        BreakDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            back: string;
+            reason: components["schemas"]["BreakReason"];
+            activity: components["schemas"]["BreakActivity"];
+            days: null | components["schemas"]["DayOfWeek"][];
+            return: components["schemas"]["BreakReturn"];
+            /** Format: date */
+            welcomedBack: null | string;
+            /** Format: date */
+            enteredOn: null | string;
+        };
+        BreakFiguresDto: {
+            goal: string;
+            feasibility: components["schemas"]["GoalFeasibility"];
+            /** Format: date */
+            raceDate: string;
+            /** Format: double */
+            returnWeekKm: number;
+            /** Format: double */
+            firstLongRunKm: null | number;
+            /** Format: date */
+            firstLongRunOn: null | string;
+        };
+        BreakPreviewDto: {
+            token: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            back: string;
+            /** Format: int32 */
+            days: number;
+            /** Format: int32 */
+            daysToRace: number;
+            return: components["schemas"]["BreakReturn"];
+            rebuilt: boolean;
+            canMoveRace: boolean;
+            clearsChanges: boolean;
+            suggestedGoal: null | string;
+            before: components["schemas"]["BreakFiguresDto"];
+            after: components["schemas"]["BreakFiguresDto"];
+        };
+        /** @enum {unknown} */
+        BreakReason: "Holiday" | "Work" | "Travel" | "Personal" | "Illness" | "Injury";
+        BreakRequest: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            back: string;
+            reason: components["schemas"]["BreakReason"];
+            activity: components["schemas"]["BreakActivity"];
+            days?: null | components["schemas"]["DayOfWeek"][];
+            /** @default false */
+            moveRace: boolean;
+            /** Format: uuid */
+            id?: null | string;
+        };
+        /** @enum {unknown} */
+        BreakReturn: "Resume" | "EaseBack" | "ReducedWeek" | "RebuildEndurance" | "Reassess";
         BulkImportDto: {
             files: components["schemas"]["BulkImportFileDto"][];
         };
@@ -6052,6 +6659,9 @@ export interface components {
             /** Format: double */
             prescribedKm?: null | number;
             version?: null | string;
+            soreness?: components["schemas"]["LegSoreness"];
+            ill?: boolean;
+            cramps?: boolean;
         };
         CheckInExportDto: {
             /** Format: uuid */
@@ -6078,6 +6688,11 @@ export interface components {
             expectedVersion?: null | string;
             /** @default false */
             expectMissing: boolean;
+            soreness?: components["schemas"]["LegSoreness"];
+            /** @default false */
+            ill: boolean;
+            /** @default false */
+            cramps: boolean;
         };
         /** @enum {unknown} */
         CheckInStatus: "Done" | "CutShort" | "SwappedForEasy" | "Skipped";
@@ -6093,11 +6708,20 @@ export interface components {
             paceShiftSeconds?: null | number;
             /** @default  */
             summary: string;
+            /** Format: int32 */
             goalSeconds?: null | number;
             planStamp?: null | string;
         };
         /** @enum {unknown} */
-        CoachChangeKind: "None" | "LighterWeek" | "EasyInstead" | "Paces" | "AddDistance" | "MarathonBlock" | "MarathonGoal";
+        CoachChangeKind: "None" | "LighterWeek" | "EasyInstead" | "Paces" | "AddDistance" | "MarathonBlock" | "MarathonGoal" | "WeeklyPlan";
+        CoachCheckDto: {
+            check: string;
+            outcome: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: int32 */
+            runs?: null | number;
+        };
         CoachExportDto: {
             /** Format: uuid */
             planId: string;
@@ -6158,7 +6782,25 @@ export interface components {
             durability?: null | components["schemas"]["EnduranceStatus"];
         };
         /** @enum {unknown} */
-        CoachReason: "FewCheckIns" | "RanAsPlanned" | "FeltHarderThanPlanned" | "MissedVolume" | "HighHeartRateDrift" | "Niggles" | "Pain" | "FeltEasierThanPlanned" | "FasterThanPlanned" | "StrugglingTwice" | "ThrivingTwice" | "JustReplanned" | "BuildingConsistency" | "RecoveryFatigue" | "RecoveryIllness" | "RecoveryWeek" | "OneDemandAtATime" | "TimeTrialNext" | "LighterWeekDone";
+        CoachReason: "FewCheckIns" | "RanAsPlanned" | "FeltHarderThanPlanned" | "MissedVolume" | "HighHeartRateDrift" | "Niggles" | "Pain" | "FeltEasierThanPlanned" | "FasterThanPlanned" | "StrugglingTwice" | "ThrivingTwice" | "JustReplanned" | "BuildingConsistency" | "RecoveryFatigue" | "RecoveryIllness" | "RecoveryWeek" | "OneDemandAtATime" | "TimeTrialNext" | "BackFromABreak" | "LighterWeekDone";
+        CoachStatusDto: {
+            coachOn: boolean;
+            weeklyEngineOn: boolean;
+            garminConfigured: boolean;
+            aiConfigured: boolean;
+            aiModel: null | string;
+            pilotOn: boolean;
+            assistantConsent: boolean;
+            privatePlan: boolean;
+            /** Format: date */
+            lastReviewWeek: null | string;
+            /** Format: date-time */
+            lastReviewAt: null | string;
+            lastOutcome: null | string;
+            /** Format: date */
+            lastAiReviewWeek: null | string;
+            aiWillRun: boolean;
+        };
         /** @enum {unknown} */
         CoachSuggestionStatus: "None" | "Pending" | "Accepted" | "Declined";
         /** @enum {unknown} */
@@ -6218,6 +6860,8 @@ export interface components {
         };
         /** @enum {unknown} */
         EffortStanding: "FirstTime" | "PersonalBest" | "NearBest" | "Slower";
+        /** @enum {unknown} */
+        EnduranceStatus: "Unknown" | "Building" | "Durable" | "Fading";
         EntityTagHeaderValue: {
             tag?: components["schemas"]["StringSegment"];
             isWeak?: boolean;
@@ -6279,6 +6923,7 @@ export interface components {
             startOn?: null | string;
             runWalk?: null | components["schemas"]["RunWalkMode"];
             replanGoal?: null | string;
+            holidays?: null | components["schemas"]["PlannedHoliday"][];
         };
         GoalFactor: {
             kind: components["schemas"]["GoalFactorKind"];
@@ -6294,45 +6939,6 @@ export interface components {
             goal: string;
             feasibility: components["schemas"]["GoalFeasibility"];
         };
-        GoalStep: {
-            /** Format: date */
-            from: string;
-            feasibility: components["schemas"]["GoalFeasibility"];
-        };
-        NextChapterGoals: {
-            recommended: components["schemas"]["NextGoal"];
-            sameDistance: components["schemas"]["NextGoal"][];
-            otherDistances: components["schemas"]["NextGoal"][];
-            /** Format: int32 */
-            weeks: number;
-            /** Format: date */
-            startOn: string;
-        };
-        NextGoal: {
-            /** Format: double */
-            distanceKm: number;
-            goal: string;
-            feasibility: components["schemas"]["GoalFeasibility"];
-            isMilestone: boolean;
-        };
-        NextGoalsDto: {
-            raceName?: null | string;
-            /** Format: double */
-            distanceKm?: null | number;
-            finishTime?: null | string;
-            /** Format: date */
-            raceDate?: null | string;
-            goals?: null | components["schemas"]["NextChapterGoals"];
-            defaults?: null | components["schemas"]["NextPlanDefaultsDto"];
-        };
-        NextPlanDefaultsDto: {
-            runDays: components["schemas"]["DayOfWeek"][];
-            longRunDay: components["schemas"]["DayOfWeek"];
-            strengthDays: components["schemas"]["DayOfWeek"][];
-            experience: components["schemas"]["Experience"];
-            /** Format: double */
-            currentWeeklyKm: null | number;
-        };
         GoalOutlookDto: {
             verdict: components["schemas"]["GoalVerdict"];
             summary: string;
@@ -6344,12 +6950,30 @@ export interface components {
             options?: null | components["schemas"]["GoalOption"][];
             steps?: null | components["schemas"]["GoalStep"][];
         };
+        GoalRead: {
+            /** Format: int32 */
+            goalSeconds: number;
+            /** Format: int32 */
+            estimateFastSeconds: null | number;
+            /** Format: int32 */
+            estimateSlowSeconds: null | number;
+            confidence: string;
+            evidenceDates: string[];
+            /** Format: int32 */
+            testPaceSecondsPerKm: null | number;
+            gaps: string[];
+        };
         GoalReviewDto: {
             currentGoal: string;
             token?: null | string;
             suggestedGoal?: null | string;
             current?: null | components["schemas"]["TrainingPlanDto"];
             proposed?: null | components["schemas"]["TrainingPlanDto"];
+        };
+        GoalStep: {
+            /** Format: date */
+            from: string;
+            feasibility: components["schemas"]["GoalFeasibility"];
         };
         /** @enum {unknown} */
         GoalVerdict: "NotAssessed" | "AheadOfGoal" | "OnTrack" | "Stretch" | "AtRisk";
@@ -6409,6 +7033,8 @@ export interface components {
         JsonElement: unknown;
         /** @enum {unknown} */
         JudgedPart: "WholeRun" | "WorkBlock" | "FastestRep" | "None";
+        /** @enum {unknown} */
+        LegSoreness: "None" | "Mild" | "Heavy";
         LifeChange: {
             situation: components["schemas"]["LifeSituation"];
             /** Format: date */
@@ -6464,6 +7090,8 @@ export interface components {
             soreness?: null | components["schemas"]["Soreness"];
             note?: null | string;
         };
+        /** @enum {unknown} */
+        LongRunFormat: "Easy" | "Progression" | "MarathonPaceBlocks" | "FastFinish" | "DressRehearsal";
         MaintenancePlanDto: {
             /** Format: uuid */
             id: string;
@@ -6524,6 +7152,41 @@ export interface components {
             target: null | string;
             token?: null | string;
         };
+        NextChapterGoals: {
+            recommended: components["schemas"]["NextGoal"];
+            sameDistance: components["schemas"]["NextGoal"][];
+            otherDistances: components["schemas"]["NextGoal"][];
+            /** Format: int32 */
+            weeks: number;
+            /** Format: date */
+            startOn: string;
+        };
+        NextGoal: {
+            /** Format: double */
+            distanceKm: number;
+            goal: string;
+            feasibility: components["schemas"]["GoalFeasibility"];
+            /** @default false */
+            isMilestone: boolean;
+        };
+        NextGoalsDto: {
+            raceName?: null | string;
+            /** Format: double */
+            distanceKm?: null | number;
+            finishTime?: null | string;
+            /** Format: date */
+            raceDate?: null | string;
+            goals?: null | components["schemas"]["NextChapterGoals"];
+            defaults?: null | components["schemas"]["NextPlanDefaultsDto"];
+        };
+        NextPlanDefaultsDto: {
+            runDays: components["schemas"]["DayOfWeek"][];
+            longRunDay: components["schemas"]["DayOfWeek"];
+            strengthDays: components["schemas"]["DayOfWeek"][];
+            experience: components["schemas"]["Experience"];
+            /** Format: double */
+            currentWeeklyKm: null | number;
+        };
         /** @enum {unknown} */
         NextStep: "BuildAsPlanned" | "HoldVolume" | "EaseOff" | "LogMore";
         /** @enum {unknown} */
@@ -6561,6 +7224,15 @@ export interface components {
             code: string;
             message: string;
         };
+        Pace: {
+            /** Format: double */
+            secondsPerKilometre?: number;
+        };
+        PaceRange: {
+            fastest: components["schemas"]["Pace"];
+            slowest: components["schemas"]["Pace"];
+            midpoint?: components["schemas"]["Pace"];
+        };
         /** @enum {unknown} */
         PaceVerdict: "NoTarget" | "Faster" | "OnTarget" | "Slower";
         /** @enum {unknown} */
@@ -6576,6 +7248,11 @@ export interface components {
         PacingVerdict: "NegativeSplit" | "Even" | "PositiveSplit";
         /** @enum {unknown} */
         PainLevel: "None" | "Niggle" | "ChangedRunning";
+        PastTraining: {
+            /** Format: date */
+            until: string;
+            weeks: components["schemas"]["PlanWeek"][];
+        };
         PersonalBestDto: {
             name: string;
             /** Format: double */
@@ -6597,11 +7274,17 @@ export interface components {
             at: string;
             kind: components["schemas"]["CoachChangeKind"];
             summary: string;
+            undoable?: boolean;
+            /** Format: date-time */
+            undoneAt?: null | string;
+            edits?: components["schemas"]["SessionEdit"][];
+            onWatch?: string[];
         };
         PersonalCoachDto: {
             latest: null | components["schemas"]["PersonalWeekReview"];
             changes: components["schemas"]["PersonalCoachChangeDto"][];
             suggestion?: null | components["schemas"]["PersonalCoachSuggestionDto"];
+            afterRun?: null | components["schemas"]["PostRunNote"];
         };
         PersonalCoachSuggestionDto: {
             /** Format: date */
@@ -6611,6 +7294,8 @@ export interface components {
             kind: components["schemas"]["CoachChangeKind"];
             summary: string;
             status: string;
+            proposal?: null | components["schemas"]["WeeklyProposal"];
+            onWatch?: string[];
         };
         PersonalSignals: {
             /** Format: double */
@@ -6657,6 +7342,8 @@ export interface components {
             suggestion?: components["schemas"]["CoachSuggestionStatus"];
             /** Format: date-time */
             suggestionAnsweredAt?: null | string;
+            proposal?: null | components["schemas"]["WeeklyProposal"];
+            weeklyOutcome?: null | string;
             /** Format: date */
             targetWeek?: string;
         };
@@ -6684,6 +7371,30 @@ export interface components {
             detailsUnavailable: boolean;
             version?: null | string;
             isPrivate?: boolean;
+        };
+        PlannedHoliday: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            back: string;
+            activity?: components["schemas"]["BreakActivity"];
+        };
+        PlannedSession: {
+            /** Format: date */
+            date: string;
+            type: components["schemas"]["SessionType"];
+            title: string;
+            detail: string;
+            purpose: string;
+            /** Format: double */
+            distanceKm: number;
+            zone: null | components["schemas"]["PaceZone"];
+            structure?: null | components["schemas"]["SessionStructure"];
+            exercises?: null | components["schemas"]["StrengthExercise"][];
+            steps?: null | components["schemas"]["SessionStep"][];
+            runWalk?: null | components["schemas"]["RunWalkRatio"];
+            target?: null | components["schemas"]["PaceRange"];
+            shape?: components["schemas"]["SessionStructure"];
         };
         PlannedVsActualDto: {
             planName: string;
@@ -6731,6 +7442,19 @@ export interface components {
             code: string;
             message: string;
         };
+        PlanWeek: {
+            /** Format: int32 */
+            number: number;
+            /** Format: date */
+            startDate: string;
+            phase: components["schemas"]["TrainingPhase"];
+            isCutback: boolean;
+            sessions: components["schemas"]["PlannedSession"][];
+            /** @default false */
+            isReplanned: boolean;
+            /** Format: double */
+            plannedKm?: number;
+        };
         PlanWeekDto: {
             /** Format: int32 */
             number: number;
@@ -6744,6 +7468,15 @@ export interface components {
             /** @default false */
             isReplanned: boolean;
             guidance?: null | string;
+        };
+        PostRunNote: {
+            /** Format: date */
+            date: string;
+            session: string;
+            /** Format: date-time */
+            at: string;
+            lines: string[];
+            nextWeek: string;
         };
         PredictionDto: {
             /** Format: double */
@@ -6761,6 +7494,9 @@ export interface components {
             summary: string;
             before: components["schemas"]["PrivateSession"][];
             pacesBefore: components["schemas"]["PrivatePace"][];
+            after?: null | components["schemas"]["PrivateSession"][];
+            /** Format: date-time */
+            undoneAt?: null | string;
         };
         /** @enum {unknown} */
         PrescriptionMeasure: "Distance" | "Duration";
@@ -6835,7 +7571,9 @@ export interface components {
             checkIns: components["schemas"]["PrivateCoachPilotCheckInDto"][];
             uploads: components["schemas"]["PrivateCoachPilotUploadDto"][];
             latestReview: null | components["schemas"]["PersonalWeekReview"];
+            garminWeeks?: null | components["schemas"]["AssistantGarminWeek"][];
             importedTraining?: null | components["schemas"]["PrivateTrainingSnapshot"];
+            weeklyCoach?: null | components["schemas"]["WeeklyCoachView"];
         };
         PrivateCoachPilotPreviewDto: {
             token: string;
@@ -7011,8 +7749,12 @@ export interface components {
             durationMinutes?: null | number;
             /** @default false */
             reducedLoad: boolean;
+            timeTrial?: null | boolean;
+            /** Format: int32 */
+            sets?: null | number;
             /** Format: double */
             distanceKm?: number;
+            isTimeTrial?: boolean;
         };
         PrivateStep: {
             kind: components["schemas"]["StepKind"];
@@ -7165,6 +7907,17 @@ export interface components {
             longestKm: number;
             isCurrent: boolean;
         };
+        ProposalLimits: {
+            /** Format: double */
+            recentWeeklyKm: null | number;
+            /** Format: double */
+            longestRecentKm: null | number;
+            noIncrease: boolean;
+            /** Format: date */
+            raceDate: string;
+        };
+        /** @enum {unknown} */
+        ProposalSource: "Rules" | "Provider";
         RaceDto: {
             slug: string;
             name: string;
@@ -7208,6 +7961,12 @@ export interface components {
             result: components["schemas"]["RaceResultDto"];
             /** @default false */
             needsReview: boolean;
+        };
+        RaceMove: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
         };
         /** @enum {unknown} */
         RaceOutcome: "Finished" | "DidNotStart" | "DidNotFinish";
@@ -7401,6 +8160,22 @@ export interface components {
             /** Format: double */
             recentWeeklyKm: null | number;
         };
+        RepRead: {
+            /** Format: int32 */
+            planned: number;
+            /** Format: int32 */
+            found: number;
+            paceSecondsPerKm: number[];
+            /** Format: double */
+            spreadSeconds: null | number;
+            /** Format: double */
+            fadeSeconds: null | number;
+            /** Format: double */
+            recoverySeconds: null | number;
+            /** Format: double */
+            plannedRecoverySeconds: null | number;
+            repeatable?: boolean;
+        };
         /** @enum {unknown} */
         RepUnit: "Reps" | "RepsEachLeg" | "Seconds" | "SecondsEachSide";
         RestoreSessionsRequest: {
@@ -7482,6 +8257,18 @@ export interface components {
         };
         /** @enum {unknown} */
         RunWalkMode: "Auto" | "On" | "Off";
+        RunWalkRatio: {
+            /** Format: int32 */
+            runSeconds: number;
+            /** Format: int32 */
+            walkSeconds: number;
+            run?: string;
+            walk?: string;
+        };
+        SaveBreakRequest: {
+            break: components["schemas"]["BreakRequest"];
+            token: string;
+        };
         SavedPlanDto: {
             /** Format: uuid */
             id: string;
@@ -7512,6 +8299,9 @@ export interface components {
             pilotRevisions?: null | components["schemas"]["PrivateCoachPilotRevision"][];
             pilotWrittenPrescription?: null | components["schemas"]["PrivatePrescription"];
             pilotRecordingFeedback?: null | components["schemas"]["PrivateRecordingFeedback"][];
+            declinedGoal?: null | string;
+            past?: null | components["schemas"]["PastTraining"];
+            breaks?: null | components["schemas"]["TrainingBreak"][];
         };
         SavedPlanInputs: {
             raceSlug: null | string;
@@ -7551,10 +8341,6 @@ export interface components {
             hasRaceSnapshot?: boolean;
             replan?: components["schemas"]["PlanReplan"];
         };
-        /** @enum {unknown} */
-        EnduranceStatus: "Unknown" | "Building" | "Durable" | "Fading";
-        /** @enum {unknown} */
-        LongRunFormat: "Easy" | "Progression" | "MarathonPaceBlocks" | "FastFinish" | "DressRehearsal";
         /** @enum {unknown} */
         SavedPlanStatus: "Active" | "Archived" | "Concluded";
         SavedPlanSummaryDto: {
@@ -7716,6 +8502,13 @@ export interface components {
             gym?: null | components["schemas"]["GymClass"];
             gymDone?: boolean;
         };
+        SessionEdit: {
+            /** Format: uuid */
+            sessionId: string;
+            before: components["schemas"]["PrivateSession"];
+            after: components["schemas"]["PrivateSession"];
+            reason: string;
+        };
         /** @enum {unknown} */
         SessionExecution: "WithinGuide" | "AboveEasyGuide" | "FasterThanGuide" | "SlowerThanGuide" | "NeedsRunnerCheck" | "NotAssessed";
         SessionOutcome: {
@@ -7736,6 +8529,7 @@ export interface components {
             workMinutesPlanned: null | number;
             /** Format: double */
             workMinutesAtPace: null | number;
+            reps?: null | components["schemas"]["RepRead"];
         };
         /** @enum {unknown} */
         SessionPurpose: "Easy" | "EasyWithStrides" | "LongRun" | "Steady" | "Threshold" | "RacePace" | "Intervals" | "Hills" | "Progression" | "Race" | "Unstructured";
@@ -7758,6 +8552,21 @@ export interface components {
             movedFrom?: null | string;
             type?: null | components["schemas"]["SessionType"];
         };
+        SessionStep: {
+            kind: components["schemas"]["StepKind"];
+            /** Format: double */
+            distanceKm?: null | number;
+            duration?: null | string;
+            zone?: null | components["schemas"]["PaceZone"];
+            pace?: null | components["schemas"]["PaceRange"];
+            effort?: null | string;
+            /**
+             * Format: int32
+             * @default 1
+             */
+            times: number;
+            block?: null | components["schemas"]["SessionStep"][];
+        };
         SessionStepDto: {
             kind: components["schemas"]["StepKind"];
             /** Format: double */
@@ -7773,6 +8582,17 @@ export interface components {
             /** Format: int32 */
             times: number;
             steps: components["schemas"]["SessionStepDto"][];
+        };
+        SessionStructure: {
+            shape: components["schemas"]["WorkShape"];
+            /**
+             * Format: double
+             * @default 0
+             */
+            workKm: number;
+            workZone?: null | components["schemas"]["PaceZone"];
+            /** Format: double */
+            repMetres?: null | number;
         };
         /** @enum {unknown} */
         SessionType: "Easy" | "Recovery" | "EasyWithStrides" | "Hills" | "Fartlek" | "Intervals" | "Tempo" | "CruiseIntervals" | "ProgressionRun" | "RacePace" | "MediumLongRun" | "LongRun" | "LongRunFastFinish" | "LongRunRacePace" | "Shakeout" | "Race" | "Strength";
@@ -7944,6 +8764,15 @@ export interface components {
             /** Format: int32 */
             syncedRuns: number;
         };
+        StrengthExercise: {
+            exercise: components["schemas"]["Exercise"];
+            /** Format: int32 */
+            sets: number;
+            /** Format: int32 */
+            reps: number;
+            unit: components["schemas"]["RepUnit"];
+            summary?: null | string;
+        };
         StrengthExerciseDto: {
             exercise: components["schemas"]["Exercise"];
             /** Format: int32 */
@@ -8052,6 +8881,33 @@ export interface components {
             /** Format: int32 */
             withoutDistance: number;
         };
+        TrainingBreak: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            back: string;
+            reason: components["schemas"]["BreakReason"];
+            activity: components["schemas"]["BreakActivity"];
+            days?: null | components["schemas"]["DayOfWeek"][];
+            /**
+             * Format: double
+             * @default 1
+             */
+            fitnessShare: number;
+            /** @default false */
+            knownFromTheStart: boolean;
+            /** Format: date */
+            welcomedBack?: null | string;
+            raceMoved?: null | components["schemas"]["RaceMove"];
+            /** Format: date */
+            enteredOn?: null | string;
+            ran?: null | string[];
+            /** Format: int32 */
+            length?: number;
+            isRecovery?: boolean;
+        };
         TrainingInsightsDto: {
             /** Format: date */
             today: string;
@@ -8076,6 +8932,7 @@ export interface components {
             outlook?: null | components["schemas"]["GoalOutlookDto"];
             adjustments?: null | components["schemas"]["SessionRevision"][];
             isPrivate?: boolean;
+            breaks?: null | components["schemas"]["BreakDto"][];
         };
         TrainingRecapDto: {
             /** Format: int32 */
@@ -8183,6 +9040,52 @@ export interface components {
             activityId: null | string;
             /** Format: uuid */
             checkInId: null | string;
+        };
+        WeeklyCoachView: {
+            /** Format: date */
+            reviewedWeek: null | string;
+            verdict: null | string;
+            recommendation: string;
+            /** Format: double */
+            weekKmBefore: null | number;
+            /** Format: double */
+            weekKmAfter: null | number;
+            /** Format: int32 */
+            edits: number;
+            increasesPaused: boolean;
+            /** Format: int32 */
+            goalSeconds: number;
+            /** Format: int32 */
+            estimateFastSeconds: null | number;
+            /** Format: int32 */
+            estimateSlowSeconds: null | number;
+            confidence: null | string;
+            /** Format: int32 */
+            testPaceSecondsPerKm: null | number;
+            trialNeeded: boolean;
+            qualifyingLongRunNeeded: boolean;
+        };
+        WeeklyProposal: {
+            /** Format: int32 */
+            version: number;
+            /** Format: date */
+            forWeek: string;
+            planStamp: string;
+            evidenceStamp: string;
+            source: components["schemas"]["ProposalSource"];
+            /** Format: date */
+            expiresAfter: string;
+            rationale: string[];
+            uncertainty: string[];
+            goal: components["schemas"]["GoalRead"];
+            edits: components["schemas"]["SessionEdit"][];
+            /** Format: double */
+            weekKmBefore: number;
+            /** Format: double */
+            weekKmAfter: number;
+            longRun?: null | components["schemas"]["LongRunFormat"];
+            providerOutcome?: null | string;
+            limits?: null | components["schemas"]["ProposalLimits"];
         };
         WeeklyReviewDto: {
             /** Format: date */

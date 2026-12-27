@@ -22,13 +22,13 @@ public sealed record SavedPlanDto(
     IReadOnlyList<CoachNoteDto>? Coaching = null, string? Answers = null);
 
 public sealed record SavedPlanExportDto(Guid Id, string Name, SavedPlanStatus Status, DateTimeOffset CreatedAt, GeneratePlanQuery Inputs, IReadOnlyList<SessionRevision>? Adjustments = null, PrivatePrescription? Prescription = null, IReadOnlyList<PrivateGymCompletion>? GymCompletions = null, IReadOnlyList<PrivateGymMove>? GymMoves = null, IReadOnlyList<PrescriptionChange>? PrescriptionChanges = null,
-    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null, PastTraining? Past = null)
+    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null, PastTraining? Past = null, IReadOnlyList<TrainingBreak>? Breaks = null)
 {
     public static SavedPlanExportDto From(SavedPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return new(plan.Id, plan.Name, plan.Status, plan.CreatedAt, SavedPlanMapping.ToQuery(plan.Inputs), plan.Adjustments, plan.Prescription, plan.GymCompletions, plan.GymMoves, plan.PrescriptionChanges,
-            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal, plan.Past);
+            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal, plan.Past, plan.Breaks);
     }
 }
 
@@ -126,11 +126,13 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
             await PlanHistory.RememberAsync(db, builder, active, calls, CoachCalls.LocalToday(runner, time), cancellationToken);
             active.Update(inputs);
             active.Rename(name);
+            PlanHolidays(active);
             await db.SaveChangesAsync(cancellationToken);
             return SavedPlanSummaries.Of(active, catalogue);
         }
 
         var saved = SavedPlan.Create(runner.Id, name, inputs);
+        PlanHolidays(saved);
         if (active is not null)
         {
             SavedPlanMapping.FreezeRace(active, catalogue);
@@ -143,6 +145,14 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
         db.SavedPlans.Add(saved);
         await db.SaveChangesAsync(cancellationToken);
         return SavedPlanSummaries.Of(saved, catalogue);
+
+        // The dates were checked with the plan. One that meets a break already planned is that break.
+        void PlanHolidays(SavedPlan target)
+        {
+            var today = CoachCalls.LocalToday(runner, time);
+            foreach (var holiday in PlanBuilder.HolidaysOf(request.Plan).Where(h => h.Back > today && !target.Breaks.Any(b => b.From < h.Back && h.From < b.Back)))
+                target.PlanBreak(holiday with { Id = Guid.NewGuid(), From = holiday.From < today ? today : holiday.From }, today);
+        }
     }
 }
 

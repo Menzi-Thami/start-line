@@ -44,13 +44,20 @@ export type LifeProposal = Schemas['LifeProposalDto']
 export type LifeSituation = Schemas['LifeSituation']
 // `type` is additive: when set, the run keeps that steady type (a long run stays a long run) instead of becoming easy.
 export type SessionRevision = Schemas['SessionRevision'] & { type?: SessionType | null }
+/** Time off the runner planned. The plan is laid around it; nothing in it counts as missed. */
+export type TrainingBreak = Schemas['BreakDto']
+export type BreakReason = Schemas['BreakReason']
+export type BreakActivity = Schemas['BreakActivity']
+export type BreakRequest = Schemas['BreakRequest']
+export type BreakPreview = Schemas['BreakPreviewDto']
+export type PlannedHoliday = Schemas['PlannedHoliday']
 export type RecoveryReadiness = Schemas['RecoveryReadiness']
 /** How the legs felt after a run. Optional recovery answers for the private coach. */
-export type LegSoreness = 'None' | 'Mild' | 'Heavy'
-/** The recovery answers the private coach reads (hand-written until the generated schema is refreshed). */
+export type LegSoreness = Schemas['LegSoreness']
+/** The recovery answers the private coach reads. Optional to send. */
 export interface RecoveryAnswers { soreness?: LegSoreness; ill?: boolean; cramps?: boolean }
 export type CheckIn = Schemas['CheckInDto'] & RecoveryAnswers
-export type CheckInRequest = Omit<Schemas['CheckInRequest'], 'independentMetrics' | 'expectMissing'> & { independentMetrics?: boolean; expectMissing?: boolean } & RecoveryAnswers
+export type CheckInRequest = Omit<Schemas['CheckInRequest'], 'independentMetrics' | 'expectMissing' | keyof RecoveryAnswers> & { independentMetrics?: boolean; expectMissing?: boolean } & RecoveryAnswers
 export type CheckInStatus = Schemas['CheckInStatus']
 export type PainLevel = Schemas['PainLevel']
 export type BodyArea = Schemas['BodyArea']

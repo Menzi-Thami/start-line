@@ -173,6 +173,7 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
         {
             if (saved.Prescription is not null) return null;
             var plan = builder.BuildPlan(saved, await CoachCalls.ForAsync(db, saved.Id, cancellationToken), saved.Adjustments);
+            if (plan.IsAway(target)) return null;
             if (delivery.Kind == NotificationKind.FirstRun)
             {
                 // Still the plan's first run, and still tomorrow: a plan edited since it was queued says nothing stale.

@@ -23,7 +23,10 @@ export function calendarLinks(request: GeneratePlanRequest, units: Units, name: 
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(request)) {
     if (value === null || value === undefined) continue
-    if (Array.isArray(value)) value.forEach((v) => query.append(key, String(v)))
+    if (Array.isArray(value)) value.forEach((v, i) => {
+      if (typeof v === 'object' && v !== null) Object.entries(v).forEach(([part, inner]) => query.append(`${key}[${i}].${part}`, String(inner)))
+      else query.append(key, String(v))
+    })
     else query.append(key, String(value))
   }
   if (units === 'mi') query.append('units', 'mi')

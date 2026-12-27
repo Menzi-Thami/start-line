@@ -26,6 +26,7 @@ const WHY: Record<CoachReason, string> = {
   FasterThanPlanned: 'You ran your hard sessions faster than planned.',
   StrugglingTwice: 'That’s two tough weeks in a row, so the easier week comes now.',
   ThrivingTwice: 'That’s two strong weeks in a row.',
+  BackFromABreak: 'You were on a planned break, so nothing from it counts against you.',
   JustReplanned: 'You rebuilt your plan last week, so this week follows it as it is.',
   BuildingConsistency: 'Keep building consistency. Progression needs three strong weeks, complete logs and a positive recovery check.',
   RecoveryFatigue: 'You reported that you still feel tired, so recovery comes first.',

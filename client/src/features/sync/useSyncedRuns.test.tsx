@@ -5,7 +5,7 @@ import { AuthContext, type Auth } from '../../app/auth-context'
 import { api } from '../../lib/api-client'
 import type { ActivitySummary, PersonalBest, StravaStatus } from '../../lib/types'
 import { stravaOff } from '../../test/server'
-import { POLL_MS, VISIBLE_POLL_MS, forgetSyncedRuns, useSyncedRuns } from './useSyncedRuns'
+import { POLL_MS, VISIBLE_POLL_MS, forgetSyncedRuns, markArrivalSeen, useSyncedRuns } from './useSyncedRuns'
 
 const auth: Auth = { enabled: true, loading: false, account: { id: 'runner-a', name: 'Runner A', email: null }, error: null,
   signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn(), getToken: () => Promise.resolve('token-a') }
@@ -52,6 +52,25 @@ describe('recordings and automatic imports without a training plan', () => {
     vi.mocked(api.me.activities).mockResolvedValue([next, run])
     await act(async () => journal.result.current.reload())
     expect(journal.result.current.newArrival?.id).toBe(next.id)
+  })
+
+  it('never announces a run again after leaving the screen, or after the runner opened it', async () => {
+    vi.mocked(api.me.activities).mockResolvedValue([run])
+    const home = setup()
+    await settle()
+    expect(home.result.current.newArrival?.id).toBe(run.id)
+    home.rerender({ on: false })
+    home.rerender({ on: true })
+    await settle()
+    expect(home.result.current.newArrival).toBeNull()
+
+    // Opened straight from a phone notification: back on the list, it isn't news.
+    forgetSyncedRuns()
+    markArrivalSeen(run.id)
+    const list = setup()
+    await settle()
+    expect(list.result.current.runs).toEqual([run])
+    expect(list.result.current.newArrival).toBeNull()
   })
 
   it('loads recordings immediately and requests catch-up without waiting for status or loading bests', async () => {

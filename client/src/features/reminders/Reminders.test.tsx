@@ -329,6 +329,11 @@ describe('notification connection recovery', () => {
     expect(await screen.findByRole('button', { name: 'Repair notification connection' })).toBeEnabled()
     expect(browser.requestPermission).not.toHaveBeenCalled()
     expect(puts).toHaveLength(0)
+
+    // Someone who doesn't want it isn't asked again on every visit, for a week.
+    await userEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    expect(screen.queryByRole('region', { name: 'Notification connection' })).not.toBeInTheDocument()
+    expect(Date.parse(window.localStorage.getItem('taperday:reminder-repair-snoozed')!)).not.toBeNaN()
   })
 
   it.each(['missing', 'rotated'])('detects a %s subscription on return and repairs the owned device', async kind => {

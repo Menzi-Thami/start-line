@@ -34,7 +34,6 @@
 .workout-window-help { margin-top: var(--space-3); color: var(--ink-2); font-size: var(--text-sm); }
 .workout-window-help summary { padding-block: var(--space-2); }
 
-.session-purpose { color: var(--ink-2); margin-block: var(--space-2) var(--space-3); }
 .session-assessment-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-3); }
 .session-assessment-facts dt { color: var(--ink-2); font-size: var(--text-sm); }
 .session-assessment-facts dd { margin: var(--space-1) 0 0; font-weight: 600; overflow-wrap: anywhere; }

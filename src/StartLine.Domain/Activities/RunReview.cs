@@ -175,7 +175,7 @@ public sealed record RunReview(
         return null;
     }
 
-    private static DistanceFit DistanceFitOf(double plannedKm, double actualKm)
+    internal static DistanceFit DistanceFitOf(double plannedKm, double actualKm)
     {
         var tolerance = Math.Max(0.5, plannedKm * DistanceTolerance);
         return actualKm < plannedKm - tolerance ? DistanceFit.ShorterThanPlanned

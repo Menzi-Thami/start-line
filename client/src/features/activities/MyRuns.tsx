@@ -14,6 +14,7 @@ import { BulkSummary } from './BulkSummary'
 import { ExportGuide } from './ExportGuide'
 import { PhoneRunGuide } from './PhoneRunGuide'
 import { RunImportStatus } from './RunImportStatus'
+import { RATING_LABEL } from './run-rating'
 import { PaceGuide } from './PaceGuide'
 import { RunningTotals } from './RunningTotals'
 
@@ -308,6 +309,7 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
                 <span className="week-name">{run.plannedTitle ?? KIND_LABEL[run.kind]}</span>
                 <span className="tag">{run.source.kind === 'Strava' ? 'From Strava' : 'Uploaded recording'}</span>
                 <br />
+                {run.ratingLevel && run.ratingLevel !== 'NotRated' && <span className="tag">{RATING_LABEL[run.ratingLevel]}</span>}
                 {run.plannedSessionType && <RunTypeTag session={{ type: run.plannedSessionType, title: run.plannedTitle }} />}
                 <span className="run-feed-match field-help">{run.plannedTitle ? `Matched to your plan: ${run.plannedTitle}` : 'Not matched to a planned session'}</span>
                 <br />

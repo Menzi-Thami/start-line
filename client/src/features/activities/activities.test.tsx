@@ -43,6 +43,7 @@ const summaryOf = (run: Activity): ActivitySummary => ({
   pace: run.plan?.pace ?? null,
   averageHeartRate: run.averageHeartRate,
   source: run.source,
+  ratingLevel: run.rating?.level ?? null,
 })
 
 /** The runs API, insisting on the bearer token like the real one. */
@@ -248,13 +249,14 @@ describe('my runs', () => {
     expect(db.uploads.map((u) => u.files)).toEqual([2])
   })
 
-  it('lists runs newest first and opens one', async () => {
-    runsApi([longRun])
+  it('lists runs newest first with how each one went, and opens one', async () => {
+    runsApi([{ ...longRun, rating: { level: 'GoodRun', checks: [] } }])
     const user = renderApp('/?view=runs')
 
     const item = (await screen.findByText('Long run')).closest('li')!
     expect(within(item).getByText('15.4 km')).toBeInTheDocument()
     expect(within(item).getByText(/1:42:12 · 6:40\/km/)).toBeInTheDocument()
+    expect(within(item).getByText('Good run')).toBeInTheDocument()
     await user.click(within(item).getByRole('button', { name: /Run analysis/ }))
 
     expect(await screen.findByRole('heading', { name: 'Long run', level: 2 })).toBeInTheDocument()
@@ -315,7 +317,7 @@ describe('a run', () => {
     renderApp(`/?view=runs&run=${longRun.id}`)
 
     const card = (await screen.findByRole('heading', { name: 'Plan vs actual' })).closest('section')!
-    expect(screen.getByRole('region', { name: 'Session assessment' })).toHaveTextContent('Not enough data')
+    expect(screen.getByRole('region', { name: 'How it went' })).toHaveTextContent('doesn’t have enough detail to rate')
     expect(screen.queryByText('Long run, but quicker than long-run pace.')).not.toBeInTheDocument()
     expect(within(card).getByText('14 km at 7:21–8:10/km')).toBeInTheDocument()
     expect(within(card).getByText('15.4 km at 6:40/km')).toBeInTheDocument()
@@ -342,13 +344,13 @@ describe('a run', () => {
       purpose: 'Threshold', completion: 'PlannedVolumeRecorded', execution: 'WithinGuide',
       confidence: 'Estimated', alignment: 'Inferred', observedPaceSecondsPerKm: 370.2,
       guideFastestSecondsPerKm: 368, guideSlowestSecondsPerKm: 385, stages: [],
-    } }])
+    }, rating: { level: 'NailedIt', checks: [{ kind: 'Pace', result: 'Good', observed: 370.2, from: 368, to: 385, parts: 1, partsGood: 1 }] } }])
     renderApp(`/?view=runs&run=${tempo.id}`)
-    const assessment = await screen.findByRole('region', { name: 'Session assessment' })
-    expect(assessment).toHaveTextContent('Tempo / threshold')
+    const assessment = await screen.findByRole('region', { name: 'How it went' })
+    expect(assessment).toHaveTextContent('Nailed it')
+    expect(assessment).toHaveTextContent('6:10/km, on target for 6:08–6:25/km.')
     expect(assessment).toHaveTextContent('Within the pace guide')
     expect(assessment).toHaveTextContent('Estimated')
-    expect(assessment).toHaveTextContent('warm-up and recovery pace are not graded')
     expect(screen.queryByText('Tempo run started 14 s/km fast, then settled into range.')).not.toBeInTheDocument()
   })
 

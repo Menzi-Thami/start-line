@@ -18,6 +18,12 @@ public static class HeartRateZones
     /// <summary>Running a steady run with pace per beat dropping more than this from first half to second is worth a mention.</summary>
     public const double NotableDriftPercent = 5;
 
+    /// <summary>Easy running stays under about 76.5% of max heart rate: 150 for a max of 196.</summary>
+    public static int EasyLimit(int maxHeartRate) => (int)Math.Round(maxHeartRate * 0.765);
+
+    /// <summary>A long run gets 5 beats more than an easy one, because heart rate drifts up over the distance.</summary>
+    public static int LongRunLimit(int maxHeartRate) => EasyLimit(maxHeartRate) + 5;
+
     private static readonly int[] Bounds = [50, 60, 70, 80, 90, 101];
 
     public static IReadOnlyList<HeartRateZoneTime> TimeIn(IReadOnlyList<HeartRateTime> time, int maxHeartRate)

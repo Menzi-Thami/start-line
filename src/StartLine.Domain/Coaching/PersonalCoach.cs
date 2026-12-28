@@ -72,7 +72,7 @@ public sealed record PersonalCoachLimits(int EasyHeartRateCap, int LongRunHeartR
 {
     /// <summary>Easy at about 76.5% of max heart rate, long runs 5 beats more: 150 and 155 for a max of 196.</summary>
     public static PersonalCoachLimits FromMaxHeartRate(int maxHeartRate) =>
-        new((int)Math.Round(maxHeartRate * 0.765), (int)Math.Round(maxHeartRate * 0.765) + 5);
+        new(HeartRateZones.EasyLimit(maxHeartRate), HeartRateZones.LongRunLimit(maxHeartRate));
 }
 
 /// <param name="WeekStart">Monday of the week being reviewed.</param>

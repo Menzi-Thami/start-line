@@ -164,7 +164,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
           {run.source.addedAt ? ` · ${formatShortDay(run.source.addedAt)}` : ''}
         </p>
       )}
-      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} onOpenPlanDay={onOpenPlanDay} />
+      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
       {run.splits.length > 0 ? <details className="run-more">
         <summary>Splits and pace</summary>
         <PaceSplitsVisual splits={run.splits} units={units} />

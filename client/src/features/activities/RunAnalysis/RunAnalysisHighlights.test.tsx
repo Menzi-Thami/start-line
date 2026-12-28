@@ -27,7 +27,7 @@ describe('post-run analysis highlights', () => {
     const { rerender } = render(<PlanExecutionCard run={run} units="km" />)
     expect(screen.getByRole('heading', { name: 'Plan vs actual' })).toBeInTheDocument()
     expect(screen.getByText(/14 km at/)).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Session assessment' })).toHaveTextContent('Not enough data')
+    expect(screen.getByRole('region', { name: 'How it went' })).toHaveTextContent('doesn’t have enough detail to rate')
     expect(screen.queryByText(/kept easy|at the right effort|Target missed/)).not.toBeInTheDocument()
     rerender(<PlanExecutionCard run={{ ...run, plan: null }} units="km" />)
     expect(screen.queryByRole('heading', { name: 'Plan vs actual' })).not.toBeInTheDocument()
@@ -39,7 +39,7 @@ describe('post-run analysis highlights', () => {
       confidence: 'Estimated', alignment: 'WholeRecording', stages: [], observedPaceSecondsPerKm: null,
       guideFastestSecondsPerKm: null, guideSlowestSecondsPerKm: null,
     } }} units="km" />)
-    const assessment = screen.getByRole('region', { name: 'Session assessment' })
+    const assessment = screen.getByRole('region', { name: 'How it went' })
     expect(assessment).toHaveTextContent('Planned volume recorded')
     expect(assessment).toHaveTextContent('Check how it felt')
     expect(screen.queryByText(/at the right effort|kept easy|Target missed/)).not.toBeInTheDocument()

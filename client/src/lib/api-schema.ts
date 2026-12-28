@@ -6368,6 +6368,7 @@ export interface components {
             shoe?: null | components["schemas"]["ShoeRefDto"];
             workoutExecution?: null | components["schemas"]["WorkoutExecution"];
             sessionAssessment?: null | components["schemas"]["SessionAssessment"];
+            rating?: null | components["schemas"]["RunRating"];
         };
         /** @enum {unknown} */
         ActivityKind: "Run" | "TrailRun" | "TreadmillRun" | "Other";
@@ -6395,6 +6396,7 @@ export interface components {
             source: components["schemas"]["SourceDto"];
             shoe?: null | components["schemas"]["ShoeRefDto"];
             sessionAssessment?: null | components["schemas"]["SessionAssessment"];
+            ratingLevel?: null | components["schemas"]["RunRatingLevel"];
         };
         AddedDto: {
             /** Format: int32 */
@@ -8200,12 +8202,36 @@ export interface components {
             heartRateDriftPercent: null | number;
             heartRateDriftIsNotable: boolean;
         };
+        RunCheck: {
+            kind: components["schemas"]["RunCheckKind"];
+            result: components["schemas"]["RunCheckResult"];
+            /** Format: double */
+            observed: null | number;
+            /** Format: double */
+            from: null | number;
+            /** Format: double */
+            to: null | number;
+            /** Format: int32 */
+            parts?: null | number;
+            /** Format: int32 */
+            partsGood?: null | number;
+        };
+        /** @enum {unknown} */
+        RunCheckKind: "Distance" | "Pace" | "HeartRate" | "Steadiness";
+        /** @enum {unknown} */
+        RunCheckResult: "Good" | "Watch";
         RunDataDto: {
             sources: components["schemas"]["RunSourcesDto"];
             totals: components["schemas"]["TotalsBreakdownDto"][];
             missing: components["schemas"]["MissingDataDto"];
             syncIssues: components["schemas"]["SyncIssueDto"][];
         };
+        RunRating: {
+            level: components["schemas"]["RunRatingLevel"];
+            checks: components["schemas"]["RunCheck"][];
+        };
+        /** @enum {unknown} */
+        RunRatingLevel: "NailedIt" | "GoodRun" | "OffPlan" | "NotRated";
         RunnerDto: {
             /** Format: uuid */
             id: string;

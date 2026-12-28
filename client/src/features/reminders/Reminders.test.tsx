@@ -321,6 +321,16 @@ describe('notification connection recovery', () => {
     expect(rememberedDevice(auth.account?.id)).toBeNull()
   })
 
+  it('offers a repair on Home when a remembered phone loses its subscription', async () => {
+    const browser = pushCapableBrowser('granted', true)
+    rememberDevice(auth.account?.id, thisPhone)
+    browser.drop()
+    const { puts } = section({ ...available, devices: [thisPhone] }, true)
+    expect(await screen.findByRole('button', { name: 'Repair notification connection' })).toBeEnabled()
+    expect(browser.requestPermission).not.toHaveBeenCalled()
+    expect(puts).toHaveLength(0)
+  })
+
   it.each(['missing', 'rotated'])('detects a %s subscription on return and repairs the owned device', async kind => {
     const browser = pushCapableBrowser('granted', true)
     const { puts } = section({ ...available, devices: [thisPhone] })

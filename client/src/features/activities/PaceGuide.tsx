@@ -14,7 +14,7 @@ interface Props {
 
 export function PaceGuide(props: Props) {
   const [open, setOpen] = useState(false)
-  return <details className="disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="disclosure pace-guide" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Your paces</summary>
     {open && <Results {...props} />}
   </details>
@@ -59,14 +59,14 @@ function Results({ units, today, runs, revision }: Props) {
           </select>
         </label>
         <label className="field">Finish time
-          <input type="text" placeholder="25:32" value={time} maxLength={8}
+          <input type="text" placeholder="25:32" size={9} value={time} maxLength={8}
             onChange={event => { manual(); setTime(event.target.value) }} />
         </label>
       </div>
       <p className="field-help">Use mm:ss or h:mm:ss.</p>
       {time && !result && <p className="field-error">Check the distance and finish time.</p>}
     </>}
-    <div aria-live="polite">
+    <div className="pace-results" aria-live="polite">
       {result && <>
         <table className="calc-table">
           <caption>Training paces</caption>

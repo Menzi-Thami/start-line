@@ -38,6 +38,22 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe('recordings and automatic imports without a training plan', () => {
+  it('does not replay a recent import when navigating from Home to Runs', async () => {
+    vi.mocked(api.me.activities).mockResolvedValue([run])
+    const home = setup()
+    await settle()
+    expect(home.result.current.newArrival?.id).toBe(run.id)
+    act(() => home.result.current.dismissArrival())
+    home.unmount()
+    const journal = setup()
+    await settle()
+    expect(journal.result.current.newArrival).toBeNull()
+    const next = { ...run, id: 'another-run' }
+    vi.mocked(api.me.activities).mockResolvedValue([next, run])
+    await act(async () => journal.result.current.reload())
+    expect(journal.result.current.newArrival?.id).toBe(next.id)
+  })
+
   it('loads recordings immediately and requests catch-up without waiting for status or loading bests', async () => {
     const status = deferred<StravaStatus>()
     vi.mocked(api.me.strava.status).mockReturnValue(status.promise)

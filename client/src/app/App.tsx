@@ -42,6 +42,7 @@ import { useToday } from '../lib/useToday'
 import { readStravaCallback, STRAVA_CALLBACK_PATH } from '../features/sync/strava-callback'
 import { StravaWelcome } from '../features/sync/StravaWelcome'
 import { beginStravaWelcome, finishStravaWelcome, hasStravaWelcome } from '../features/sync/strava-welcome'
+import { RunArrivalNotice } from '../features/sync/RunArrivalNotice'
 import { useSyncedRuns } from '../features/sync/useSyncedRuns'
 import { api, ApiError, apiOrigin } from '../lib/api-client'
 import { calendarLinks, personalCalendarLinks } from '../lib/calendar-links'
@@ -1059,6 +1060,9 @@ export function App() {
         <RemindersSection key={state.runner.id} offer />
       )}
       <main id="main-content" tabIndex={-1} key={view} className={navigated ? 'view-enter' : undefined}>
+        {!gated && state.kind === 'ready' && (view === 'home' || view === 'build') && synced.newArrival && (
+          <RunArrivalNotice run={synced.newArrival} onOpen={showRun} dismiss={synced.dismissArrival} />
+        )}
         <OfflineRunDrafts activePlanId={view === 'home' ? ownPlan?.id : showPlan ? savedOnScreen : null} />
         <ScreenRecovery>
         <Suspense fallback={<RunnerLoading label="Opening your page…" compact />}>

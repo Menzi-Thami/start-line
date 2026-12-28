@@ -112,7 +112,7 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
   useEffect(() => {
     if (!enabled) return
     active.current = auth
-    previousIds.current = null
+    previousIds.current = new Set(empty(auth).runs?.map(run => run.id))
     seen.current = ''
     // Keep existing recordings usable immediately; status/catch-up must not block their first read.
     void loadRuns()
@@ -179,5 +179,8 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
     return () => window.clearInterval(timer)
   }, [enabled, pending, checkImports, loadRuns])
 
-  return { ...current, reload: loadRuns, refresh, dismissArrival: () => update({ newArrival: null }) }
+  const dismissArrival = useCallback(() => update({ newArrival: null }), [update])
+  const newArrival = current.newArrival && current.runs?.some(run => run.id === current.newArrival?.id)
+    ? current.newArrival : null
+  return { ...current, newArrival, reload: loadRuns, refresh, dismissArrival }
 }

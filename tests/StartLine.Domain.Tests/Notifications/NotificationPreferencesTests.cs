@@ -22,6 +22,18 @@ public sealed class NotificationPreferencesTests
         device.NextAllowed(new(2026, 10, 8, hour, minute, 0)).ShouldBe(new DateTime(2026, 10, day, expectedHour, expectedMinute, 0));
     }
 
+    [Theory]
+    [InlineData(NotificationKind.CoachReview, 11, 22, 11, 22)]      // Sunday evening: now
+    [InlineData(NotificationKind.CoachReview, 12, 0, 12, 6)]        // past midnight: in the morning
+    [InlineData(NotificationKind.CoachReview, 11, 5, 11, 6)]        // early on Sunday: quiet hours as usual
+    [InlineData(NotificationKind.TrainingReview, 11, 22, 12, 6)]    // everything else waits
+    public void Only_sunday_evenings_coach_review_goes_out_during_quiet_hours(NotificationKind kind, int day, int hour, int expectedDay, int expectedHour)
+    {
+        var device = Device();
+        device.SetNotificationPreferences(true, true, true, true, true, new(18, 0), new(22, 0), new(6, 0));
+        device.NextAllowed(new(2026, 10, day, hour, 0, 0), kind).ShouldBe(new DateTime(2026, 10, expectedDay, expectedHour, 0, 0));
+    }
+
     [Fact]
     public void Existing_devices_keep_congratulations_and_other_new_types_require_a_choice()
     {

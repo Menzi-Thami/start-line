@@ -259,7 +259,7 @@ public static class WeeklyPlanner
     private static bool LastLongRunWasQuality(WeeklyEvidence evidence)
     {
         var lastWeek = evidence.ForWeek.AddDays(-7);
-        return evidence.Plan.Sessions.Any(s => s.Date >= lastWeek && s.Date < evidence.ForWeek
+        return evidence.Written.Any(s => s.Date >= lastWeek && s.Date < evidence.ForWeek
             && s.Type is SessionType.LongRunFastFinish or SessionType.LongRunRacePace);
     }
 }

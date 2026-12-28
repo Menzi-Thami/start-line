@@ -937,7 +937,7 @@ export function App() {
   // On an automatic return visit, don't show step 2 of the race builder before checking whether
   // this runner already has a saved plan. An explicit builder action or shared link is unaffected.
   // A runner whose account has loaded and who has no current plan gets the builder straight away.
-  const awaitingSavedTraining = view === 'build' && !editing && !initial && !landed && !justSignedUp
+  const awaitingSavedTraining = plan.kind === 'idle' && view === 'build' && !editing && !initial && !landed && !justSignedUp
     && auth.enabled && (auth.loading || (auth.account !== null
       && (state.kind === 'loading' || state.kind === 'error'
         || (state.kind === 'ready' && currentPlan.current !== null && !currentPlan.failed))))
@@ -1235,11 +1235,7 @@ export function App() {
 
         {(view === 'build' || view === 'sign-up') && (
           <>
-            {/*
-              Signed in, the account still answering (the API or network may be slow): the page stays usable under one line, and
-              the runner's plan opens by itself once it's found. The builder runs ungated meanwhile, so the sign-up screen
-              never flashes past a returning runner.
-            */}
+            {/* Once a plan starts loading, its own progress and error UI take over. */}
             {awaitingSavedTraining && auth.loading && (
               <RunnerLoading label="Checking your session…" compact />
             )}

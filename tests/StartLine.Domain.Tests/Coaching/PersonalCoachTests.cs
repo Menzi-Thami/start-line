@@ -623,6 +623,24 @@ public class PersonalCoachTests
     }
 
     [Fact]
+    public void A_week_shared_by_two_plans_is_read_in_full_but_never_earns_quicker_paces_on_the_new_one()
+    {
+        var old = Plan();
+        var next = old with { Sessions = [.. old.Sessions.Where(s => s.Date > Week.AddDays(6))] };
+        var good = SundayReview(old, AsPlanned(load: 80));
+        PersonalWeekInput Input(bool changed) => new(Week, Week.AddDays(6), Race, next, [.. History(), .. AsPlanned(load: 80)], Recovery(), Limits,
+            new HashSet<DateOnly>(), good)
+        { PastSessions = [.. old.Sessions.Where(s => s.Date <= Week.AddDays(6))], PlanChanged = changed };
+
+        var review = PersonalCoach.Review(Input(changed: true));
+        review.Verdict.ShouldBe(PersonalVerdict.Progress);
+        review.Signals.RunsDone.ShouldBe(3);
+        review.Change.Kind.ShouldBe(CoachChangeKind.None);
+        PersonalCoach.ForDisplay(review, next).Signals.RunsMatched.ShouldBe(3);   // reading it later with the new plan keeps the matches
+        PersonalCoach.Review(Input(changed: false)).Change.Kind.ShouldBe(CoachChangeKind.Paces);
+    }
+
+    [Fact]
     public void Rating_on_pace_work_as_easier_than_planned_earns_the_pace_step_after_one_week()
     {
         var review = SundayReview(Plan(), AsPlanned(load: 80), feedback: [new PersonalFeedback(Week.AddDays(1), 5, false)]);

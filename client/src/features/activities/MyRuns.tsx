@@ -4,6 +4,7 @@ import './run-cards.css'
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { ScreenRecovery } from '../../app/ScreenRecovery'
+import { RunArrivalNotice } from '../sync/RunArrivalNotice'
 import { useSyncedRuns } from '../sync/useSyncedRuns'
 import { emptyProgress, uploadAll, type BulkProgress, type BulkResult } from '../../lib/bulk-upload'
 import { formatDate, formatDistance, formatDuration, formatPace, localToday, type Units } from '../../lib/format'
@@ -179,6 +180,7 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
         Runs
       </h2>
 
+      {imports.newArrival && !selectedId && <RunArrivalNotice run={imports.newArrival} onOpen={onOpen} dismiss={imports.dismissArrival} />}
       <RunImportStatus show="problems" status={imports.strava} error={imports.syncError} busy={imports.syncing} onCheck={() => void imports.refresh()} onConnect={onOpenConnections} />
       <div className="runs-add">
         <button type="button" className="button button-primary" aria-expanded={addOpen} aria-controls={`${ids}-add`} onClick={() => setAddOpen(!addOpen)}>

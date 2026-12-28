@@ -259,6 +259,20 @@ function DeviceRemindersSection({ offer }: { offer: boolean }) {
   }
 
   if (offer) {
+    // A previously enabled phone can lose its subscription while the app is closed.
+    // Keep repairs explicit and separate from the one-time invitation.
+    if (state.kind === 'ready' && state.device && !state.connected && support === 'supported') {
+      return <section className="section callout" aria-label="Notification connection">
+        {notificationsBlocked()
+          ? <p>Notifications are blocked on this device. Allow Taperday notifications in device settings.</p>
+          : <>
+            <p>This device’s notification connection needs attention.</p>
+            <button type="button" className="link-button" disabled={busy}
+              onClick={() => void turnOn(state.publicKey, true)}>Repair notification connection</button>
+          </>}
+        {message && <p role="alert">{message.text}</p>}
+      </section>
+    }
     if (dismissed || state.kind !== 'ready' || state.device || support === 'unsupported' || notificationsBlocked()) return null
     return (
       <section className="section callout" aria-label="Enable notifications">

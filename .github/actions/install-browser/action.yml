@@ -1,0 +1,35 @@
+name: Install a Playwright browser
+description: The browser and the system packages it needs, from the cache when this exact runner image has installed them before.
+
+inputs:
+  engine:
+    description: chromium, firefox or webkit
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Browsers are cached under the exact @playwright/test version in package-lock.json, and system packages also under the
+    # runner image they were chosen for: a new version of either starts afresh.
+    - name: Find the versions
+      id: versions
+      shell: bash
+      working-directory: client
+      run: |
+        version=$(jq -er '.packages["node_modules/@playwright/test"].version' package-lock.json)
+        echo "playwright=$version" >> "$GITHUB_OUTPUT"
+        echo "image=${ImageOS:-unknown}-${ImageVersion:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.playwright }}-${{ inputs.engine }}
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/browser-packages
+        key: browser-packages-${{ runner.arch }}-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.playwright }}-${{ inputs.engine }}
+    - name: Install ${{ inputs.engine }}
+      shell: bash
+      working-directory: client
+      env:
+        ENGINE: ${{ inputs.engine }}
+      run: bash ../scripts/install-browser.sh "$ENGINE"

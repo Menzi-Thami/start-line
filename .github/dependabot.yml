@@ -16,9 +16,9 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # 31.3.0 breaks file uploads and SVG in the tests.
+      # 31.2.0 and 31.3.0 break file uploads and SVG in the tests.
       - dependency-name: jsdom
-        versions: ['31.3.0']
+        versions: ['31.2.0', '31.3.0']
     groups:
       minor-and-patch:
         update-types: [minor, patch]

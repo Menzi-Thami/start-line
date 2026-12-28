@@ -48,6 +48,12 @@ public sealed record WeeklyEvidence(
 
     public int MaxHeartRate { get; init; } = 190;
 
+    /// <summary>What was planned before <see cref="ForWeek"/>, each day from the plan of that day. Null when there was only this plan.</summary>
+    public IReadOnlyList<PrivateSession>? PastSessions { get; init; }
+
+    /// <summary>The sessions to compare finished training with.</summary>
+    public IReadOnlyList<PrivateSession> Written => PastSessions ?? Plan.Sessions;
+
     public PrivateSession Race => Plan.Sessions.Single(s => s.Type == SessionType.Race);
 }
 
@@ -182,7 +188,7 @@ public static class WeeklyAssessments
         if (latest is { Verdict: PersonalVerdict.Ease })
             reasons.AddRange(latest.EaseSignals);
         var harder = evidence.Feedback.Count(f => f.Date >= evidence.ForWeek.AddDays(-7) && f.Effort is { } e
-            && evidence.Plan.Sessions.FirstOrDefault(s => s.Date == f.Date && s.Type != SessionType.Strength) is { } s && e >= s.TargetRpe + PersonalCoach.EffortMargin);
+            && evidence.Written.FirstOrDefault(s => s.Date == f.Date && s.Type != SessionType.Strength) is { } s && e >= s.TargetRpe + PersonalCoach.EffortMargin);
         if (harder >= PersonalCoach.HarderDays) reasons.Add($"{harder} runs last week felt harder than planned.");
         if (recovery.Count < MinimumRecoveryObservations && signals is null)
             return new RecoveryRead(RecoveryState.Unknown, recovery.Count, null, 0, null, null, reasons);

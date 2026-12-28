@@ -61,6 +61,13 @@ has synced, so a run that isn't in yet is never read as missed; Monday 00:00–1
 6. Queues a push (`NotificationKind.CoachReview`): "Your coach's week is ready", beginning with the current local day's
    workout kind and planned distance. Original workout text, paces, wider schedule and coaching evidence stay in the app.
    Home shows the review and its suggestion in "Your coach's week" (`GET /api/v1/me/personal-coach`).
+   On Sunday evening it's sent straight away, even during quiet hours: the runner is waiting for it. A review finished
+   after midnight waits for quiet hours to end, like every other notification.
+
+**When the runner changes plans**, each day is compared with the plan that was current when that day's first run started
+(`PlanHistory`): its sessions, and the check-ins logged on it. A plan counts from when it was saved until it was archived. The
+review then says the plan changed, and a week shared by two plans never earns quicker paces on the new one. Reviews
+themselves still belong to one plan: an earlier plan's reviews aren't shown or counted towards this plan's progress.
 
 If newer effort or pain feedback contradicts a pending faster-pace suggestion, its current display becomes **Review
 needed** and **Accept change** is withdrawn. **Keep my plan** remains available. The accept endpoint repeats this

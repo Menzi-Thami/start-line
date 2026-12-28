@@ -7345,6 +7345,8 @@ export interface components {
             proposal?: null | components["schemas"]["WeeklyProposal"];
             weeklyOutcome?: null | string;
             /** Format: date */
+            plannedFrom?: null | string;
+            /** Format: date */
             targetWeek?: string;
         };
         /** @enum {unknown} */

@@ -123,6 +123,7 @@ internal sealed partial class PersonalCoachRunner(
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeProviderExtensions.ZoneOf(runner.TimeZone)).Date);
         var sunday = week.AddDays(6);
 
+        var zone = TimeProviderExtensions.ZoneOf(runner.TimeZone);
         PersonalTrainingData? early = null;
         if (today == sunday)
         {
@@ -130,7 +131,8 @@ internal sealed partial class PersonalCoachRunner(
             // so a run that hasn't synced yet is never read as missed.
             if (await db.PersonalCoachWeeks.AsNoTracking().AnyAsync(w => w.RunnerId == runnerId && w.WeekStart == week, cancellationToken)) return false;
             early = await data.ReadAsync(week.AddDays(-28), sunday, cancellationToken);
-            var lastPlanned = saved.Prescription.Sessions.Where(s => s.Type != SessionType.Strength && s.Date >= week && s.Date <= sunday).Select(s => s.Date).DefaultIfEmpty().Max();
+            var weekHistory = await PlanHistory.LoadAsync(db, saved, week, zone, early.Originals, cancellationToken);
+            var lastPlanned = (weekHistory.Sessions(week, sunday) ?? saved.Prescription.Sessions).Where(s => s.Type != SessionType.Strength && s.Date >= week && s.Date <= sunday).Select(s => s.Date).DefaultIfEmpty().Max();
             if (lastPlanned != default && !early.Runs.Any(r => r.Date >= lastPlanned && r.Date <= sunday)) return false;
         }
 
@@ -147,16 +149,16 @@ internal sealed partial class PersonalCoachRunner(
 
         PersonalWeekReview review;
         PersonalTrainingData read;
+        PlanHistory history;
         try
         {
             read = early ?? await data.ReadAsync(week.AddDays(-28), sunday, cancellationToken);
+            history = await PlanHistory.LoadAsync(db, saved, week.AddDays(-28), zone, read.Originals, cancellationToken);
             var previous = await db.PersonalCoachWeeks.AsNoTracking()
                 .Where(w => w.RunnerId == runnerId && w.SavedPlanId == saved.Id && w.WeekStart == week.AddDays(-7) && w.Status == PersonalCoachWeekStatus.Done)
                 .Select(w => w.Review).SingleOrDefaultAsync(cancellationToken);
-            var feedback = await db.SessionCheckIns.AsNoTracking()
-                .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= week && c.Date <= sunday)
-                .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning, c.SessionType))
-                .ToListAsync(cancellationToken);
+            var feedback = (await FeedbackAsync(history, week, sunday, cancellationToken))
+                .Select(f => new PersonalFeedback(f.Date, f.Effort, f.Pain, f.SessionType)).ToList();
             var race = saved.Prescription.Sessions.Single(s => s.Type == SessionType.Race);
             var limits = PersonalCoachLimits.FromMaxHeartRate(runner.MaxHeartRate ?? settings.MaxHeartRate ?? DefaultMaxHeartRate);
             review = Domain.Coaching.PersonalCoach.Review(new PersonalWeekInput(week, today, race.Date, saved.Prescription,
@@ -164,10 +166,12 @@ internal sealed partial class PersonalCoachRunner(
             {
                 RaceKm = race.DistanceKm,
                 Feedback = feedback,
+                PastSessions = history.Sessions(week.AddDays(-28), sunday),
+                PlanChanged = history.ChangedBetween(week, sunday),
             });
 
             if (settings.WeeklyPlans)
-                review = await WeeklyPlanAsync(runner, saved, review, read, today, cancellationToken);
+                review = await WeeklyPlanAsync(runner, saved, history, review, read, today, cancellationToken);
             else if (previous is not null && pilot.Enabled && pilot.RunnerId == runnerId && saved.PilotConsent.AssistantAccess
                 && !Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.Prescription, feedback))
             {
@@ -226,14 +230,14 @@ internal sealed partial class PersonalCoachRunner(
         if (settings.WeeklyPlans)
         {
             foreach (var recording in read.Originals)
-                await KeepRecordingAsync(runnerId, saved.Id, week, recording, cancellationToken);
+                await KeepRecordingAsync(runnerId, saved.Id, week, recording, history, cancellationToken);
         }
         await TryNotifyAsync(runnerId, saved.Id, week, now, cancellationToken);
         return true;
     }
 
     private async Task KeepRecordingAsync(Guid runnerId, Guid planId, DateOnly week, Domain.Activities.ActivityRecording recording,
-        CancellationToken cancellationToken)
+        PlanHistory history, CancellationToken cancellationToken)
     {
         try
         {
@@ -246,7 +250,8 @@ internal sealed partial class PersonalCoachRunner(
             if (local < week || local >= week.AddDays(7)) return;
             var active = await store.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId && p.RunnerId == runnerId
                 && p.Status == SavedPlanStatus.Active, cancellationToken);
-            if (active?.Prescription is null || local < active.Inputs.PlanFrom || local > active.Inputs.RaceDate) return;
+            if (active?.Prescription is null || local > active.Inputs.RaceDate
+                || (local < active.Inputs.PlanFrom && !history.OnEarlierPlan(local))) return;
             await scope.ServiceProvider.GetRequiredService<ActivityImporter>().KeepAsync(owner, recording,
                 Domain.Activities.ActivityOrigin.Upload with { RecordedOnGarmin = true }, cancellationToken);
         }
@@ -267,28 +272,21 @@ internal sealed partial class PersonalCoachRunner(
     /// The coordinated weekly engine: five assessments, a rules proposal, and (only with the owner's assistant consent)
     /// a provider's candidate checked by the same rules. Any invalid candidate is dropped whole and the rules stand.
     /// </summary>
-    private async Task<PersonalWeekReview> WeeklyPlanAsync(Runner runner, SavedPlan saved, PersonalWeekReview review, PersonalTrainingData read,
-        DateOnly today, CancellationToken cancellationToken)
+    private async Task<PersonalWeekReview> WeeklyPlanAsync(Runner runner, SavedPlan saved, PlanHistory plans, PersonalWeekReview review,
+        PersonalTrainingData read, DateOnly today, CancellationToken cancellationToken)
     {
         var forWeek = review.TargetWeek;
         var history = await db.PersonalCoachWeeks.AsNoTracking()
             .Where(w => w.RunnerId == runner.Id && w.SavedPlanId == saved.Id && w.Status == PersonalCoachWeekStatus.Done && w.WeekStart < review.WeekStart)
             .OrderByDescending(w => w.WeekStart).Take(5).Select(w => w.Review).ToListAsync(cancellationToken);
-        var feedback = await db.SessionCheckIns.AsNoTracking()
-            .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= forWeek.AddDays(-14) && c.Date <= today)
-            .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning, c.SessionType)
-            {
-                Soreness = c.Soreness,
-                Ill = c.Ill,
-                Cramps = c.Cramps,
-            })
-            .ToListAsync(cancellationToken);
+        var feedback = await FeedbackAsync(plans, forWeek.AddDays(-14), today, cancellationToken);
         var blocked = ProtectedDates(saved);
         blocked.UnionWith(await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= today).Select(c => c.Date).ToListAsync(cancellationToken));
         var evidence = new WeeklyEvidence(today, forWeek, saved.Prescription!, [review, .. history.OfType<PersonalWeekReview>()], read.Runs, read.Recovery,
             feedback, blocked, (int)saved.Inputs.GoalTime.TotalSeconds)
         {
             MaxHeartRate = runner.MaxHeartRate ?? settings.MaxHeartRate ?? DefaultMaxHeartRate,
+            PastSessions = plans.Sessions(forWeek.AddDays(-35), forWeek.AddDays(-1)),
         };
         var assessment = WeeklyAssessments.Assess(evidence);
         var limits = WeeklyPlanner.Limits(evidence, assessment);
@@ -381,6 +379,22 @@ internal sealed partial class PersonalCoachRunner(
             Suggestion = CoachSuggestionStatus.Pending,
             Proposal = chosen,
         };
+    }
+
+    /// <summary>Check-ins for a span of days, each from the plan the runner was on that day.</summary>
+    private async Task<List<PersonalFeedback>> FeedbackAsync(PlanHistory plans, DateOnly first, DateOnly last, CancellationToken cancellationToken)
+    {
+        var ids = plans.PlanIds;
+        var checkIns = await db.SessionCheckIns.AsNoTracking()
+            .Where(c => ids.Contains(c.SavedPlanId) && !c.IsAdditional && c.Date >= first && c.Date <= last)
+            .ToListAsync(cancellationToken);
+        return [.. checkIns.Where(c => plans.On(c.Date).Id == c.SavedPlanId)
+            .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null, c.Pain == PainLevel.ChangedRunning, c.SessionType)
+            {
+                Soreness = c.Soreness,
+                Ill = c.Ill,
+                Cramps = c.Cramps,
+            })];
     }
 
     /// <summary>Dates the runner already changed themselves: the coach leaves those sessions alone.</summary>

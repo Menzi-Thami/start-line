@@ -31,3 +31,16 @@
 .run-filter-toggle { justify-self: start; }
 .runs-share, .runs-tools { margin-top: var(--space-5); }
 .runs-totals .home-tiles > :last-child { grid-column: auto; }
+
+.pace-guide { margin-block: var(--space-4); }
+.pace-guide .calc-tool { grid-template-columns: minmax(0, 1fr); padding-top: var(--space-3); }
+.pace-guide .field { min-width: 0; width: 100%; }
+.pace-guide .calc-row .field { flex: 1 1 8rem; }
+.pace-guide :is(input, select) { width: 100%; min-width: 0; font-size: 1rem; }
+.pace-results { width: 100%; }
+.pace-results .calc-table { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.pace-results caption { text-align: left; color: var(--muted); font-size: .85rem; padding-block: var(--space-3) var(--space-1); }
+.pace-results tr + tr { border-top: 1px solid var(--line); }
+.pace-results :is(th, td) { padding: var(--space-2) 0; }
+.pace-results th { font-weight: 500; padding-right: var(--space-2); }
+.pace-results td { text-align: right; color: var(--accent-strong); font-weight: 700; }

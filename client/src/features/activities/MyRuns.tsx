@@ -13,6 +13,7 @@ import { BulkSummary } from './BulkSummary'
 import { ExportGuide } from './ExportGuide'
 import { PhoneRunGuide } from './PhoneRunGuide'
 import { RunImportStatus } from './RunImportStatus'
+import { PaceGuide } from './PaceGuide'
 import { RunningTotals } from './RunningTotals'
 
 const MilestoneCards = lazy(() => import('../milestones/MilestoneCards').then((module) => ({ default: module.MilestoneCards })))
@@ -225,6 +226,7 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
         </section>
       </div>
 
+      <PaceGuide key={runnerId ?? auth.account?.id} units={units} today={today ?? localToday()} runs={imports.runs} revision={imports.revision} />
       {runnerId && list.kind === 'ready' && list.runs.length > 0 && <RunningTotals ownerId={runnerId} units={units} today={today ?? localToday()} runs={list.runs} />}
 
       {list.kind === 'ready' && imports.error && <div className="error-panel" role="alert">

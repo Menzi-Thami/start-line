@@ -68,4 +68,27 @@ public sealed class SessionAssessmentDtoTests
         detail.SessionAssessment.Completion.ShouldBe(SessionCompletion.Unknown);
         detail.SessionAssessment.Execution.ShouldBe(SessionExecution.NotAssessed);
     }
+
+    [Fact]
+    public void The_list_and_the_run_page_give_the_same_rating_and_heart_rate_needs_consent()
+    {
+        var guide = new PaceRange(Pace.FromSecondsPerKilometre(400), Pace.FromSecondsPerKilometre(460));
+        var planned = new PlannedSessionMatch("Synthetic plan", SessionType.Easy, "Easy", 5, 400, 460)
+        {
+            Steps = [new(StepKind.Run, DistanceKm: 5, Zone: PaceZone.Easy, Pace: guide)],
+        };
+        var start = new DateTimeOffset(2026, 12, 5, 6, 0, 0, TimeSpan.Zero);
+        var samples = Enumerable.Range(0, 3001).Select(i => new ActivitySample(TimeSpan.FromSeconds(i), i * 5000d / 3000, HeartRate: 170)).ToList();
+        var activity = Activity.Record(Guid.NewGuid(), new(start, ActivityKind.Run, samples, DeviceTotals.None), new(2026, 12, 5), [planned]);
+
+        var shown = ActivityDto.From(activity, new Dictionary<double, TimeSpan>(), 196);
+        shown.Rating!.Level.ShouldBe(RunRatingLevel.GoodRun);
+        shown.Rating.Checks.ShouldContain(c => c.Kind == RunCheckKind.HeartRate && c.Result == RunCheckResult.Watch);
+        ActivitySummaryDto.From(activity, null, 196).RatingLevel.ShouldBe(shown.Rating.Level);
+
+        var hidden = ActivityDto.From(activity, new Dictionary<double, TimeSpan>(), 196, showHeartRate: false);
+        hidden.Rating!.Level.ShouldBe(RunRatingLevel.NailedIt);
+        hidden.Rating.Checks.ShouldNotContain(c => c.Kind == RunCheckKind.HeartRate || c.Kind == RunCheckKind.Steadiness);
+        ActivitySummaryDto.From(activity, null, 196, showHeartRate: false).RatingLevel.ShouldBe(hidden.Rating.Level);
+    }
 }

@@ -15,6 +15,17 @@ function stage(number: number, kind: 'Run' | 'Recover', seconds: number, pace: n
     slowestSecondsPerKm: kind === 'Run' ? 280 : 480, inTargetShare: 0 }
 }
 
+/** The rating the API returns for each constructed run, with its evidence. */
+function ratingOf(scenario: Scenario) {
+  const distance = { kind: 'Distance', result: scenario === 'partial' ? 'Watch' : 'Good', observed: scenario === 'partial' ? 2.5 : 5, from: null, to: 5 }
+  const easy = (observed: number) => ({ kind: 'Pace', result: 'Good', observed, from: 420, to: null, parts: 1, partsGood: 1 })
+  if (scenario === 'easy-strides') return { level: 'NailedIt', checks: [distance, easy(438), { kind: 'HeartRate', result: 'Good', observed: 138, from: null, to: 150 }] }
+  if (scenario === 'easy-slow') return { level: 'NailedIt', checks: [distance, easy(520)] }
+  if (scenario === 'tempo-repeats') return { level: 'GoodRun', checks: [distance, { kind: 'Pace', result: 'Watch', observed: null, from: null, to: null, parts: 3, partsGood: 1 }] }
+  if (scenario === 'partial') return { level: 'OffPlan', checks: [distance, easy(480)] }
+  return { level: 'NotRated', checks: scenario === 'missing' || scenario === 'race' ? [] : [distance] }
+}
+
 /** Constructed measurements reproduce the failure shape, without importing any real runner's recording or identity. */
 function activity(scenario: Scenario) {
   const first = { ...stage(1, 'Run', 3.7 * 438, 438, 3700), fastestSecondsPerKm: 420, slowestSecondsPerKm: 470, inTargetShare: .9 }
@@ -61,9 +72,11 @@ function activity(scenario: Scenario) {
       distanceDifferenceKm: scenario === 'partial' ? -2.5 : 0, pace: 'NoTarget', judged: 'WholeRun', goalPaceSecondsPerKm: null },
     source: { kind: 'Strava', recordedOnGarmin: true, cachedUntil: '2026-10-21T08:00:00Z', fetchedAt: '2026-10-14T07:00:00Z', addedAt: '2026-10-14T07:00:00Z', viewUrl: null },
     workoutExecution: stages.length ? { stages } : null,
-    ...(scenario === 'legacy' ? {} : { sessionAssessment: assessment }),
+    ...(scenario === 'legacy' ? {} : { sessionAssessment: assessment, rating: ratingOf(scenario) }),
   }
 }
+
+const explain = (page: Page) => page.getByText('How this is worked out', { exact: true }).click()
 
 async function setup(page: Page, scenario: Scenario) {
   const run = activity(scenario)
@@ -94,9 +107,13 @@ for (const theme of ['light', 'dark'] as const) {
     await setup(page, 'easy-strides')
     await page.addInitScript(theme => localStorage.setItem('taperday:theme', theme), theme)
     await page.goto(fixture)
-    const assessment = page.getByRole('region', { name: 'Session assessment', exact: true })
+    const assessment = page.getByRole('region', { name: 'How it went', exact: true })
     const parts = page.getByRole('region', { name: 'Each part of the workout', exact: true })
     await expect(assessment).toBeVisible()
+    await expect(assessment.getByText('Nailed it', { exact: true })).toBeVisible()
+    await expect(assessment).toContainText('Kept easy, exactly as it should be.')
+    await expect(assessment).toContainText('138 on average, within your easy limit of 150.')
+    await explain(page)
     for (const label of ['Completion', 'Execution', 'Confidence']) await expect(assessment.getByText(label, { exact: true })).toBeVisible()
     await expect(assessment).toContainText('Planned volume recorded')
     await expect(assessment).toContainText('Within the pace guide')
@@ -114,7 +131,8 @@ for (const theme of ['light', 'dark'] as const) {
     for (const width of [320, 390, 820, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${theme} overflow at ${width}px`).toBeLessThanOrEqual(1)
-      await assessment.screenshot({ path: info.outputPath(`session-assessment-${theme}-${width}.png`) })
+      await assessment.screenshot({ path: info.outputPath(`run-rating-${theme}-${width}.png`) })
+      expect((await new AxeBuilder({ page }).include('.run-rating').analyze()).violations).toEqual([])
     }
   })
 }
@@ -124,9 +142,10 @@ for (const theme of ['light', 'dark'] as const) {
     await setup(page, 'tempo-repeats')
     await page.addInitScript(theme => localStorage.setItem('taperday:theme', theme), theme)
     await page.goto(fixture)
-    const assessment = page.getByRole('region', { name: 'Session assessment', exact: true })
+    const assessment = page.getByRole('region', { name: 'How it went', exact: true })
     const parts = page.getByRole('region', { name: 'Each part of the workout', exact: true })
-    await expect(assessment).toContainText('Tempo / threshold')
+    await expect(assessment.getByText('Good run', { exact: true })).toBeVisible()
+    await expect(assessment).toContainText('1 of 3 parts on pace.')
     await expect(assessment).toContainText('Check how it felt')
     await expect(assessment).toContainText('Estimated')
     await expect(parts.getByText('5:35–5:50/km', { exact: true })).toHaveCount(3)
@@ -169,12 +188,16 @@ for (const scenario of ['easy-slow', 'intervals', 'hills', 'progression', 'race'
   test(`${scenario} keeps completion, execution and confidence separate @phone`, async ({ page }) => {
     await setup(page, scenario)
     await page.goto(fixture)
-    const assessment = page.getByRole('region', { name: 'Session assessment', exact: true })
+    const assessment = page.getByRole('region', { name: 'How it went', exact: true })
     await expect(assessment).toBeVisible()
+    const words = { 'easy-slow': 'Nailed it', partial: 'Off plan', missing: 'An extra run', race: 'Races aren’t rated', hills: 'Hills go by effort', intervals: 'enough detail', progression: 'enough detail' }
+    await expect(assessment).toContainText(words[scenario])
+    if (scenario === 'missing') return
+    await explain(page)
     for (const label of ['Completion', 'Execution', 'Confidence']) await expect(assessment.getByText(label, { exact: true })).toBeVisible()
-    await expect(assessment).toContainText(scenario === 'partial' ? 'Less than planned' : scenario === 'missing' ? 'Not assessed' : 'Planned volume recorded')
+    await expect(assessment).toContainText(scenario === 'partial' ? 'Less than planned' : 'Planned volume recorded')
     await expect(assessment).toContainText(scenario === 'easy-slow' ? 'Within the pace guide' : scenario === 'hills' ? 'Check how it felt' : 'Not assessed')
-    await expect(assessment).toContainText(scenario === 'missing' ? 'Not enough data' : ['intervals', 'hills', 'progression'].includes(scenario) ? 'Estimated' : 'Recorded')
+    await expect(assessment).toContainText(['intervals', 'hills', 'progression'].includes(scenario) ? 'Estimated' : 'Recorded')
     await expect(page.getByText(/Target missed|Too slow|Too fast/, { exact: false })).toHaveCount(0)
   })
 }
@@ -182,7 +205,7 @@ for (const scenario of ['easy-slow', 'intervals', 'hills', 'progression', 'race'
 test('failed reload and account switch never turn unavailable assessment into a green result @phone', async ({ page }) => {
   const state = await setup(page, 'easy-strides')
   await page.goto(fixture)
-  const assessment = page.getByRole('region', { name: 'Session assessment', exact: true })
+  const assessment = page.getByRole('region', { name: 'How it went', exact: true })
   await expect(assessment).toBeVisible()
   state.fail(true)
   await page.reload()

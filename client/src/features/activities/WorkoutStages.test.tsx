@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { SessionAssessment, WorkoutExecution } from '../../lib/types'
 import { WorkoutStages } from './WorkoutStages'
-import { SessionAssessmentCard } from './SessionAssessmentCard'
 
 type Stage = WorkoutExecution['stages'][number]
 type StageAssessment = SessionAssessment['stages'][number]
@@ -46,9 +45,7 @@ describe('session-specific workout evidence', () => {
       scored.push({ number, purpose: 'Stride', observation: 'NotPaceAssessed', confidence: 'Estimated' },
         { number: number + 1, purpose: 'Recovery', observation: 'NotPaceAssessed', confidence: 'Estimated' })
     }
-    render(<><SessionAssessmentCard assessment={assessment({ stages: scored })} units="km" /><WorkoutStages units="km" assessment={assessment({ stages: scored })} execution={{ stages }} /></>)
-    expect(screen.getByText('Within the pace guide')).toBeVisible()
-    expect(screen.getByText('Planned volume recorded')).toBeVisible()
+    render(<WorkoutStages units="km" assessment={assessment({ stages: scored })} execution={{ stages }} />)
     expect(screen.getAllByText('Stride')).toHaveLength(6)
     expect(screen.getAllByText('Relaxed effort')).toHaveLength(6)
     expect(screen.getAllByText('Walk or jog')).toHaveLength(6)
@@ -56,22 +53,6 @@ describe('session-specific workout evidence', () => {
     expect(screen.queryByRole('img', { name: /window pace/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Target missed')).not.toBeInTheDocument()
     expect(screen.queryByText('4/13')).not.toBeInTheDocument()
-  })
-
-  it.each(['Hills', 'Intervals', 'Progression', 'Race'] as const)('keeps %s uncertainty distinct from completion', purpose => {
-    render(<SessionAssessmentCard assessment={assessment({ purpose, execution: 'NotAssessed', confidence: 'Unknown', alignment: 'Unavailable' })} units="km" />)
-    expect(screen.getByText('Planned volume recorded')).toBeVisible()
-    expect(screen.getByText('Not assessed')).toBeVisible()
-    expect(screen.getByText('Not enough data')).toBeVisible()
-    expect(screen.queryByText(/Workout hit|Target missed/)).not.toBeInTheDocument()
-  })
-
-  it('explains easy effort without praising a slower pace as proof that the run was easy', () => {
-    render(<SessionAssessmentCard assessment={assessment({ purpose: 'Easy', execution: 'NeedsRunnerCheck' })} units="mi" />)
-    expect(screen.getByText('Check how it felt')).toBeVisible()
-    expect(screen.getByText(/check your breathing and how it felt/)).toBeVisible()
-    expect(screen.getByText(/Observed pace.*\/mi/)).toBeVisible()
-    expect(screen.queryByText(/kept easy|Workout hit/)).not.toBeInTheDocument()
   })
 
   it('shows each sustained work rep against its frozen guide as an estimate, keeping recovery ungraded', () => {
@@ -140,12 +121,5 @@ describe('session-specific workout evidence', () => {
   it('says when the recording has no stage detail', () => {
     render(<WorkoutStages units="mi" />)
     expect(screen.getByText(/can’t be split into the workout’s parts/)).toBeVisible()
-  })
-
-  it('labels a race elapsed reference separately from moving pace and official results', () => {
-    render(<SessionAssessmentCard assessment={assessment({ purpose: 'Race', alignment: 'WholeRecording' })} units="km" />)
-    expect(screen.getByText(/Elapsed average pace, including stops/)).toBeVisible()
-    expect(screen.getByText(/does not establish an official finish result/)).toBeVisible()
-    expect(screen.queryByText(/estimated section/)).not.toBeInTheDocument()
   })
 })

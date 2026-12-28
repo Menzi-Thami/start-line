@@ -20,17 +20,19 @@ public sealed record ActivitySummaryDto(
     int? AverageHeartRate,
     SourceDto Source,
     Shoes.ShoeRefDto? Shoe = null,
-    SessionAssessment? SessionAssessment = null)
+    SessionAssessment? SessionAssessment = null,
+    RunRatingLevel? RatingLevel = null)
 {
     public static ActivitySummaryDto From(Activity a) => From(a, null);
 
-    public static ActivitySummaryDto From(Activity a, Shoes.ShoeRefDto? shoe)
+    public static ActivitySummaryDto From(Activity a, Shoes.ShoeRefDto? shoe, int? runnerMaxHeartRate = null, bool showHeartRate = true)
     {
         ArgumentNullException.ThrowIfNull(a);
+        var assessment = Domain.Activities.SessionAssessment.Assess(a);
         return new(a.Id, a.StartedAt, a.LocalDate, a.Kind, Round(a.DistanceKm, 2), Math.Round(a.MovingTime.TotalSeconds),
             Round(a.PaceSecondsPerKm, 1), a.PlannedSession?.Title, a.PlannedSession?.SessionType,
             a.PlannedSession is null ? null : PaceVerdict.NoTarget,
-            a.AverageHeartRate, SourceDto.From(a), shoe, Domain.Activities.SessionAssessment.Assess(a));
+            a.AverageHeartRate, SourceDto.From(a), shoe, assessment, RunRating.Rate(a, assessment, runnerMaxHeartRate, showHeartRate).Level);
     }
 
     internal static double Round(double value, int digits) => Math.Round(value, digits, MidpointRounding.AwayFromZero);
@@ -64,7 +66,8 @@ public sealed record ActivityDto(
     SourceDto Source,
     Shoes.ShoeRefDto? Shoe = null,
     WorkoutExecution? WorkoutExecution = null,
-    SessionAssessment? SessionAssessment = null)
+    SessionAssessment? SessionAssessment = null,
+    RunRating? Rating = null)
 {
     /// <param name="bestFromOtherRuns">The runner's fastest time per standard distance across their other runs.</param>
     /// <param name="runnerMaxHeartRate">The max heart rate the runner set, or null: no zones without it.</param>
@@ -79,6 +82,7 @@ public sealed record ActivityDto(
         var quickest = review.QuickestSplit;
         var hardest = review.HardestSplit;
         var isRace = a.PlannedSession?.SessionType == SessionType.Race;
+        var assessment = Domain.Activities.SessionAssessment.Assess(a);
         var dto = new ActivityDto(
             a.Id,
             a.StartedAt,
@@ -103,7 +107,8 @@ public sealed record ActivityDto(
             SourceDto.From(a),
             shoe,
             a.WorkoutExecution,
-            Domain.Activities.SessionAssessment.Assess(a));
+            assessment,
+            RunRating.Rate(a, assessment, runnerMaxHeartRate, showHeartRate));
         return showHeartRate
             ? dto
             : dto with

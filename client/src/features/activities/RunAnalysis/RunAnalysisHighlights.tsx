@@ -3,7 +3,7 @@ import { Runner } from '../../shared/Runner'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
 import type { Activity, Split } from '../../../lib/types'
 import { actualLine, distanceDifference, plannedLine } from '../activity-copy'
-import { SessionAssessmentCard } from '../SessionAssessmentCard'
+import { RunRatingCard } from '../RunRatingCard'
 import './run-analysis-highlights.css'
 
 /** Presentation-only run analysis. Never substitutes mock data for recorded activity. */
@@ -31,16 +31,17 @@ export function RunSummaryHero({ run, units }: { run: Activity; units: Units }) 
   )
 }
 
-export function PlanExecutionCard({ run, units, onOpenPlanDay }: {
+export function PlanExecutionCard({ run, units, onOpenPlanDay, onOpenAccount }: {
   run: Activity
   units: Units
   onOpenPlanDay?: (date: string) => void
+  onOpenAccount?: () => void
 }) {
-  const assessment = run.sessionAssessment
-  if (!run.plan) return assessment ? <SessionAssessmentCard assessment={assessment} units={units} /> : null
+  const rating = <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />
+  if (!run.plan) return rating
   return (
     <>
-    <SessionAssessmentCard assessment={assessment} units={units} />
+    {rating}
     <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
       <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">Plan vs actual</h3></div>
       <div className="ra-plan-grid">

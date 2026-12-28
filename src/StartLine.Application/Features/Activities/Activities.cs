@@ -110,9 +110,9 @@ internal sealed class ListMyActivitiesHandler(IApplicationDbContext db, CurrentR
         var ambiguousDays = activities.GroupBy(a => a.LocalDate).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         return [.. activities.Select(a =>
         {
-            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id));
+            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent);
             return ambiguousDays.Contains(a.LocalDate)
-                ? summary with { SessionAssessment = SessionAssessment.Assess(a, allowWindows: false) } : summary;
+                ? summary with { SessionAssessment = SessionAssessment.Assess(a, allowWindows: false), RatingLevel = RunRatingLevel.NotRated } : summary;
         })];
     }
 }
@@ -207,6 +207,8 @@ internal static class WorkoutEvidenceVisibility
         if (result.SessionAssessment is null) return result;
         var anotherRun = await db.Activities.Visible(now).AnyAsync(other => other.RunnerId == activity.RunnerId
             && other.LocalDate == activity.LocalDate && other.Id != activity.Id, cancellationToken);
-        return anotherRun ? result with { WorkoutExecution = null, SessionAssessment = SessionAssessment.Assess(activity, allowWindows: false) } : result;
+        if (!anotherRun) return result;
+        var unassessed = SessionAssessment.Assess(activity, allowWindows: false);
+        return result with { WorkoutExecution = null, SessionAssessment = unassessed, Rating = RunRating.Rate(activity, unassessed, null) };
     }
 }

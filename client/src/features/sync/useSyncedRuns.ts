@@ -73,7 +73,7 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
       if (active.current !== auth || mine !== reads.current) return
       const arrival = findNewStravaArrival(previousIds.current, runs)
       previousIds.current = new Set(runs.map(run => run.id))
-      update({ runs, ...(bests ? { bests } : {}), error: null, loading: false, newArrival: arrival }, true)
+      update({ runs, ...(bests ? { bests } : {}), error: null, loading: false, ...(arrival ? { newArrival: arrival } : {}) }, true)
     } catch (error) {
       if (active.current === auth && mine === reads.current) {
         update({ error: error instanceof Error ? error.message : 'Your runs could not load. Please try again.', loading: false })
@@ -180,5 +180,7 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
   }, [enabled, pending, checkImports, loadRuns])
 
   const dismissArrival = useCallback(() => update({ newArrival: null }), [update])
-  return { ...current, reload: loadRuns, refresh, dismissArrival }
+  const newArrival = current.newArrival && current.runs?.some(run => run.id === current.newArrival?.id)
+    ? current.newArrival : null
+  return { ...current, newArrival, reload: loadRuns, refresh, dismissArrival }
 }

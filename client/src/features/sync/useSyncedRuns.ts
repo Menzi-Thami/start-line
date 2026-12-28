@@ -26,7 +26,10 @@ interface Snapshot {
  */
 let lastKnown: { owner: string; runs: ActivitySummary[]; bests?: PersonalBest[]; strava?: StravaStatus } | null = null
 /** For sign-out and tests. */
-export function forgetSyncedRuns() { lastKnown = null }
+export function forgetSyncedRuns() { lastKnown = null; toldAbout.clear() }
+/** Runs this visit has already announced, or the runner has already opened. In memory only, like the recordings. */
+const toldAbout = new Set<string>()
+export function markArrivalSeen(id: string) { toldAbout.add(id) }
 const ownerKey = (auth: Auth) => auth.account?.id ?? null
 const unexpired = (runs: ActivitySummary[]) => runs.filter(run => run.source.kind !== 'Strava' || !run.source.cachedUntil || Date.parse(run.source.cachedUntil) > Date.now())
 const empty = (owner: Auth): Snapshot => {
@@ -50,6 +53,7 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
   const previousIds = useRef<Set<string> | null>(null)
   const seen = useRef('')
   const current = loaded.owner === auth ? loaded : empty(auth)
+  const announced = useRef<string | null>(null)
   const update = useCallback((part: Partial<Snapshot>, recordingsChanged = false) => {
     if (active.current !== auth) return
     setLoaded(previous => {
@@ -124,6 +128,8 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       active.current = null
+      // Leaving a screen that showed the notice is enough: coming back mustn't announce the same run again.
+      if (announced.current) markArrivalSeen(announced.current)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [enabled, auth, loadRuns, checkImports, refresh])
@@ -179,8 +185,12 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
     return () => window.clearInterval(timer)
   }, [enabled, pending, checkImports, loadRuns])
 
-  const dismissArrival = useCallback(() => update({ newArrival: null }), [update])
-  const newArrival = current.newArrival && current.runs?.some(run => run.id === current.newArrival?.id)
-    ? current.newArrival : null
+  const dismissArrival = useCallback(() => {
+    if (announced.current) markArrivalSeen(announced.current)
+    update({ newArrival: null })
+  }, [update])
+  const newArrival = current.newArrival && !toldAbout.has(current.newArrival.id)
+    && current.runs?.some(run => run.id === current.newArrival?.id) ? current.newArrival : null
+  useEffect(() => { announced.current = newArrival?.id ?? null }, [newArrival?.id])
   return { ...current, newArrival, reload: loadRuns, refresh, dismissArrival }
 }

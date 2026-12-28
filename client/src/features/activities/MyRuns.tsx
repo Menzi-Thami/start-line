@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { ScreenRecovery } from '../../app/ScreenRecovery'
 import { RunArrivalNotice } from '../sync/RunArrivalNotice'
-import { useSyncedRuns } from '../sync/useSyncedRuns'
+import { markArrivalSeen, useSyncedRuns } from '../sync/useSyncedRuns'
 import { emptyProgress, uploadAll, type BulkProgress, type BulkResult } from '../../lib/bulk-upload'
 import { formatDate, formatDistance, formatDuration, formatPace, localToday, type Units } from '../../lib/format'
 import type { Activity, ActivitySummary } from '../../lib/types'
@@ -93,6 +93,8 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
   const setAddOpen = addRuns?.onChange ?? setLocalAddOpen
   const auth = useAuth()
   const imports = useSyncedRuns(true, false)
+  // Opened from a notification or the list: the runner has seen it, so going back mustn't announce it.
+  useEffect(() => { if (selectedId) markArrivalSeen(selectedId) }, [selectedId])
   const list: ListState = imports.runs ? { kind: 'ready', runs: imports.runs }
     : imports.error ? { kind: 'error', message: imports.error } : { kind: 'loading' }
   const fetchRuns = imports.reload

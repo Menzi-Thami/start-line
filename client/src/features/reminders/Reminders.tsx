@@ -18,6 +18,18 @@ const EXISTING_PREFERENCES: NotificationPreferences = {
 
 // Home offers reminders once: "Not now" is remembered on this device, and Account keeps the setting.
 const OFFER_DISMISSED_KEY = 'taperday:reminder-offer-dismissed'
+const REPAIR_SNOOZED_KEY = 'taperday:reminder-repair-snoozed'
+const REPAIR_SNOOZE_MS = 7 * 24 * 60 * 60_000
+
+/** "Not now" on the Home repair lasts a week. Account always offers it. */
+function repairSnoozed(): boolean {
+  try {
+    const at = Date.parse(window.localStorage.getItem(REPAIR_SNOOZED_KEY) ?? '')
+    return Number.isFinite(at) && Date.now() - at < REPAIR_SNOOZE_MS
+  } catch {
+    return false
+  }
+}
 const offerDismissed = () => {
   try {
     return window.localStorage.getItem(OFFER_DISMISSED_KEY) !== null
@@ -63,6 +75,7 @@ function DeviceRemindersSection({ offer }: { offer: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'done' | 'error'; text: string } | null>(null)
   const [dismissed, setDismissed] = useState(offerDismissed)
+  const [snoozed, setSnoozed] = useState(repairSnoozed)
   const dismiss = () => {
     try {
       window.localStorage.setItem(OFFER_DISMISSED_KEY, new Date().toISOString())
@@ -262,6 +275,7 @@ function DeviceRemindersSection({ offer }: { offer: boolean }) {
     // A previously enabled phone can lose its subscription while the app is closed.
     // Keep repairs explicit and separate from the one-time invitation.
     if (state.kind === 'ready' && state.device && !state.connected && support === 'supported') {
+      if (snoozed) return null
       return <section className="section callout" aria-label="Notification connection">
         {notificationsBlocked()
           ? <p>Notifications are blocked on this device. Allow Taperday notifications in device settings.</p>
@@ -270,6 +284,10 @@ function DeviceRemindersSection({ offer }: { offer: boolean }) {
             <button type="button" className="link-button" disabled={busy}
               onClick={() => void turnOn(state.publicKey, true)}>Repair notification connection</button>
           </>}
+        <button type="button" className="link-button" disabled={busy} onClick={() => {
+          setSnoozed(true)
+          try { window.localStorage.setItem(REPAIR_SNOOZED_KEY, new Date().toISOString()) } catch { /* hidden for this visit */ }
+        }}>Not now</button>
         {message && <p role="alert">{message.text}</p>}
       </section>
     }

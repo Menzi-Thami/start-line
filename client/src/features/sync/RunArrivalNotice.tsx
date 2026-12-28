@@ -22,7 +22,7 @@ export function RunArrivalNotice({ run, onOpen, dismiss }: {
 
   return <aside className="panel" aria-label="New run" style={{
     position: 'fixed', insetInline: '1rem', top: 'calc(env(safe-area-inset-top, 0px) + 1rem)',
-    zIndex: 60, maxWidth: '28rem', marginInline: 'auto', background: 'var(--surface)',
+    zIndex: 80, maxWidth: '28rem', marginInline: 'auto', background: 'var(--surface)',
     border: '1px solid var(--line)', boxShadow: '0 8px 30px #0003', padding: '1rem',
   }}>
     <strong role="status">Your Strava run is ready.</strong>

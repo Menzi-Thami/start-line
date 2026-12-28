@@ -11,6 +11,14 @@ const shot = (name: string) => fileURLToPath(new URL(`../../docs/qa/2026-11-14/f
 const open = (page: Page, scene: string, today: string, extra = '') => page.goto(`${FIXTURE}?scene=${scene}&today=${today}${extra}`)
 const theme = (page: Page, value: 'light' | 'dark') => page.evaluate((t) => { document.documentElement.dataset.theme = t }, value)
 
+/** The film opens just after the page loads: an Escape pressed before then closes nothing, and the film covers the page. */
+async function closeFilm(page: Page) {
+  const film = page.getByRole('dialog')
+  await expect(film).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(film).toBeHidden()
+}
+
 async function noSideScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 }
@@ -47,7 +55,7 @@ test.describe('finish line journey', () => {
     await expect(film).toBeVisible()
     await expect(film.getByText('1:52:10')).toBeVisible()
     await page.screenshot({ path: shot('05-race-celebration-phone-light') })
-    await page.keyboard.press('Escape')
+    await closeFilm(page)
     await expect(film).toBeHidden()
     await expect(page.locator('.race-result-event')).toHaveText('Hoka Half Marathon')
     await expect(page.getByRole('heading', { name: 'Finished in 1:52:10' })).toBeVisible()
@@ -207,7 +215,7 @@ test.describe('finish line journey', () => {
       }, configurable: true })
     })
     await open(page, 'training-complete', '2026-11-14')
-    await page.keyboard.press('Escape')
+    await closeFilm(page)
     await page.getByRole('button', { name: 'Share my story' }).click()
     await expect(page.getByRole('status')).toHaveText('Shared.')
     expect(await page.evaluate(() => Reflect.get(window, 'sharedCard'))).toEqual({ name: 'taperday-training-story.png', type: 'image/png', width: 1080, height: 1920 })
@@ -286,7 +294,7 @@ test.describe('finish line journey', () => {
 
   test('share card downloads as a picture', async ({ page }) => {
     await open(page, 'training-complete', '2026-11-14')
-    await page.keyboard.press('Escape')
+    await closeFilm(page)
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Save story card' }).click()
     expect((await download).suggestedFilename()).toBe('taperday-training-story.png')
@@ -300,7 +308,7 @@ test.describe('finish line journey', () => {
         for (const [scene, today] of [['training-complete', '2026-11-14'], ['recovery', '2026-11-18'], ['journey', '2026-11-26']] as const) {
           await open(page, scene, today)
           await theme(page, mode)
-          if (scene === 'training-complete') await page.keyboard.press('Escape')
+          if (scene === 'training-complete') await closeFilm(page)
           await expect(page.locator('main')).not.toBeEmpty()
           if (scene === 'journey') await expect(page.getByText('Every finish is a beginning.')).toBeVisible()
           await noSideScroll(page)

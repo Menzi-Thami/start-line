@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { accountsOff, AuthContext } from '../../app/auth-context'
@@ -44,5 +44,8 @@ it('loads on demand and drops the previous account’s result immediately', asyn
   await user.click(screen.getByText('Your paces'))
   expect(await screen.findByText('8:13/mi')).toBeInTheDocument()
   rerender(panel('two'))
+  expect(screen.queryByText('8:13/mi')).not.toBeInTheDocument()
+  await act(async () => { await get.mock.results[1]?.value })
+  expect(get).toHaveBeenCalledTimes(2)
   expect(screen.queryByText('8:13/mi')).not.toBeInTheDocument()
 })

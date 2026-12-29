@@ -106,16 +106,22 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
               </h4>
               <ul>
                 <li>
-                  {proposal.review.runsCompleted} of {proposal.review.runsPlanned} planned runs logged · {proposal.review.skipped} skipped ·{' '}
-                  {proposal.review.missingCheckIns} without a log
+                  {proposal.review.runsCompleted} of {proposal.review.runsPlanned} planned runs logged
+                  {proposal.review.skipped > 0 && <> · {proposal.review.skipped} skipped</>}
+                  {proposal.review.missingCheckIns > 0 && <> · {proposal.review.missingCheckIns} without a log</>}
+                  {proposal.review.substitutions > 0 && <> · {count(proposal.review.substitutions, 'substitution')}</>}
                 </li>
                 <li>
-                  {formatDistance(proposal.review.reportedKm, units)} reported · {formatDistance(proposal.review.plannedKm, units)}{' '}
-                  prescribed
+                  {formatDistance(proposal.review.plannedKm, units)} planned
+                  {proposal.review.reportedKm > 0 && <> · {formatDistance(proposal.review.reportedKm, units)} reported{proposal.review.unknownDistances > 0 && ' so far'}</>}
                 </li>
-                <li>
-                  {count(proposal.review.substitutions, 'substitution')} · {count(proposal.review.unknownDistances, 'run')} without a reported distance
-                </li>
+                {proposal.review.unknownDistances > 0 && (
+                  <li>
+                    {proposal.review.reportedKm > 0
+                      ? `The reported distance excludes ${count(proposal.review.unknownDistances, 'run')} logged without a distance.`
+                      : 'Your check-ins count even without distances. Your actual weekly distance is unknown.'}
+                  </li>
+                )}
                 {proposal.review.durability && <li>{ENDURANCE[proposal.review.durability]}</li>}
                 {proposal.review.recoveryFromCheckIn && (
                   <li>

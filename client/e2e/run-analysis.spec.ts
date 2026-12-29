@@ -32,7 +32,7 @@ for (const theme of ['light', 'dark'] as const) {
       await full.screenshot({ path: info.outputPath(`full-${theme}-${width}.png`) })
     }
     expect((await new AxeBuilder({ page }).include('.race-review').include('.run-analysis').analyze()).violations).toEqual([])
-    await card.getByRole('button', { name: 'I finished' }).click()
+    await card.getByRole('button', { name: 'I finished', exact: true }).click()
     await expect(card.getByText(/You finished\. Your watch recorded 20\.3 km of it/)).toBeVisible()
   })
 }

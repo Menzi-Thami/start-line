@@ -105,6 +105,18 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
         (await client.PostAsJsonAsync(apply, answer)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task Current_engine_stays_on_the_normal_weekly_review()
+    {
+        var inputs = TenK();
+        inputs["version"] = 3;
+        var (client, plan, original) = await SavedTenK(inputs);
+        await CheckInWeekOne(client, plan, original, 3);
+        var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal?recovery=Ready&includeUpgrade=true")));
+        preview.GetProperty("canApply").GetBoolean().ShouldBeTrue();
+        (preview.TryGetProperty("upgradeFrom", out var version) && version.ValueKind != JsonValueKind.Null).ShouldBeFalse();
+    }
+
     private static async Task<JsonElement> AcceptCoaching(HttpClient client, Guid plan)
     {
         var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal")));

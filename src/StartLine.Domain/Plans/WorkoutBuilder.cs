@@ -328,7 +328,9 @@ internal sealed class WorkoutBuilder(
                 At(PaceZone.Tempo, time: TimeSpan.FromMinutes(fastMinutes))));
     }
 
-    private PlannedSession RacePace(DateOnly date, double progress)
+    public PlannedSession MarathonPractice(DateOnly date, double km) => RacePace(date, 0, km);
+
+    private PlannedSession RacePace(DateOnly date, double progress, double? practiceKm = null)
     {
         const string purpose = "Rehearses your goal pace until it feels familiar.";
         var (detail, workKm, structure, work) = category switch
@@ -336,7 +338,7 @@ internal sealed class WorkoutBuilder(
             DistanceCategory.FiveK => Reps(3 + Steps(progress, 2), 1, "2 min", TimeSpan.FromMinutes(2)),
             DistanceCategory.TenK => Reps(3 + Steps(progress, 2), 2, "2 min", TimeSpan.FromMinutes(2)),
             DistanceCategory.HalfMarathon => Reps(2, 3 + Steps(progress, 2), "3 min", TimeSpan.FromMinutes(3)),
-            DistanceCategory.Marathon => Continuous(6 + Steps(progress, 6)),
+            DistanceCategory.Marathon => Continuous(practiceKm ?? (6 + Steps(progress, 6))),
             DistanceCategory.Ultra => Continuous(8 + Steps(progress, 6)),
             _ => Continuous(10 + Steps(progress, 6)),
         };

@@ -156,9 +156,11 @@ internal sealed class GetMyRunAnalysisHandler(IApplicationDbContext db, CurrentR
     {
         if (plan is null) return new(TrainingImpactKind.NoPlan);
         if (analysis.Purpose == SessionPurpose.Race) return new(TrainingImpactKind.PlanFinished);
+        // A week the runner had already agreed to when they set off isn't a result of this run.
         var until = run.LocalDate.AddDays(ImpactDays);
+        var ended = run.StartedAt + run.ElapsedTime;
         var accepted = await db.CoachWeeks.AsNoTracking()
-            .Where(w => w.SavedPlanId == plan.Id && w.WeekStart > run.LocalDate && w.WeekStart <= until)
+            .Where(w => w.SavedPlanId == plan.Id && w.WeekStart > run.LocalDate && w.WeekStart <= until && w.CreatedAt >= ended)
             .OrderBy(w => w.WeekStart).ToListAsync(cancellationToken);
         if (accepted.Select(w => w.ToDecision()).FirstOrDefault(d => d.ChangesThePlan) is { } change)
             return new(TrainingImpactKind.Applied, change.WeekStart, change.Reasons);

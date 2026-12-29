@@ -35,7 +35,8 @@ export function RaceReviewCard({ run, analysis, units, onAnswered }: { run: Acti
         {Math.min(100, Math.round((run.distanceKm / plan.plannedKm) * 100))}% of {formatDistance(plan.plannedKm, units)}{gap < 0 ? `, ${Math.abs(gap)} ${units} short` : gap > 0 ? `, ${gap} ${units} over` : ''}</small></dd></div>
       <div><dt>Average pace</dt><dd>{formatPace(run.paceSecondsPerKm, units)}{fastest != null && slowest != null && <small>
         Target {formatPaceRange(fastest, slowest, units)}{paceOff == null ? '' : paceOff === 0 ? ', on target' : `, ${paceBy(paceOff, units)} ${paceOff > 0 ? 'slower' : 'quicker'}`}</small>}</dd></div>
-      <div><dt>Finish time</dt><dd>{finish}{race?.goalSeconds != null && <small>Target {formatDuration(race.goalSeconds)}</small>}</dd></div>
+      {/* Without the analysis we don't know what the runner answered, so nothing is said about their finish. */}
+      {race && <div><dt>Finish time</dt><dd>{finish}{race.goalSeconds != null && <small>Target {formatDuration(race.goalSeconds)}</small>}</dd></div>}
     </dl>
     {versus && <p>{versus}</p>}
     {race?.planId && <FinishAnswer key={result?.version ?? 'new'} run={run} race={race} planId={race.planId} units={units} onAnswered={onAnswered} />}

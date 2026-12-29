@@ -207,7 +207,6 @@ test('a race is reviewed, never rated or marked against a workout @phone', async
   await page.goto(fixture)
   const review = page.getByRole('region', { name: 'Race review', exact: true })
   await expect(review).toContainText('100% of 5 km')
-  await expect(review).toContainText('Unconfirmed')
   await expect(page.getByRole('region', { name: 'How it went', exact: true })).toHaveCount(0)
   await expect(page.getByText(/Target missed|Off plan|Too slow|Too fast|Cut short/)).toHaveCount(0)
 })

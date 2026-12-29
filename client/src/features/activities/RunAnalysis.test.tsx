@@ -78,7 +78,9 @@ describe('a race, reviewed', () => {
   it('still shows the recording when the analysis can’t be read', () => {
     open(shortHalf, null)
     const card = screen.getByRole('region', { name: 'Race review' })
-    expect(card).toHaveTextContent('Unconfirmed')
+    expect(card).toHaveTextContent('0.8 km short')
+    // They may have answered already: we just couldn't read it.
+    expect(card).not.toHaveTextContent('Unconfirmed')
     expect(screen.queryByText('Did you finish the race?')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Full analysis' })).not.toBeInTheDocument()
   })

@@ -120,6 +120,11 @@ public sealed class RunAnalysisTests(StartLineApiFactory factory) : IClassFixtur
         var applied = (await Analysis(client, run)).GetProperty("impact");
         applied.GetProperty("kind").GetString().ShouldBe("Applied");
         applied.GetProperty("weekStart").GetString().ShouldBe("2026-10-12");
+
+        // The same change, agreed to before this run, had nothing to do with it.
+        await InDatabase(db => db.CoachWeeks.Where(w => w.SavedPlanId == plan)
+            .ExecuteUpdateAsync(set => set.SetProperty(w => w.CreatedAt, RaceMorning.AddHours(-1))));
+        (await Analysis(client, run)).GetProperty("impact").GetProperty("kind").GetString().ShouldBe("NothingChanged");
     }
 
     [Fact]

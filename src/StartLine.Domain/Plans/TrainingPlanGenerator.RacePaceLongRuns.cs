@@ -85,10 +85,38 @@ public static partial class TrainingPlanGenerator
         return steps;
     }
 
+    // A short rehearsal in place of progression or tempo, only on full easy-long-run weeks.
+    private static double PracticeKm(PlanParameters p, PlanProfile profile, WeekContext week, CoachDecision? decision)
+    {
+        if (!HasRacePaceBlocks(p, profile) || p.RunsPerWeek < 5 || p.Experience == Experience.New
+            || p.CurrentWeeklyKm is not >= 35 || week.IsEasier || week.RacePaceStep is not null || week.LongRun is not null
+            || week.DoseStep != 0 || decision is { HoldVolume: true } or { Durability: EnduranceStatus.Fading }
+            || decision?.Fitness is { } fitness && fitness > p.GoalTime)
+        {
+            return 0;
+        }
+
+        return week.Phase switch
+        {
+            TrainingPhase.Base when week.IndexInPhase is 1 or 5 => 3,
+            TrainingPhase.Build when week.TargetKm >= 35 => 5,
+            _ => 0,
+        };
+    }
+
     /// <summary>The biggest blocks up to this step that the long run and the week have room for; null when none fit.</summary>
-    private static RacePaceBlocks? RacePaceBlocksFor(PlanParameters p, int step, double longKm, double weekKm)
+    private static RacePaceBlocks? RacePaceBlocksFor(PlanParameters p, int step, double longKm, double weekKm, CoachDecision? decision)
     {
         var mostKm = Math.Min(longKm * RacePaceBlocksShareOfLongRun, weekKm * RacePaceBlocksShareOfWeek);
-        return longKm < LongRunChoice.MinBlocksKm ? null : RacePaceLadder(p).Take(step + 1).LastOrDefault(b => b.WorkKm <= mostKm);
+        // Recorded fitness can lower the ladder for the reviewed week, never promote it.
+        var ladder = RacePaceLadder(p);
+        if (decision?.Fitness is { } fitness && fitness > p.GoalTime)
+        {
+            var supported = RacePaceLadder(p with { GoalTime = fitness });
+            mostKm = Math.Min(mostKm, supported[Math.Min(step, supported.Length - 1)].WorkKm);
+            ladder = supported;
+        }
+
+        return longKm < LongRunChoice.MinBlocksKm ? null : ladder.Take(step + 1).LastOrDefault(b => b.WorkKm <= mostKm);
     }
 }

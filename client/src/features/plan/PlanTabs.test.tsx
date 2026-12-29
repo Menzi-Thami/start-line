@@ -45,6 +45,14 @@ describe('plan navigation and progress clarity', () => {
     expect(screen.queryByRole('button', { name: 'Back to your first week' })).not.toBeInTheDocument()
   })
 
+  it('names each week browsed by its number, and only the last one race week', async () => {
+    view()
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Jump to week' }), '2')
+    expect(screen.getByRole('heading', { name: new RegExp(`^Week 3 of ${planFixture.weeks.length}`) })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Race week/ })).not.toBeInTheDocument()
+  })
+
   it('jumps to any week, with race week named', async () => {
     view()
     const user = userEvent.setup()
@@ -53,7 +61,7 @@ describe('plan navigation and progress clarity', () => {
     expect(screen.getByRole('option', { name: /^Week 1$/ })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /· race week/ })).toBeInTheDocument()
     await user.selectOptions(jump, String(last))
-    expect(screen.getByRole('heading', { name: /Race week|Week d+ of d+/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Race week' })).toBeInTheDocument()
     expect((jump as HTMLSelectElement).value).toBe(String(last))
     expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled()
   })

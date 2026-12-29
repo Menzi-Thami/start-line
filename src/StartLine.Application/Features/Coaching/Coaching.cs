@@ -389,7 +389,10 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
         return Ahead(current, from) != Ahead(next, from);
     }
 
-    // Inspect the first actual block even if the upgrade week itself is easy.
+    /// <summary>
+    /// Whether the update's first race-pace long run is within reach of what the runner finished in the last six weeks, even
+    /// if it's weeks away. If not, they keep the plan they have and are asked again once they've done more.
+    /// </summary>
     private async Task<bool> CanEnterAsync(Guid id, TrainingPlanDto previous, TrainingPlanDto candidate, DateOnly from, CancellationToken cancellationToken)
     {
         if (candidate.Category != DistanceCategory.Marathon) return true;
@@ -404,7 +407,7 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
         var work = next.Steps.Sum(Work);
         if (LongRunChoice.CanEnterBlocks(work, 0)) return true;
 
-        var since = from.AddDays(-42);
+        var since = from.AddDays(-7 * Durability.WindowWeeks);
         var done = await db.SessionCheckIns.AsNoTracking()
             .Where(c => c.SavedPlanId == id && !c.IsAdditional && c.Date >= since && c.Date < from && c.Status == CheckInStatus.Done)
             .ToListAsync(cancellationToken);

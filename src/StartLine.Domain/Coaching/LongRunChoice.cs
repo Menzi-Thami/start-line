@@ -64,9 +64,15 @@ public static class LongRunChoice
         return category == DistanceCategory.Marathon && call.LongRun != LongRunFormat.Easy ? call with { LongRun = null } : call;
     }
 
-    /// <summary>Do not enter a new ladder above its opening dose without recent completed work.</summary>
+    /// <summary>Goal-pace work in a long run that needs nothing behind it: the opening step of the biggest ladder.</summary>
+    public const double OpeningBlocksKm = 6;
+
+    /// <summary>The most goal-pace work a long run may add over the biggest one the runner has shown they can finish.</summary>
+    public const double LargestBlocksStepKm = 3;
+
+    /// <summary>Whether an update may start with this much goal-pace work in a long run, given what was finished lately.</summary>
     public static bool CanEnterBlocks(double nextKm, double completedKm) =>
-        nextKm <= Math.Max(6, completedKm + 3);
+        nextKm <= Math.Max(OpeningBlocksKm, completedKm + LargestBlocksStepKm);
 
     /// <summary>Whether an easy long run may become a progression run as the week's one step up.</summary>
     public static bool MayStepUp(PlannedSession? written, EnduranceStatus durability, bool lastWasQuality) =>

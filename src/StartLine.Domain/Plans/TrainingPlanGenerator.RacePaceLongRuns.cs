@@ -85,38 +85,51 @@ public static partial class TrainingPlanGenerator
         return steps;
     }
 
-    // A short rehearsal in place of progression or tempo, only on full easy-long-run weeks.
-    private static double PracticeKm(PlanParameters p, PlanProfile profile, WeekContext week, CoachDecision? decision)
+    // Midweek goal-pace practice builds in short reps before Peak's continuous runs: early on so the pace is familiar, later
+    // so it isn't left to the long run alone.
+    private static readonly RacePaceBlocks EarlyPractice = new(3, 1);
+    private static readonly RacePaceBlocks BasePractice = new(2, 2);
+    private static readonly RacePaceBlocks BuildPractice = new(3, 2);
+
+    /// <summary>A week smaller than this has no room for goal-pace practice on top of its other hard session.</summary>
+    private const double SmallestPracticeWeekKm = 35;
+
+    /// <summary>
+    /// Goal-pace practice in the second hard session of a week whose long run is easy; null when the week keeps its own. It
+    /// takes the place of a progression run, never of a tempo: threshold work stays in every plan.
+    /// </summary>
+    private static RacePaceBlocks? PracticeFor(PlanParameters p, PlanProfile profile, WeekContext week, SessionType replaces)
     {
-        if (!HasRacePaceBlocks(p, profile) || p.RunsPerWeek < 5 || p.Experience == Experience.New
-            || p.CurrentWeeklyKm is not >= 35 || week.IsEasier || week.RacePaceStep is not null || week.LongRun is not null
-            || week.DoseStep != 0 || decision is { HoldVolume: true } or { Durability: EnduranceStatus.Fading }
-            || decision?.Fitness is { } fitness && fitness > p.GoalTime)
+        if (!HasRacePaceBlocks(p, profile) || replaces != SessionType.ProgressionRun || p.RunsPerWeek < 5 || p.Experience == Experience.New
+            || week.TargetKm < SmallestPracticeWeekKm || week.IsEasier || week.RacePaceStep is not null || week.LongRun is not null || week.DoseStep != 0
+            || CallFor(p, week.Start) is { HoldVolume: true } or { Durability: EnduranceStatus.Fading } || SlowerFitness(p, week.Start) is not null)
         {
-            return 0;
+            return null;
         }
 
         return week.Phase switch
         {
-            TrainingPhase.Base when week.IndexInPhase is 1 or 5 => 3,
-            TrainingPhase.Build when week.TargetKm >= 35 => 5,
-            _ => 0,
+            TrainingPhase.Base => week.IndexInPhase < 4 ? EarlyPractice : BasePractice,
+            TrainingPhase.Build => BuildPractice,
+            _ => null,
         };
     }
 
-    /// <summary>The biggest blocks up to this step that the long run and the week have room for; null when none fit.</summary>
-    private static RacePaceBlocks? RacePaceBlocksFor(PlanParameters p, int step, double longKm, double weekKm, CoachDecision? decision)
+    /// <summary>
+    /// The race time the runner's own runs point to, when it's slower than the goal. Taken from the latest call that set
+    /// paces, so it holds from that week until a newer one says otherwise, as the paces do.
+    /// </summary>
+    private static TimeSpan? SlowerFitness(PlanParameters p, DateOnly weekStart) =>
+        (p.Coaching ?? []).Where(c => c.SetsPaces && c.WeekStart <= weekStart).MaxBy(c => c.WeekStart)?.Fitness is { } fitness && fitness > p.GoalTime ? fitness : null;
+
+    /// <summary>
+    /// The biggest blocks up to this step that the long run and the week have room for; null when none fit. Shown fitness
+    /// slower than the goal brings the ladder down to what it supports; fitness ahead of the goal never moves it up.
+    /// </summary>
+    private static RacePaceBlocks? RacePaceBlocksFor(PlanParameters p, DateOnly weekStart, int step, double longKm, double weekKm)
     {
         var mostKm = Math.Min(longKm * RacePaceBlocksShareOfLongRun, weekKm * RacePaceBlocksShareOfWeek);
-        // Recorded fitness can lower the ladder for the reviewed week, never promote it.
-        var ladder = RacePaceLadder(p);
-        if (decision?.Fitness is { } fitness && fitness > p.GoalTime)
-        {
-            var supported = RacePaceLadder(p with { GoalTime = fitness });
-            mostKm = Math.Min(mostKm, supported[Math.Min(step, supported.Length - 1)].WorkKm);
-            ladder = supported;
-        }
-
+        var ladder = SlowerFitness(p, weekStart) is { } fitness ? RacePaceLadder(p with { GoalTime = fitness }) : RacePaceLadder(p);
         return longKm < LongRunChoice.MinBlocksKm ? null : ladder.Take(step + 1).LastOrDefault(b => b.WorkKm <= mostKm);
     }
 }

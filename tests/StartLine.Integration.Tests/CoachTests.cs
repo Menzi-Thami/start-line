@@ -156,6 +156,31 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
     }
 
     [Theory]
+    [InlineData("2027-02-28", true)]
+    // Twelve weeks out this plan would open with 2 × 4 km at goal pace, and nothing in one week's running shows they're ready.
+    [InlineData("2026-12-27", false)]
+    public async Task An_update_that_opens_with_too_much_race_pace_waits_for_proof(string raceDate, bool offered)
+    {
+        var (client, plan, original) = await SavedTenK(new()
+        {
+            ["raceName"] = "Synthetic Marathon",
+            ["distanceKm"] = 42.195,
+            ["raceDate"] = raceDate,
+            ["goalTime"] = "03:29:00",
+            ["runDays"] = new[] { "Tuesday", "Wednesday", "Thursday", "Saturday", "Sunday" },
+            ["longRunDay"] = "Sunday",
+            ["currentWeeklyKm"] = 50,
+            ["planFrom"] = "2026-10-08",
+            ["version"] = TrainingPlanGenerator.SizedVersion,
+        });
+        await CheckInWeekOne(client, plan, original, 3);
+
+        var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal?recovery=Ready&includeUpgrade=true")));
+
+        (preview.TryGetProperty("upgradeFrom", out var version) && version.ValueKind != JsonValueKind.Null).ShouldBe(offered);
+    }
+
+    [Theory]
     [InlineData(TrainingPlanGenerator.LatestVersion)]
     // Version 4 changed marathons only, so a version 3 10K has nothing new to be offered.
     [InlineData(TrainingPlanGenerator.SizedVersion)]

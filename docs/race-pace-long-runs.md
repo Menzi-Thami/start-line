@@ -47,10 +47,33 @@ week shown. Nothing changes until they accept, and past sessions stay as they we
 every run done, no pain) and a week ahead that stays within its limits. Where version 4 asks for the same training, such as
 a version 3 10K, there is no offer.
 
-## Midweek practice and late upgrades
+## Midweek goal-pace practice
 
-Regular and experienced marathoners starting at 35 km a week or more on at least five days can rehearse goal pace in an existing second workout slot. The second and sixth base weeks use 3 km. Eligible build weeks use 5 km when the week has at least 35 km. The usual volume fit may drop the workout. No extra hard day is added. Cutbacks, easier returns, block weeks, coached long-run choices and volume holds exclude this substitution.
+So goal pace isn't left to the long run, a marathoner on five days a week or more also practises it midweek:
 
-When the weekly review has a slower race estimate than the goal, its week uses the more conservative ladder and skips the midweek substitution. Without an estimate the initial plan uses experience, volume and goal. The estimate cannot increase the prescribed ladder.
+| When | Session |
+| --- | --- |
+| First half of Base | 3 × 1 km |
+| Second half of Base | 2 × 2 km |
+| Build | 3 × 2 km |
+| Peak, between the block long runs | One stretch, 8 km in most plans, as in version 3 |
 
-The first future marathon block after an upgrade may contain up to 6 km without previous evidence. Beyond that, defer the upgrade if it adds over 3 km to the largest qualifying race-pace long-run dose in the previous six weeks. Use only a matching completed check-in with at least 95% of the distance, effort 1–8 and no pain warning, illness or cramps. This estimates completed work from the prescription and the runner's report. It cannot verify individual splits. These limits are coaching defaults under test.
+- It takes the place of a progression run, so there is no extra hard day. It never replaces a tempo or cruise intervals.
+- Only in weeks of 35 km or more with an easy long run. Never in a cutback, an easier return week or a week with blocks.
+- Not for new runners, in a week the coach held, or while long runs are fading or recent runs point to a slower time than the goal.
+
+Over 20 weeks a 3:59 plan has about 52 km at goal pace (21 midweek, 31 in long runs) and a 3:29 plan about 62 km. Version 3
+had 62.5 and 65, most of it in the last seven weeks.
+
+## Fitness the runner has shown
+
+A new plan is sized by goal, experience and distance. From then on the weekly review reads the runner's check-ins and uploads.
+When they point to a slower time than the goal, the blocks come down to the ladder that time supports, from that week until a
+newer reading says otherwise. Fitness ahead of the goal never makes them bigger: the coach offers a faster goal instead.
+
+## Updating late in a plan
+
+The first race-pace long run after an update may hold up to 6 km at goal pace with nothing behind it. More than that needs
+recent proof: at most 3 km over the biggest goal-pace long run the runner finished in the last six weeks. Finished means a
+check-in with at least 95% of the distance, effort 8 or less, and no pain, illness or cramps. Without it there is no offer, the
+runner keeps their plan, and the next review looks again. A check-in shows the run was finished, not what each split was.

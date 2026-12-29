@@ -488,9 +488,8 @@ public static partial class TrainingPlanGenerator
             { } track when week.LongRunFitsWeek => WorkoutBuilder.Round(Math.Max(MinLongRunKm, Math.Min(Math.Min(track, LongRunCapKm(p, profile, workouts)), week.TargetKm * LongRunMaxShareOfWeek))),
             { } track => WorkoutBuilder.Round(Math.Min(track, LongRunCapKm(p, profile, workouts))),
         };
-        var decision = HasRacePaceBlocks(p, profile) ? CallFor(p, week.Start) : null;
         var blocks = week is { RacePaceStep: { } step, IsEasier: false }
-            ? RacePaceBlocksFor(p, step, longKm, week.TargetKm, decision) : null;
+            ? RacePaceBlocksFor(p, week.Start, step, longKm, week.TargetKm) : null;
 
         var easyStart = IsV3(p) && p.Experience == Experience.New && week.Phase == TrainingPhase.Base && week.IndexInPhase < NewRunnerEasyWeeks;
         var singleQuality = !layout.Days.Any(d => d.Role == DayRole.SecondQuality);
@@ -548,8 +547,7 @@ public static partial class TrainingPlanGenerator
                     break;
                 case DayRole.SecondQuality when !week.IsEasier && !easyStart && !hardLongRunFillsWeek && week.DoseStep >= 0 && second is { } secondType:
                     // Replace an existing quality slot. The normal volume fit can still drop it.
-                    var practice = PracticeKm(p, profile, week, decision);
-                    hardSessions.Add((practice > 0 ? workouts.MarathonPractice(date, practice)
+                    hardSessions.Add((PracticeFor(p, profile, week, secondType) is { } practice ? workouts.MarathonPractice(date, practice)
                         : SizedQuality(p, workouts, date, secondType, week, progress), true));
                     sessions.Add(hardSessions[^1].Session);
                     break;

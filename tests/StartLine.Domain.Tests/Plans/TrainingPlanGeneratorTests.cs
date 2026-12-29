@@ -365,7 +365,8 @@ public class TrainingPlanGeneratorTests
             SessionType.Intervals, SessionType.Tempo, SessionType.ProgressionRun, SessionType.RacePace,
             SessionType.LongRun, SessionType.LongRunFastFinish, SessionType.LongRunRacePace, SessionType.Shakeout, SessionType.Race,
         ];
-        expected.Where(t => !types.Contains(t)).ShouldBe(HasRacePaceBlocks ? [SessionType.LongRunFastFinish] : []);
+        // Version 4 rehearses goal pace where the progression runs were, and in its long runs instead of the fast finishes.
+        expected.Where(t => !types.Contains(t)).ShouldBe(HasRacePaceBlocks ? [SessionType.ProgressionRun, SessionType.LongRunFastFinish] : []);
     }
 
     [Fact]

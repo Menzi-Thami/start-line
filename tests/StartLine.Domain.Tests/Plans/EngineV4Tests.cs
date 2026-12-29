@@ -257,7 +257,6 @@ public sealed class EngineV4Tests
         For(LongRunFormat.Progression, DistanceCategory.HalfMarathon).LongRun.ShouldBe(LongRunFormat.Progression);
     }
 
-    /// <summary>Runners from one end of the scale to the other: goal, weekly km now, experience, days a week and weeks to go.</summary>
     [Theory]
     [InlineData(6, 0, true)]
     [InlineData(9, 0, false)]
@@ -268,25 +267,77 @@ public sealed class EngineV4Tests
         LongRunChoice.CanEnterBlocks(next, done).ShouldBe(allowed);
 
     [Fact]
-    public void A_slower_fitness_estimate_limits_the_peak_session()
+    public void Slower_fitness_lowers_the_blocks_until_a_newer_call_says_otherwise()
     {
         var p = Marathon("3:29:00", 45);
-        var peak = WithBlocks(TrainingPlanGenerator.Generate(p))[^1];
-        var call = CoachDecision.AsPlanned(peak.StartDate, CoachVerdict.OnTrack) with { Fitness = TimeSpan.FromHours(4.2) };
-        var reviewed = TrainingPlanGenerator.Generate(p with { Coaching = [call] });
-        LongRun(reviewed.Weeks.Single(w => w.StartDate == peak.StartDate)).Shape.WorkKm.ShouldBe(9);
+        var weeks = WithBlocks(TrainingPlanGenerator.Generate(p));
+        var slower = CoachDecision.AsPlanned(weeks[1].StartDate, CoachVerdict.OnTrack) with { Fitness = TimeSpan.FromHours(4.2) };
+        var recovered = CoachDecision.AsPlanned(weeks[3].StartDate, CoachVerdict.OnTrack) with { Fitness = TimeSpan.FromHours(3.4) };
+
+        // Read once, it still counts two and four weeks later: nobody has shown anything new.
+        Ladder(p with { Coaching = [slower] }).ShouldBe(["2x3", "3x2", "3x3", "3x3"]);
+        Ladder(p with { Coaching = [slower, recovered] }).ShouldBe(["2x3", "3x2", "3x3", "3x5"]);
     }
+
+    [Fact]
+    public void Fitness_ahead_of_the_goal_never_makes_the_blocks_bigger()
+    {
+        var p = Marathon("4:20:00", 45);
+        var quick = CoachDecision.AsPlanned(Today.AddDays(7), CoachVerdict.OnTrack) with { Fitness = TimeSpan.FromHours(3.3) };
+
+        Ladder(p with { Coaching = [quick] }).ShouldBe(Ladder(p));
+    }
+
+    private static string[] Midweek(TrainingPlan plan) => [.. Training(plan).SelectMany(w => w.Sessions).Where(s => s.Type == SessionType.RacePace)
+        .Select(s => s.Shape.RepMetres is { } metres and > 0 && metres < s.Shape.WorkKm * 1000 ? $"{s.Shape.WorkKm * 1000 / metres:0}x{metres / 1000:0}" : $"{s.Shape.WorkKm:0}")];
 
     [Theory]
     [InlineData("3:29:00", 45, 55, 65)]
     [InlineData("3:59:00", 40, 50, 60)]
-    public void Regular_five_day_marathoners_practise_early_and_keep_their_peak_weeks_protected(string goal, double km, double low, double high)
+    [InlineData("3:59:00", 34, 50, 60)]
+    public void Five_day_marathoners_practise_goal_pace_early_and_build_it_up(string goal, double km, double low, double high)
     {
-        var training = Training(TrainingPlanGenerator.Generate(Marathon(goal, km)));
-        training.Take(4).SelectMany(w => w.Sessions).ShouldContain(s => s.Type == SessionType.RacePace);
-        var total = training.SelectMany(w => w.Sessions)
-            .Where(s => s.Type is SessionType.RacePace or SessionType.LongRunRacePace).Sum(s => s.Shape.WorkKm);
-        total.ShouldBeInRange(low, high);
+        var plan = TrainingPlanGenerator.Generate(Marathon(goal, km));
+
+        string.Join(' ', Midweek(plan)).ShouldBe("3x1 2x2 3x2 8");
+        Training(plan).Take(4).SelectMany(w => w.Sessions).ShouldContain(s => s.Type == SessionType.RacePace);
+        Training(plan).SelectMany(w => w.Sessions).Where(s => s.Type is SessionType.RacePace or SessionType.LongRunRacePace).Sum(s => s.Shape.WorkKm)
+            .ShouldBeInRange(low, high);
+    }
+
+    [Theory]
+    [MemberData(nameof(Runners))]
+    public void Early_practice_is_only_for_regular_runners_on_five_days_in_a_week_big_enough(string goal, double km, Experience experience, int days, int weeks)
+    {
+        var early = Training(TrainingPlanGenerator.Generate(Runner(goal, km, experience, days, weeks)))
+            .Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build && w.Sessions.Any(s => s.Type == SessionType.RacePace)).ToList();
+
+        if (days < 5 || experience == Experience.New) early.ShouldBeEmpty();
+        // The week is rounded, and may come in a little under its target.
+        early.ShouldAllBe(w => w.PlannedKm >= 34 && !w.IsCutback && LongRun(w).Type == SessionType.LongRun);
+    }
+
+    [Fact]
+    public void Practice_replaces_a_progression_run_and_never_the_tempo()
+    {
+        var types = Training(TrainingPlanGenerator.Generate(Marathon())).SelectMany(w => w.Sessions).Select(s => s.Type).ToHashSet();
+
+        types.ShouldContain(SessionType.Tempo);
+        types.ShouldContain(SessionType.CruiseIntervals);
+        types.ShouldNotContain(SessionType.ProgressionRun);
+    }
+
+    [Theory]
+    [InlineData(true, EnduranceStatus.Durable)]
+    [InlineData(false, EnduranceStatus.Fading)]
+    public void A_held_week_or_fading_long_runs_skip_the_practice(bool hold, EnduranceStatus durability)
+    {
+        var p = Marathon();
+        var week = Training(TrainingPlanGenerator.Generate(p)).First(w => w.Sessions.Any(s => s.Type == SessionType.RacePace));
+        var call = CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack) with { HoldVolume = hold, Durability = durability };
+
+        TrainingPlanGenerator.Generate(p with { Coaching = [call] }).Weeks.Single(w => w.StartDate == week.StartDate)
+            .Sessions.ShouldNotContain(s => s.Type == SessionType.RacePace);
     }
 
     [Theory]
@@ -295,7 +346,7 @@ public sealed class EngineV4Tests
     [InlineData(16)]
     [InlineData(20)]
     [InlineData(24)]
-    public void Compare_marathon_builds_across_schedules(int weeks)
+    public void Builds_of_8_to_24_weeks_on_3_to_7_days_keep_their_distance_and_their_easy_weeks(int weeks)
     {
         foreach (var days in new[] { ThreeDays, FourDays, FiveDays, SixDays, Enum.GetValues<DayOfWeek>() })
         {
@@ -303,6 +354,8 @@ public sealed class EngineV4Tests
             var before = Training(TrainingPlanGenerator.Generate(p with { GeneratorVersion = TrainingPlanGenerator.SizedVersion }));
             var after = Training(TrainingPlanGenerator.Generate(p));
             after.Count.ShouldBe(before.Count);
+            after.Sum(w => w.PlannedKm).ShouldBe(before.Sum(w => w.PlannedKm), before.Sum(w => w.PlannedKm) * 0.03);
+            after.ShouldAllBe(w => w.Sessions.Count(s => ExpectedEffort.IsHard(s.Type)) <= 3);
             foreach (var (week, old) in after.Zip(before))
             {
                 week.StartDate.ShouldBe(old.StartDate);
@@ -314,6 +367,7 @@ public sealed class EngineV4Tests
         }
     }
 
+    /// <summary>Runners from one end of the scale to the other: goal, weekly km now, experience, days a week and weeks to go.</summary>
     public static TheoryData<string, double, Experience, int, int> Runners()
     {
         var data = new TheoryData<string, double, Experience, int, int>();

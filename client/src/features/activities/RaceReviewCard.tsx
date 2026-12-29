@@ -10,7 +10,7 @@ import { factLine, focusLine, shiftLine } from './run-analysis-words'
 import './run-analysis.css'
 
 /** From this much of the distance, the recording's own clock may be offered as a finish time. It's only used when the runner says so. */
-const WHOLE_RACE = 0.99
+const WATCH_TIME_MIN_SHARE = 0.99
 
 /** The race in numbers, then one question only the runner can answer: did you finish? Nothing here is a pass or a fail. */
 export function RaceReviewCard({ run, analysis, units, onAnswered }: { run: Activity; analysis: RunAnalysis | null; units: Units; onAnswered: () => void }) {
@@ -63,7 +63,8 @@ function FinishAnswer({ run, race, planId, units, onAnswered }: { run: Activity;
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [time, setTime] = useState('')
-  const whole = race.coveredShare >= WHOLE_RACE
+  const shortRecording = distanceGap(run.distanceKm, race.plannedKm, units) < 0
+  const canOfferTime = race.coveredShare >= WATCH_TIME_MIN_SHARE
 
   const save = async (outcome: RaceOutcome, answer: Partial<SaveRaceResult>) => {
     if (busy) return
@@ -82,7 +83,7 @@ function FinishAnswer({ run, race, planId, units, onAnswered }: { run: Activity;
       setBusy(false)
     }
   }
-  const finished = () => save('Finished', whole ? { distanceKm: run.distanceKm } : {})
+  const finished = () => save('Finished', !shortRecording ? { distanceKm: run.distanceKm } : {})
   const takeRecorded = () => save('Finished', { finishTime: toTimeSpan(run.elapsedSeconds), timeKind: 'RecordedElapsed', distanceKm: run.distanceKm })
   const official = (event: FormEvent) => {
     event.preventDefault()
@@ -93,20 +94,20 @@ function FinishAnswer({ run, race, planId, units, onAnswered }: { run: Activity;
 
   if (asking) return <div className="race-review-ask" role="group" aria-labelledby={id}>
     <h4 id={id}>Did you finish the race?</h4>
-    <p>{whole ? 'Your recording covers the distance, but only you know.' : 'Your recording stops before the full distance. That doesn’t tell us why.'}</p>
+    <p>{shortRecording ? 'Your recording is shorter than the planned distance. Did you cross the finish line?' : 'Your watch distance alone cannot confirm a finish.'}</p>
     <div className="race-review-answers">
       <button type="button" className="button" disabled={busy} onClick={() => void finished()}>I finished</button>
       <button type="button" className="button button-quiet" disabled={busy} onClick={() => void save('DidNotFinish', { distanceKm: run.distanceKm })}>I stopped early</button>
-      {!whole && <button type="button" className="button button-quiet" disabled={busy} onClick={() => void save('Finished', {})}>My watch missed some of it</button>}
+      {shortRecording && <button type="button" className="button button-quiet" disabled={busy} onClick={() => void save('Finished', {})}>I finished but my watch missed some of it</button>}
     </div>
     {error && <p className="field-error" role="alert">{error}</p>}
   </div>
 
   const needsTime = result?.outcome === 'Finished' && (clockSeconds(result.finishTime) == null || result.timeKind !== 'OfficialChip')
   return <div className="race-review-ask">
-    <p>{result?.outcome !== 'Finished' ? 'You stopped early.' : whole ? 'You finished.' : `You finished. Your watch recorded ${formatDistance(run.distanceKm, units)} of it.`}{' '}
+    <p>{result?.outcome !== 'Finished' ? 'You stopped early.' : !shortRecording ? 'You finished.' : `You finished. Your watch recorded ${formatDistance(run.distanceKm, units)} of it.`}{' '}
       <button type="button" className="link-button" onClick={() => setAsking(true)}>Change answer</button></p>
-    {whole && result?.outcome === 'Finished' && clockSeconds(result.finishTime) == null && <div className="race-review-recorded">
+    {canOfferTime && result?.outcome === 'Finished' && clockSeconds(result.finishTime) == null && <div className="race-review-recorded">
       <p>Your watch recorded {formatDistance(run.distanceKm, units)} in {formatDuration(run.elapsedSeconds)}, stops included. It isn’t your official time.</p>
       <button type="button" className="button button-quiet" disabled={busy} onClick={() => void takeRecorded()}>Use {formatDuration(run.elapsedSeconds)} for now</button>
     </div>}

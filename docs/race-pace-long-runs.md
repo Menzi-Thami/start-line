@@ -46,3 +46,11 @@ Versions 1, 2 and 3 never change. A runner on an older version is offered the up
 week shown. Nothing changes until they accept, and past sessions stay as they were. The offer needs a good week behind it (ready,
 every run done, no pain) and a week ahead that stays within its limits. Where version 4 asks for the same training, such as
 a version 3 10K, there is no offer.
+
+## Midweek practice and late upgrades
+
+Regular and experienced marathoners starting at 35 km a week or more on at least five days can rehearse goal pace in an existing second workout slot. The second and sixth base weeks use 3 km. Eligible build weeks use 5 km when the week has at least 35 km. The usual volume fit may drop the workout. No extra hard day is added. Cutbacks, easier returns, block weeks, coached long-run choices and volume holds exclude this substitution.
+
+When the weekly review has a slower race estimate than the goal, its week uses the more conservative ladder and skips the midweek substitution. Without an estimate the initial plan uses experience, volume and goal. The estimate cannot increase the prescribed ladder.
+
+The first future marathon block after an upgrade may contain up to 6 km without previous evidence. Beyond that, defer the upgrade if it adds over 3 km to the largest qualifying race-pace long-run dose in the previous six weeks. Use only a matching completed check-in with at least 95% of the distance, effort 1–8 and no pain warning, illness or cramps. This estimates completed work from the prescription and the runner's report. It cannot verify individual splits. These limits are coaching defaults under test.

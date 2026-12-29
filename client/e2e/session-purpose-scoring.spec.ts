@@ -184,13 +184,13 @@ test('easy pace and measured distance stay useful in miles without judging recov
   await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('3.1 mi')
 })
 
-for (const scenario of ['easy-slow', 'intervals', 'hills', 'progression', 'race', 'partial', 'missing'] as const) {
+for (const scenario of ['easy-slow', 'intervals', 'hills', 'progression', 'partial', 'missing'] as const) {
   test(`${scenario} keeps completion, execution and confidence separate @phone`, async ({ page }) => {
     await setup(page, scenario)
     await page.goto(fixture)
     const assessment = page.getByRole('region', { name: 'How it went', exact: true })
     await expect(assessment).toBeVisible()
-    const words = { 'easy-slow': 'Nailed it', partial: 'Off plan', missing: 'An extra run', race: 'Races aren’t rated', hills: 'Hills go by effort', intervals: 'enough detail', progression: 'enough detail' }
+    const words = { 'easy-slow': 'Nailed it', partial: 'Off plan', missing: 'An extra run', hills: 'Hills go by effort', intervals: 'enough detail', progression: 'enough detail' }
     await expect(assessment).toContainText(words[scenario])
     if (scenario === 'missing') return
     await explain(page)
@@ -201,6 +201,16 @@ for (const scenario of ['easy-slow', 'intervals', 'hills', 'progression', 'race'
     await expect(page.getByText(/Target missed|Too slow|Too fast/, { exact: false })).toHaveCount(0)
   })
 }
+
+test('a race is reviewed, never rated or marked against a workout @phone', async ({ page }) => {
+  await setup(page, 'race')
+  await page.goto(fixture)
+  const review = page.getByRole('region', { name: 'Race review', exact: true })
+  await expect(review).toContainText('100% of 5 km')
+  await expect(review).toContainText('Unconfirmed')
+  await expect(page.getByRole('region', { name: 'How it went', exact: true })).toHaveCount(0)
+  await expect(page.getByText(/Target missed|Off plan|Too slow|Too fast|Cut short/)).toHaveCount(0)
+})
 
 test('failed reload and account switch never turn unavailable assessment into a green result @phone', async ({ page }) => {
   const state = await setup(page, 'easy-strides')

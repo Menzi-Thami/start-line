@@ -308,15 +308,15 @@ export const api = {
      */
     coachPlan: (token: string, id: string) =>
       request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach`, { method: 'POST' }, token),
-    reviewCoaching: (token: string, id: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/proposal?recovery=${encodeURIComponent(recovery)}`, {}, token),
-    coachingFocus: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<{ tip: string; assisted: boolean }>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/focus`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    reviewCoaching: (token: string, id: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/proposal?recovery=${encodeURIComponent(recovery)}&includeUpgrade=true`, {}, token),
+    coachingFocus: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<{ tip: string; assisted: boolean }>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/focus`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** A faster or slower goal the rules suggest, previewed. Nothing changes until it's applied with its token. */
     reviewGoal: (token: string, id: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/proposal`, {}, token),
     declineGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
     applyGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
-    applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** Declines the reviewed suggestion: nothing changes, and the answer goes into the coaching history. */
-    declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** Planned sessions a held Strava run completes, worked out on each read and never stored. */
     stravaCompletions: (token: string, id: string) => request<SyncedCompletion[]>(`/api/v1/me/plans/${encodeURIComponent(id)}/strava-completions`, { cache: 'no-store' }, token),
     /** The runner's daily readiness check-ins, newest first (today and up to 13 days before). */

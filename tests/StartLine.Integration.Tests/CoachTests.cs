@@ -70,6 +70,53 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Upgrade_requires_a_ready_runner_and_a_matching_preview(int version)
+    {
+        var inputs = TenK();
+        inputs["version"] = version;
+        var (client, plan, original) = await SavedTenK(inputs);
+        var path = $"/api/v1/me/plans/{plan}";
+        async Task<JsonElement> Review(string options) => await Json(await client.GetAsync(Url($"{path}/coach/proposal?{options}")));
+        static int VersionOf(JsonElement dto) => dto.GetProperty("inputs").GetProperty("version").GetInt32();
+        const string ready = "recovery=Ready&includeUpgrade=true";
+        VersionOf((await Review(ready)).GetProperty("proposed")).ShouldBe(version);
+        await CheckInWeekOne(client, plan, original, 3);
+        VersionOf((await Review("recovery=Ready")).GetProperty("proposed")).ShouldBe(version);
+        VersionOf((await Review("recovery=Tired&includeUpgrade=true")).GetProperty("proposed")).ShouldBe(version);
+        var preview = await Review(ready);
+        preview.GetProperty("upgradeFrom").GetInt32().ShouldBe(version);
+        VersionOf(preview.GetProperty("proposed")).ShouldBe(3);
+        var token = preview.GetProperty("token").GetString();
+        var apply = Url($"{path}/coach/apply");
+        (await client.PostAsJsonAsync(apply, new { token, recovery = "Ready" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var answer = new { token, recovery = "Ready", includeUpgrade = true };
+        var kept = await Json(await client.PostAsJsonAsync(Url($"{path}/coach/decline"), answer));
+        VersionOf(kept.GetProperty("proposed")).ShouldBe(version);
+        VersionOf(await Json(await client.GetAsync(Url(path)))).ShouldBe(version);
+        (await client.PostAsJsonAsync(apply, answer)).EnsureSuccessStatusCode();
+        var saved = await Json(await client.GetAsync(Url(path)));
+        VersionOf(saved).ShouldBe(3);
+        static IEnumerable<string> Sessions(JsonElement p) => p.GetProperty("weeks")[0].GetProperty("sessions").EnumerateArray()
+            .Select(s => string.Join("/", s.GetProperty("date"), s.GetProperty("type"), s.GetProperty("distanceKm")));
+        Sessions(saved.GetProperty("plan")).ToArray().ShouldBe(Sessions(original).ToArray());
+        (await client.PostAsJsonAsync(apply, answer)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Current_engine_stays_on_the_normal_weekly_review()
+    {
+        var inputs = TenK();
+        inputs["version"] = 3;
+        var (client, plan, original) = await SavedTenK(inputs);
+        await CheckInWeekOne(client, plan, original, 3);
+        var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal?recovery=Ready&includeUpgrade=true")));
+        preview.GetProperty("canApply").GetBoolean().ShouldBeTrue();
+        (preview.TryGetProperty("upgradeFrom", out var version) && version.ValueKind != JsonValueKind.Null).ShouldBeFalse();
+    }
+
     private static async Task<JsonElement> AcceptCoaching(HttpClient client, Guid plan)
     {
         var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal")));

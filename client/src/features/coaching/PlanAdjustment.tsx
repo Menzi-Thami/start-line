@@ -95,7 +95,10 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
         </button>
       ) : (
         <>
-          <h3>{proposal.hasChanges ? 'Suggested training adjustment' : 'Keep training as planned'}</h3>
+          <h3>{proposal.upgradeFrom != null ? 'Updated training plan' : proposal.hasChanges ? 'Suggested training adjustment' : 'Keep training as planned'}</h3>
+          {proposal.upgradeFrom != null && (
+            <p>Your recovery and last week’s runs qualify you for an updated schedule. Your race goal and past workouts stay the same.</p>
+          )}
           {proposal.review && (
             <div className="callout">
               <h4>
@@ -127,12 +130,12 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                 </p>
               )}
               <p className="field-help">
-                The plan only steps up after three strong, fully logged weeks, and never in an easier or taper week.
+                Weekly coaching only adds difficulty after three strong, fully logged weeks, and never in an easier or taper week.
               </p>
             </div>
           )}
           <p>
-            {proposal.unsupportedReason ?? (proposal.hasChanges
+            {proposal.unsupportedReason ?? (proposal.hasChanges || proposal.upgradeFrom != null
               ? 'This is a preview. Your plan has not changed.'
               : 'Your plan stays as it is. To rebuild future weeks, use Change my plan.')}
           </p>
@@ -142,16 +145,29 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
           )}
           {proposal.hasChanges && (
             <ul>
-              {proposal.proposed.plan.weeks.flatMap((week, i) => {
-                const before = current.weeks[i]
+              {proposal.proposed.plan.weeks.flatMap((week) => {
+                if (proposal.upgradeFrom != null && proposal.review && week.startDate < proposal.review.targetWeek) return []
+                const before = current.weeks.find((item) => item.startDate === week.startDate)
                 return before && JSON.stringify(before.sessions) !== JSON.stringify(week.sessions)
                   ? [
                       <li key={week.number}>
-                        Week {week.number}: {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)} ·{' '}
-                        {week.sessions
-                          .filter((s) => s.type !== 'Strength')
-                          .map((s) => s.title)
-                          .join(', ')}
+                        {proposal.upgradeFrom != null ? (
+                          <details>
+                            <summary>Week {week.number} · {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)}</summary>
+                            <ul>
+                              {week.sessions.map((s) => (
+                                <li key={s.date + s.type}>
+                                  {formatDate(s.date)} · {s.title}{s.distanceKm > 0 && ` · ${formatDistance(s.distanceKm, units)}`}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        ) : (
+                          <>
+                            Week {week.number}: {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)} ·{' '}
+                            {week.sessions.filter((s) => s.type !== 'Strength').map((s) => s.title).join(', ')}
+                          </>
+                        )}
                       </li>,
                     ]
                   : []
@@ -192,7 +208,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                   void run(async () => {
                     await actions.apply(proposal.token, recovery)
                     setSuccess(
-                      proposal.hasChanges
+                      proposal.hasChanges || proposal.upgradeFrom != null
                         ? 'Training updated. Your past workouts and completed runs stay unchanged.'
                         : 'Weekly review saved. Training stays as planned.',
                     )
@@ -200,10 +216,10 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                   })
                 }
                aria-busy={busy}>
-                {busy ? 'Applying…' : proposal.hasChanges ? 'Apply this adjustment' : 'Keep this week as planned'}
+                {busy ? 'Applying…' : proposal.upgradeFrom != null ? 'Apply plan update' : proposal.hasChanges ? 'Apply this adjustment' : 'Keep this week as planned'}
               </button>
             )}
-            {proposal.canApply && proposal.hasChanges && actions.decline && (
+            {proposal.canApply && (proposal.hasChanges || proposal.upgradeFrom != null) && actions.decline && (
               <button
                 type="button"
                 className="button button-quiet"
@@ -216,7 +232,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                   })
                 }
               >
-                Decline this change
+                {proposal.upgradeFrom != null ? 'Keep my current plan' : 'Decline this change'}
               </button>
             )}
             <button type="button" className="button button-quiet" disabled={busy} onClick={() => setProposal(null)}>

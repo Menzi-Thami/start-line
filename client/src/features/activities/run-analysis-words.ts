@@ -78,7 +78,7 @@ export function causeLine(cause: Cause, analysis: RunAnalysis, units: Units): { 
 
 const UNKNOWN: Record<Analysis['unknowns'][number], string> = {
   WeatherFuelAndSleep: 'The weather, what you ate and drank, and how you slept. We don’t record them.',
-  HeartRate: 'Your heart rate. This recording doesn’t have it.',
+  HeartRate: 'Your heart rate. It isn’t saved with this run. Taperday keeps it only if you allow it in Account.',
   Elevation: 'The hills. This recording doesn’t have full height data.',
   RecentTraining: 'Your endurance going in. Too few long runs were logged in the six weeks before.',
   HowItFelt: 'How it felt. Check in on this run to add it.',

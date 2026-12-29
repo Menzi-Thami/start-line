@@ -1,0 +1,24 @@
+/* The analysis uses the page's own Frame / Night Run tokens. Slower is information here, never an alarm colour. */
+.race-review h3 { margin: 0 0 var(--space-4); font-family: var(--font-body); font-size: var(--text-lg); }
+.race-review h4, .run-analysis h4 { margin: var(--space-3) 0 var(--space-2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); }
+.race-review-numbers { display: grid; gap: var(--space-3); margin: 0 0 var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.race-review-numbers > div { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--space-2); }
+.race-review-numbers dt { font-size: var(--text-sm); color: var(--muted); }
+.race-review-numbers dd { margin: 0; font-size: var(--text-xl, 1.4rem); font-weight: 800; font-variant-numeric: tabular-nums; }
+.race-review-numbers small { display: block; font-size: var(--text-sm); font-weight: 500; color: var(--ink-2); }
+.race-review-ask { margin-block: var(--space-4); padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md, 12px); }
+.race-review-ask h4 { margin-top: 0; font-size: 1rem; color: var(--ink); }
+.race-review-ask p { margin: 0; }
+.race-review-answers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.race-review-time { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.race-review-time input { width: 8rem; font-variant-numeric: tabular-nums; }
+.race-review-point p { margin: 0; }
+.race-review ul, .run-analysis ul { display: grid; gap: var(--space-2); margin: 0 0 var(--space-3); padding-left: 1.1rem; }
+.run-analysis > .button { width: 100%; }
+.run-analysis > div { margin-top: var(--space-3); }
+.run-analysis .run-more > :last-child { margin-bottom: var(--space-4); }
+.run-analysis blockquote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--line-strong); }
+.run-sections table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.run-sections th, .run-sections td { padding: .55rem .4rem .55rem 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.run-sections thead th { color: var(--muted); font-weight: 500; }
+.run-sections tbody th { font-weight: 700; white-space: nowrap; }

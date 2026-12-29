@@ -1,36 +1,36 @@
-import type { Split } from '../../lib/types'
+import type { Units } from '../../lib/format'
+import { KM_PER_MILE } from '../../lib/format'
 
-type Sample = Pick<Split, 'number' | 'distanceKm' | 'paceSecondsPerKm' | 'averageHeartRate' | 'elevationChangeMetres'>
+const scaleOf = (units: Units) => (units === 'mi' ? KM_PER_MILE : 1)
+const tenths = (km: number, units: Units) => Math.round((km / scaleOf(units)) * 10)
 
-export function distanceGap(actual: number, planned: number, scale: number) {
-  return (Math.round(actual / scale * 10) - Math.round(planned / scale * 10)) / 10
+/** The gap between two distances as they're shown: 20.3 of 21.1 km is 0.8 short, never 0.9 from the hidden decimals. */
+export function distanceGap(actualKm: number, plannedKm: number, units: Units): number {
+  return (tenths(actualKm, units) - tenths(plannedKm, units)) / 10
 }
 
-export function paceGap(actual: number, fast: number | null, slow: number | null, scale: number) {
-  if (!fast || !slow || fast > slow || !(actual > 0)) return null
-  const nearest = Math.min(slow, Math.max(fast, actual))
-  return Math.round(actual * scale) - Math.round(nearest * scale)
+/** Seconds per km (or mile) between two paces as they're shown. Positive is slower. */
+export function paceGap(actual: number, reference: number, units: Units): number {
+  return Math.round(actual * scaleOf(units)) - Math.round(reference * scaleOf(units))
 }
 
-// Compare equal blocks only. A short finish remains visible in the split chart.
-export function raceBlocks(samples: Sample[], km: number) {
-  if (samples.some((s, i) => s.number !== i + 1 || !Number.isFinite(s.paceSecondsPerKm)
-    || s.paceSecondsPerKm <= 0 || !(s.distanceKm > 0 && s.distanceKm <= 1.005)
-    || (i < samples.length - 1 && s.distanceKm < 0.995))) return []
-  if (Math.abs(samples.reduce((d, s) => d + s.distanceKm, 0) - km) > 0.05) return []
-  const full = samples.filter(s => s.distanceKm >= 0.995)
-  const size = full.length >= 10 ? 5 : 1
-  const blocks = []
-  for (let i = 0; i + size <= full.length; i += size) {
-    const group = full.slice(i, i + size)
-    const metres = group.reduce((sum, s) => sum + (s.elevationChangeMetres ?? 0), 0)
-    const bpm = group.reduce((sum, s) => sum + (s.averageHeartRate ?? 0), 0)
-    blocks.push({
-      start: i, end: i + size,
-      pace: group.reduce((sum, s) => sum + s.paceSecondsPerKm, 0) / size,
-      hr: group.every(s => s.averageHeartRate != null && s.averageHeartRate > 0) ? Math.round(bpm / size) : null,
-      elevation: group.every(s => s.elevationChangeMetres != null) ? Math.round(metres) : null,
-    })
-  }
-  return blocks
+/** How far a pace is outside a range: 0 inside it, or null without a usable range. */
+export function rangeGap(actual: number, fastest: number | null, slowest: number | null, units: Units): number | null {
+  if (!fastest || !slowest || fastest > slowest || !(actual > 0)) return null
+  return paceGap(actual, Math.min(slowest, Math.max(fastest, actual)), units)
+}
+
+/** "12 s/km", or "1:15/km" from a minute up. */
+export function paceBy(seconds: number, units: Units): string {
+  const by = Math.abs(Math.round(seconds))
+  return by < 60 ? `${by} s/${units}` : `${Math.floor(by / 60)}:${String(by % 60).padStart(2, '0')}/${units}`
+}
+
+/** A finish time typed as h:mm:ss or mm:ss, in seconds. Null when it isn't one. */
+export function parseFinish(text: string): number | null {
+  const parts = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/.exec(text.trim())
+  if (!parts) return null
+  const [hours, minutes, seconds] = [Number(parts[1] ?? 0), Number(parts[2]), Number(parts[3])]
+  const total = hours * 3600 + minutes * 60 + seconds
+  return seconds > 59 || (parts[1] !== undefined && minutes > 59) || total < 60 ? null : total
 }

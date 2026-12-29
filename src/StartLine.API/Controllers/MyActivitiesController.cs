@@ -94,6 +94,13 @@ public sealed class MyActivitiesController(IDispatcher dispatcher) : ControllerB
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken) =>
         Ok(await dispatcher.Send(new GetMyActivityQuery(id), cancellationToken));
 
+    /// <summary>What the run shows, what might explain it and what to work on. Worked out on read; nothing is stored.</summary>
+    [HttpGet("{id:guid}/analysis")]
+    [ProducesResponseType<RunAnalysisDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Analysis(Guid id, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new GetMyRunAnalysisQuery(id), cancellationToken));
+
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

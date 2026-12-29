@@ -244,7 +244,7 @@ public sealed record SessionAssessment(
         _ => SessionExecution.NotAssessed,
     };
 
-    private static SessionPurpose PurposeOf(PlannedSessionMatch planned) => planned.SessionType switch
+    internal static SessionPurpose PurposeOf(PlannedSessionMatch planned) => planned.SessionType switch
     {
         SessionType.Easy or SessionType.Recovery => SessionPurpose.Easy,
         SessionType.EasyWithStrides or SessionType.Shakeout => SessionPurpose.EasyWithStrides,

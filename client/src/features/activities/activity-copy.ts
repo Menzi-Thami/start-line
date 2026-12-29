@@ -1,4 +1,5 @@
 import { formatDistance, formatPace, formatPaceRange, KM_PER_MILE, type Units } from '../../lib/format'
+import { distanceGap } from './race-review'
 import type { ActivityKind, Halves, PlannedVsActual } from '../../lib/types'
 
 export const KIND_LABEL: Record<ActivityKind, string> = {
@@ -41,11 +42,10 @@ export function actualLine(plan: PlannedVsActual, units: Units): string {
   return `${formatDistance(plan.actualKm, units)} at ${formatPace(plan.actualPaceSecondsPerKm, units)}`
 }
 
-/** "+1.4 km", "−0.3 km", or "as planned" when it's within 100 m. */
+/** "+1.4 km", "−0.3 km", or "as planned" when it's within 100 m. Taken from the distances shown, so the sum always adds up. */
 export function distanceDifference(plan: PlannedVsActual, units: Units): string {
-  const km = plan.distanceDifferenceKm
-  if (Math.abs(km) < 0.1) return 'as planned'
-  return `${km > 0 ? '+' : '−'}${formatDistance(Math.abs(km), units)}`
+  const gap = distanceGap(plan.actualKm, plan.plannedKm, units)
+  return gap === 0 ? 'as planned' : `${gap > 0 ? '+' : '−'}${Math.abs(gap)} ${units}`
 }
 
 /** "Second half 12 s/km slower", or a negative split worth noticing. */

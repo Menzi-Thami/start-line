@@ -1,9 +1,10 @@
-import { RaceReview } from '../RaceReview'
 import { useState } from 'react'
 import { Runner } from '../../shared/Runner'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
-import type { Activity, Split } from '../../../lib/types'
+import type { Activity, RunAnalysis, Split } from '../../../lib/types'
 import { actualLine, distanceDifference, plannedLine } from '../activity-copy'
+import { FullAnalysis } from '../FullAnalysis'
+import { RaceReviewCard } from '../RaceReviewCard'
 import { RunRatingCard } from '../RunRatingCard'
 import './run-analysis-highlights.css'
 
@@ -32,32 +33,35 @@ export function RunSummaryHero({ run, units }: { run: Activity; units: Units }) 
   )
 }
 
-export function PlanExecutionCard({ run, units, onOpenPlanDay, onOpenAccount }: {
+export function PlanExecutionCard({ run, units, analysis = null, onAnswered = () => undefined, onOpenPlanDay, onOpenAccount }: {
   run: Activity
   units: Units
+  /** Null while it loads, or when there isn't one: the recording still stands on its own. */
+  analysis?: RunAnalysis | null
+  /** The runner said how their race ended: the analysis needs reading again. */
+  onAnswered?: () => void
   onOpenPlanDay?: (date: string) => void
   onOpenAccount?: () => void
 }) {
-  const rating = <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />
-  if (!run.plan) return rating
-  const race = run.plan.sessionType === 'Race'
+  const race = run.plan?.sessionType === 'Race' && run.plan.plannedKm > 0
   return (
     <>
-    {!race && rating}
-    <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
-      <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">{race ? 'Race review' : 'Plan vs actual'}</h3></div>
+    {race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onAnswered} />
+      : <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />}
+    {analysis && <FullAnalysis run={run} analysis={analysis} units={units} />}
+    {run.plan && !race && <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
+      <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">Plan vs actual</h3></div>
       <div className="ra-plan-grid">
         <dl>
           <div><dt>Prescribed</dt><dd>{plannedLine(run.plan, units)}</dd></div>
           <div><dt>You ran</dt><dd>{actualLine(run.plan, units)}</dd></div>
-          {!race && <div><dt>Distance difference</dt><dd>{distanceDifference(run.plan, units)}</dd></div>}
+          <div><dt>Distance difference</dt><dd>{distanceDifference(run.plan, units)}</dd></div>
           {run.plan.goalPaceSecondsPerKm != null && <div><dt>Race goal pace</dt><dd>{formatPace(run.plan.goalPaceSecondsPerKm, units)}</dd></div>}
         </dl>
       </div>
-      {race && <RaceReview key={run.id} run={run} units={units} />}
       {run.plan.nextTitle && run.plan.nextDate && <p>Next up: {run.plan.nextTitle}, {formatDate(run.plan.nextDate, 'long')}.</p>}
       {onOpenPlanDay && <button type="button" className="link-button" onClick={() => onOpenPlanDay(run.localDate)}>Open training day →</button>}
-    </section>
+    </section>}
     </>
   )
 }

@@ -11,6 +11,7 @@ import { RunSticker } from '../sharing/RunSticker'
 import { RunnerLoading } from '../shared/RunnerLoading'
 import { ShoePicker } from './ShoePicker'
 import { PoweredByStrava, ViewOnStrava } from '../sync/StravaBrand'
+import { useRunAnalysis } from './useRunAnalysis'
 import { halvesSummary, KIND_LABEL } from './activity-copy'
 
 const FORMAT_LABEL = { Fit: 'a FIT file', Gpx: 'a GPX file', Tcx: 'a TCX file' } as const
@@ -45,6 +46,7 @@ export function ActivityPage(props: Props) {
 
 function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDeleted, onOpenAccount, onOpenPlanDay }: Props) {
   const auth = useAuth()
+  const { analysis, reload } = useRunAnalysis(id)
   const [state, setState] = useState<LoadState>(() => (initial?.id === id ? { kind: 'ready', activity: initial, checkedAt: Date.now() } : { kind: 'loading' }))
   const [attempt, setAttempt] = useState(0)
   const [confirming, setConfirming] = useState(false)
@@ -164,7 +166,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
           {run.source.addedAt ? ` · ${formatShortDay(run.source.addedAt)}` : ''}
         </p>
       )}
-      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
+      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} analysis={assessment === null ? null : analysis} onAnswered={reload} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
       {run.splits.length > 0 ? <details className="run-more">
         <summary>Splits and pace</summary>
         <PaceSplitsVisual splits={run.splits} units={units} />

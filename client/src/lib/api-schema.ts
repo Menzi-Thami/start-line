@@ -814,6 +814,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/activities/{id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the run shows, what might explain it and what to work on. Worked out on read; nothing is stored. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["RunAnalysisDto"];
+                        "application/json": components["schemas"]["RunAnalysisDto"];
+                        "text/json": components["schemas"]["RunAnalysisDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/activities/{id}": {
         parameters: {
             query?: never;
@@ -8225,6 +8276,146 @@ export interface components {
         RunCheckKind: "Distance" | "Pace" | "HeartRate" | "Steadiness";
         /** @enum {unknown} */
         RunCheckResult: "Good" | "Watch";
+        /** @enum {unknown} */
+        CauseKind: "Pacing" | "Climbing" | "TiredLegs" | "Endurance" | "LongRunsFading" | "MissedTraining" | "TiredBeforehand" | "Unwell" | "Pain" | "Target";
+        /** @enum {unknown} */
+        FactTone: "Good" | "Neutral" | "Watch";
+        /** @enum {unknown} */
+        FocusKind: "RecoverFirst" | "SortThePain" | "StartSlower" | "LongerLongRuns" | "EasierLongRuns" | "RacePaceOnTiredLegs" | "KeepEasyEasy" | "Hills" | "Regularity" | "CheckTheTarget" | "EvenReps" | "KeepGoing";
+        GoalEvidence: {
+            kind: components["schemas"]["GoalEvidenceKind"];
+            /** Format: double */
+            predictedSeconds: null | number;
+            /** Format: date */
+            effortDate: null | string;
+            /** Format: double */
+            effortMetres: null | number;
+            /** Format: double */
+            effortSeconds: null | number;
+        };
+        /** @enum {unknown} */
+        GoalEvidenceKind: "NotEnoughEvidence" | "Supported" | "Stretch" | "TooQuick";
+        PaceShift: {
+            /** Format: double */
+            fromKm: number;
+            /** Format: double */
+            toKm: number;
+            /** Format: double */
+            beforePaceSecondsPerKm: number;
+            /** Format: double */
+            afterPaceSecondsPerKm: number;
+            /** Format: double */
+            slowerBySecondsPerKm: number;
+            /** Format: int32 */
+            heartRateBefore: null | number;
+            /** Format: int32 */
+            heartRateAfter: null | number;
+            /** Format: double */
+            climbPerKmBefore: null | number;
+            /** Format: double */
+            climbPerKmAfter: null | number;
+        };
+        PossibleCause: {
+            kind: components["schemas"]["CauseKind"];
+            /** Format: double */
+            value: null | number;
+            /** Format: double */
+            other: null | number;
+        };
+        RaceReadingDto: {
+            /** Format: uuid */
+            planId: null | string;
+            /** Format: date */
+            raceDate: string;
+            /** Format: double */
+            plannedKm: number;
+            /** Format: double */
+            coveredShare: number;
+            /** Format: double */
+            goalSeconds: null | number;
+            result: null | components["schemas"]["RaceResultDto"];
+        };
+        RunAnalysis: {
+            purpose: components["schemas"]["SessionPurpose"];
+            hasTarget: boolean;
+            sections: components["schemas"]["RunSection"][];
+            shift: null | components["schemas"]["PaceShift"];
+            facts: components["schemas"]["RunFact"][];
+            causes: components["schemas"]["PossibleCause"][];
+            unknowns: components["schemas"]["UnknownKind"][];
+            goal: null | components["schemas"]["GoalEvidence"];
+            previous: null | components["schemas"]["RunComparison"];
+            focus: components["schemas"]["FocusKind"][];
+        };
+        RunAnalysisDto: {
+            /** Format: uuid */
+            activityId: string;
+            analysis: components["schemas"]["RunAnalysis"];
+            race: null | components["schemas"]["RaceReadingDto"];
+            feedback: null | components["schemas"]["RunFeedbackDto"];
+            impact: components["schemas"]["TrainingImpactDto"];
+        };
+        RunComparison: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            distanceKm: number;
+            /** Format: double */
+            paceSecondsPerKm: number;
+            /** Format: double */
+            slowerBySecondsPerKm: number;
+            /** Format: int32 */
+            heartRate: null | number;
+            /** Format: int32 */
+            heartRateHigherBy: null | number;
+        };
+        RunFact: {
+            kind: components["schemas"]["RunFactKind"];
+            tone: components["schemas"]["FactTone"];
+            /** Format: double */
+            value: null | number;
+        };
+        /** @enum {unknown} */
+        RunFactKind: "EvenPace" | "FinishedFaster" | "SlowedDown" | "OnTargetPace" | "StartedFast" | "HeartRateHeld" | "HeartRateClimbed" | "RepsHeld" | "RepsFaded" | "StoppedOnTheWay";
+        RunFeedbackDto: {
+            status: components["schemas"]["CheckInStatus"];
+            /** Format: int32 */
+            effort: null | number;
+            pain: components["schemas"]["PainLevel"];
+            painArea: null | components["schemas"]["BodyArea"];
+            soreness: components["schemas"]["LegSoreness"];
+            ill: boolean;
+            cramps: boolean;
+            note: null | string;
+        };
+        RunSection: {
+            /** Format: double */
+            fromKm: number;
+            /** Format: double */
+            toKm: number;
+            /** Format: double */
+            paceSecondsPerKm: number;
+            /** Format: int32 */
+            heartRate: null | number;
+            /** Format: double */
+            climbMetres: null | number;
+            reading: components["schemas"]["SectionReading"];
+            /** Format: double */
+            offBySecondsPerKm: number;
+        };
+        /** @enum {unknown} */
+        SectionReading: "NoReference" | "OnPace" | "Quicker" | "Slower";
+        TrainingImpactDto: {
+            kind: components["schemas"]["TrainingImpactKind"];
+            /** Format: date */
+            weekStart?: null | string;
+            reasons?: null | components["schemas"]["CoachReason"][];
+            countsInReview?: boolean;
+        };
+        /** @enum {unknown} */
+        TrainingImpactKind: "Applied" | "NothingChanged" | "PlanFinished" | "NoPlan";
+        /** @enum {unknown} */
+        UnknownKind: "WeatherFuelAndSleep" | "HeartRate" | "Elevation" | "RecentTraining" | "HowItFelt" | "RaceTarget";
         RunDataDto: {
             sources: components["schemas"]["RunSourcesDto"];
             totals: components["schemas"]["TotalsBreakdownDto"][];

@@ -61,6 +61,8 @@ export const handlers = [
   // Signed-in views list uploaded runs; none by default. Tests that need runs override this.
   http.get('*/api/v1/me/activities', () => HttpResponse.json([])),
   http.get('*/api/v1/me/activities/bests', () => HttpResponse.json([])),
+  // A run's analysis is extra: without one the page shows the recording alone.
+  http.get('*/api/v1/me/activities/:id/analysis', () => new HttpResponse(null, { status: 404 })),
   // The runs behind Home's long-term totals (ticks and uploads); none by default.
   http.get('*/api/v1/me/running', () => HttpResponse.json([])),
   http.get('*/api/v1/me/sync/strava', () => HttpResponse.json(stravaOff)),

@@ -36,6 +36,7 @@ import type {
   PersonalBest,
   Prediction,
   Race,
+  RunAnalysis,
   RunData,
   SaveShoe,
   Shoe,
@@ -375,6 +376,8 @@ export const api = {
       request<void>(`/api/v1/me/plans/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
     activities: (token: string) => request<ActivitySummary[]>('/api/v1/me/activities', {}, token),
     activity: (token: string, id: string) => request<Activity>(`/api/v1/me/activities/${encodeURIComponent(id)}`, {}, token),
+    runAnalysis: (token: string, id: string, signal?: AbortSignal) =>
+      request<RunAnalysis>(`/api/v1/me/activities/${encodeURIComponent(id)}/analysis`, { signal }, token),
     // Several .fit files in one request: the browser has already unzipped them, the server reads them.
     uploadActivities: (token: string, files: readonly File[], signal?: AbortSignal) => {
       const body = new FormData()

@@ -168,14 +168,14 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
       {run.splits.length > 0 ? <details className="run-more">
         <summary>Splits and pace</summary>
         <PaceSplitsVisual splits={run.splits} units={units} />
-        <p className="field-help">{halves} Splits show the pace you recorded, not whether each rep was done.</p>
+        <p className="field-help">{halves} {run.plan?.sessionType === 'Race' ? 'Pace uses moving time.' : 'Splits show the pace you recorded, not whether each rep was done.'}</p>
         <PaceProfile splits={run.splits} plan={run.plan} units={units} showTarget={false} />
       </details> : null}
       {run.heartRate && <details className="run-more">
         <summary>Heart rate zones</summary>
         <HeartRateSection heartRate={run.heartRate} onOpenAccount={onOpenAccount} />
       </details>}
-      {execution && <>
+      {execution && run.plan?.sessionType !== 'Race' && <>
         <WorkoutStages execution={execution} assessment={assessment} units={units} />
         <p className="field-help">A guide from your recording: your check-in is what counts.</p>
       </>}

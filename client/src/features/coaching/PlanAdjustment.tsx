@@ -97,7 +97,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
         <>
           <h3>{proposal.upgradeFrom != null ? 'Updated training plan' : proposal.hasChanges ? 'Suggested training adjustment' : 'Keep training as planned'}</h3>
           {proposal.upgradeFrom != null && (
-            <p>Based on your last week and recovery, you can switch to the latest training plan from {proposal.review?.targetWeek}. Review the remaining weeks below. Your race goal and past workouts stay the same.</p>
+            <p>Your recovery and last week’s runs qualify you for an updated schedule. Your race goal and past workouts stay the same.</p>
           )}
           {proposal.review && (
             <div className="callout">
@@ -130,12 +130,12 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                 </p>
               )}
               <p className="field-help">
-                The plan only steps up after three strong, fully logged weeks, and never in an easier or taper week.
+                Weekly coaching only adds difficulty after three strong, fully logged weeks, and never in an easier or taper week.
               </p>
             </div>
           )}
           <p>
-            {proposal.unsupportedReason ?? (proposal.hasChanges
+            {proposal.unsupportedReason ?? (proposal.hasChanges || proposal.upgradeFrom != null
               ? 'This is a preview. Your plan has not changed.'
               : 'Your plan stays as it is. To rebuild future weeks, use Change my plan.')}
           </p>
@@ -151,11 +151,23 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                 return before && JSON.stringify(before.sessions) !== JSON.stringify(week.sessions)
                   ? [
                       <li key={week.number}>
-                        Week {week.number}: {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)} ·{' '}
-                        {week.sessions
-                          .filter((s) => proposal.upgradeFrom != null || s.type !== 'Strength')
-                          .map((s) => proposal.upgradeFrom != null ? `${s.date} ${s.title}` : s.title)
-                          .join(', ')}
+                        {proposal.upgradeFrom != null ? (
+                          <details>
+                            <summary>Week {week.number} · {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)}</summary>
+                            <ul>
+                              {week.sessions.map((s) => (
+                                <li key={s.date + s.type}>
+                                  {formatDate(s.date)} · {s.title}{s.distanceKm > 0 && ` · ${formatDistance(s.distanceKm, units)}`}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        ) : (
+                          <>
+                            Week {week.number}: {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)} ·{' '}
+                            {week.sessions.filter((s) => s.type !== 'Strength').map((s) => s.title).join(', ')}
+                          </>
+                        )}
                       </li>,
                     ]
                   : []
@@ -196,7 +208,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                   void run(async () => {
                     await actions.apply(proposal.token, recovery)
                     setSuccess(
-                      proposal.hasChanges
+                      proposal.hasChanges || proposal.upgradeFrom != null
                         ? 'Training updated. Your past workouts and completed runs stay unchanged.'
                         : 'Weekly review saved. Training stays as planned.',
                     )

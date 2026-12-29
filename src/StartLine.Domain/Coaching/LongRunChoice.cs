@@ -64,6 +64,10 @@ public static class LongRunChoice
         return category == DistanceCategory.Marathon && call.LongRun != LongRunFormat.Easy ? call with { LongRun = null } : call;
     }
 
+    /// <summary>Do not enter a new ladder above its opening dose without recent completed work.</summary>
+    public static bool CanEnterBlocks(double nextKm, double completedKm) =>
+        nextKm <= Math.Max(6, completedKm + 3);
+
     /// <summary>Whether an easy long run may become a progression run as the week's one step up.</summary>
     public static bool MayStepUp(PlannedSession? written, EnduranceStatus durability, bool lastWasQuality) =>
         written is { Type: SessionType.LongRun, DistanceKm: >= MinProgressionKm } && !lastWasQuality

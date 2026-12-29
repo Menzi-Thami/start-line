@@ -267,6 +267,32 @@ public sealed class EngineV4Tests
         LongRunChoice.CanEnterBlocks(next, done).ShouldBe(allowed);
 
     [Fact]
+    public void Only_a_race_pace_long_run_finished_well_counts_towards_a_late_update()
+    {
+        var run = TrainingPlanGenerator.Generate(Marathon() with { GeneratorVersion = TrainingPlanGenerator.SizedVersion })
+            .Weeks.SelectMany(w => w.Sessions).Last(s => s.Type == SessionType.LongRunRacePace);
+        var well = new CheckInAnswers(CheckInStatus.Done, 6);
+        double Counted(CheckInAnswers? said, double? recordedKm = null) => LongRunChoice.FinishedRacePaceKm([new RunEvidence(run, said, recordedKm)]);
+
+        // The usual rating: done, and how it felt. No distance means the planned one.
+        Counted(well).ShouldBe(run.Shape.WorkKm);
+        Counted(well with { DistanceKm = run.DistanceKm * 0.96 }).ShouldBe(run.Shape.WorkKm);
+        Counted(well with { DistanceUnreported = true }, run.DistanceKm).ShouldBe(run.Shape.WorkKm);
+
+        Counted(null, run.DistanceKm).ShouldBe(0);
+        Counted(well with { Effort = null }).ShouldBe(0);
+        Counted(well with { Effort = 9 }).ShouldBe(0);
+        Counted(well with { DistanceKm = run.DistanceKm * 0.9 }).ShouldBe(0);
+        Counted(well, run.DistanceKm * 0.9).ShouldBe(0);
+        Counted(well with { DistanceUnreported = true }).ShouldBe(0);
+        Counted(well with { Pain = PainLevel.Niggle }).ShouldBe(0);
+        Counted(well with { Ill = true }).ShouldBe(0);
+        Counted(well with { Cramps = true }).ShouldBe(0);
+        Counted(well with { ActualSessionType = SessionType.LongRun }).ShouldBe(0);
+        Counted(well with { Status = CheckInStatus.CutShort }).ShouldBe(0);
+    }
+
+    [Fact]
     public void Slower_fitness_lowers_the_blocks_until_a_newer_call_says_otherwise()
     {
         var p = Marathon("3:29:00", 45);

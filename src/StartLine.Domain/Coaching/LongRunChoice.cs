@@ -1,4 +1,5 @@
 using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Coaching;
 
@@ -69,6 +70,27 @@ public static class LongRunChoice
 
     /// <summary>The most goal-pace work a long run may add over the biggest one the runner has shown they can finish.</summary>
     public const double LargestBlocksStepKm = 3;
+
+    /// <summary>A race-pace long run counts as finished well at this share of its distance, and at this effort or less.</summary>
+    public const double FinishedWellShare = 0.95;
+    public const int FinishedWellEffort = 8;
+
+    /// <summary>
+    /// The most goal-pace running in one of these long runs the runner finished well: run as planned, with no pain, illness or
+    /// cramps, and rated. What they said counts as said: "done" with no distance is the planned one. A check-in shows the
+    /// run was finished, not what each split was.
+    /// </summary>
+    public static double FinishedRacePaceKm(IEnumerable<RunEvidence> longRuns)
+    {
+        ArgumentNullException.ThrowIfNull(longRuns);
+        return longRuns
+            .Where(e => e.Session is { Type: SessionType.LongRunRacePace or SessionType.LongRunFastFinish, Shape.WorkZone: PaceZone.Race })
+            .Where(e => e.CompletedAsPlanned
+                && e.CheckIn is { Effort: <= FinishedWellEffort, Pain: not (PainLevel.Niggle or PainLevel.ChangedRunning), Ill: false, Cramps: false } said
+                && (!said.DistanceUnreported || e.RecordedKm is not null)
+                && WeeklyCoach.KmRun(e) >= e.Session.DistanceKm * FinishedWellShare)
+            .Select(e => e.Session.Shape.WorkKm).DefaultIfEmpty(0).Max();
+    }
 
     /// <summary>Whether an update may start with this much goal-pace work in a long run, given what was finished lately.</summary>
     public static bool CanEnterBlocks(double nextKm, double completedKm) =>

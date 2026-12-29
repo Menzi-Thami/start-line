@@ -75,5 +75,6 @@ newer reading says otherwise. Fitness ahead of the goal never makes them bigger:
 
 The first race-pace long run after an update may hold up to 6 km at goal pace with nothing behind it. More than that needs
 recent proof: at most 3 km over the biggest goal-pace long run the runner finished in the last six weeks. Finished means a
-check-in with at least 95% of the distance, effort 8 or less, and no pain, illness or cramps. Without it there is no offer, the
-runner keeps their plan, and the next review looks again. A check-in shows the run was finished, not what each split was.
+rated check-in with at least 95% of the distance ("done" with no distance means the planned one), effort 8 or less, and no pain,
+illness or cramps. Without it there is no offer, the runner keeps their plan, and the next review looks again. A check-in shows
+the run was finished, not what each split was.

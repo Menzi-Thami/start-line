@@ -230,6 +230,13 @@ public static class WeeklyCoach
             _ => e.Session.DistanceKm,
         };
 
+    /// <summary>The runner rated it well above what a session like it should feel like.</summary>
+    public static bool FeltHarderThanExpected(RunEvidence e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return FeltHarder(e);
+    }
+
     internal static bool FeltHarder(RunEvidence e) =>
         e.CheckIn?.Effort is { } effort && ExpectedEffort.For(e.ActualType) is { } expected && effort >= expected.High + FeltHarderBy;
 

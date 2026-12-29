@@ -27,6 +27,7 @@ export function checkLine(check: Check, run: Activity, purpose: Purpose, units: 
     }
     case 'Pace': {
       const parts = check.parts ?? 0
+      if (parts <= 1 && (observed == null || from == null)) return check.result === 'Good' ? 'On target.' : 'Outside the pace planned.'
       if (parts > 1 || observed == null || from == null) return `${check.partsGood ?? 0} of ${parts} parts on pace.`
       const ran = formatPace(observed, units)
       if (to == null) return check.result === 'Good' ? `${ran}, relaxed. Easy is ${formatPace(from, units)} or slower.`
@@ -66,14 +67,14 @@ export function ratingWords(rating: RunRating, run: Activity, purpose: Purpose):
 
   const headline = rating.level === 'GoodRun' ? 'A good run, with one thing to watch.' : 'Not quite the run that was planned.'
   if ((easy || long) && (rating.checks.some(paceMissed) && easy || watch('HeartRate')))
-    return { headline, next: 'Start slower next time, even if it feels too easy. Heat, hills and poor sleep push your heart rate up too.' }
+    return { headline, next: 'Start slower next time, even if it feels too easy.' }
   const pace = rating.checks.find(paceMissed)
   if (pace) {
     if (pace.observed != null && pace.from != null && pace.observed < pace.from)
       return { headline, next: 'Hold back a little next time. Running quicker than planned makes the next session harder.' }
-    return { headline, next: long ? 'Start the easy part slower, so there’s more left for the faster part.' : 'Heat, hills and tired legs all count. Start a little steadier next time.' }
+    return { headline, next: long ? 'Start the easy part slower, so there’s more left for the faster part.' : 'Start a little steadier next time, and build into the pace.' }
   }
-  if (watch('Steadiness')) return { headline, next: 'Start your next long run a little slower, and take on fuel early.' }
+  if (watch('Steadiness')) return { headline, next: 'Start your next long run a little slower.' }
   if (distance && distance.observed != null && distance.to != null)
     return { headline, next: distance.observed < distance.to ? 'Cutting a run short is fine when you need to. Don’t add the missing distance to your next run.'
       : 'Extra distance adds up. Stick to the planned distance next time.' }

@@ -22,9 +22,10 @@ describe('planned versus actual', () => {
     expect(plannedLine({ ...tempo.plan!, shape: 'ByEffort', targetFastestSecondsPerKm: null, targetSlowestSecondsPerKm: null }, 'km')).toBe('6.5 km')
   })
 
-  it('says "as planned" within 100 m', () => {
-    expect(distanceDifference({ ...plan, distanceDifferenceKm: -0.04 }, 'km')).toBe('as planned')
-    expect(distanceDifference({ ...plan, distanceDifferenceKm: -0.3 }, 'km')).toBe('−0.3 km')
+  it('takes the difference from the distances on screen', () => {
+    expect(distanceDifference({ ...plan, plannedKm: 14, actualKm: 13.96 }, 'km')).toBe('as planned')
+    // 0.88 km apart, but the runner sees 20.3 and 21.1.
+    expect(distanceDifference({ ...plan, plannedKm: 21.14, actualKm: 20.26, distanceDifferenceKm: -0.88 }, 'km')).toBe('−0.8 km')
   })
 })
 

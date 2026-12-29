@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { formatDate, formatDistance, formatPaceRange, type Units } from '../../lib/format'
+import { formatDate, formatDistance, formatPaceRange, inUnits, type Units } from '../../lib/format'
 import type { CoachingProposal, RecoveryReadiness, TrainingPlan } from '../../lib/types'
 import { ZONES } from '../plan/copy'
 import { CoachNote } from './CoachNote'
@@ -158,6 +158,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                               {week.sessions.map((s) => (
                                 <li key={s.date + s.type}>
                                   {formatDate(s.date)} · {s.title}{s.distanceKm > 0 && ` · ${formatDistance(s.distanceKm, units)}`}
+                                  {s.type === 'LongRunRacePace' && <p className="field-help">{inUnits(s.detail, units)}</p>}
                                 </li>
                               ))}
                             </ul>

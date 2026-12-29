@@ -1,4 +1,5 @@
 using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Coaching;
 
@@ -32,6 +33,8 @@ public static class LongRunChoice
         ArgumentNullException.ThrowIfNull(written);
         if (written.Type is not (SessionType.LongRunFastFinish or SessionType.LongRunRacePace)) return null;
         if (easing || durability == EnduranceStatus.Fading) return LongRunFormat.Easy;
+        // Race-pace blocks the plan already sized to this runner (generator v4) are run as written, or not at all.
+        if (IsSizedToTheRunner(written)) return null;
 
         var km = written.DistanceKm;
         var chosen = daysToRace is >= RehearsalFromDays and <= RehearsalToDays && km >= MinRehearsalKm && Durability.Matters(category) ? LongRunFormat.DressRehearsal
@@ -48,6 +51,50 @@ public static class LongRunChoice
         return chosen is LongRunFormat.FastFinish && written.Type == SessionType.LongRunFastFinish
             || chosen is LongRunFormat.DressRehearsal && written.Type == SessionType.LongRunRacePace ? null : chosen;
     }
+
+    /// <summary>A long run with the plan's own race-pace blocks: the only repeats a plan writes into one.</summary>
+    public static bool IsSizedToTheRunner(PlannedSession? longRun) => longRun is { Type: SessionType.LongRunRacePace, Shape.Shape: WorkShape.Reps };
+
+    /// <summary>
+    /// The week's call, for the plan the runner is offered on the latest generator. A marathon's long runs are sized there by
+    /// the plan itself, so a format chosen for the older plan's long run doesn't carry over; an easy one always does.
+    /// </summary>
+    public static CoachDecision ForUpdatedPlan(CoachDecision call, DistanceCategory category)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return category == DistanceCategory.Marathon && call.LongRun != LongRunFormat.Easy ? call with { LongRun = null } : call;
+    }
+
+    /// <summary>Goal-pace work in a long run that needs nothing behind it: the opening step of the biggest ladder.</summary>
+    public const double OpeningBlocksKm = 6;
+
+    /// <summary>The most goal-pace work a long run may add over the biggest one the runner has shown they can finish.</summary>
+    public const double LargestBlocksStepKm = 3;
+
+    /// <summary>A race-pace long run counts as finished well at this share of its distance, and at this effort or less.</summary>
+    public const double FinishedWellShare = 0.95;
+    public const int FinishedWellEffort = 8;
+
+    /// <summary>
+    /// The most goal-pace running in one of these long runs the runner finished well: run as planned, with no pain, illness or
+    /// cramps, and rated. What they said counts as said: "done" with no distance is the planned one. A check-in shows the
+    /// run was finished, not what each split was.
+    /// </summary>
+    public static double FinishedRacePaceKm(IEnumerable<RunEvidence> longRuns)
+    {
+        ArgumentNullException.ThrowIfNull(longRuns);
+        return longRuns
+            .Where(e => e.Session is { Type: SessionType.LongRunRacePace or SessionType.LongRunFastFinish, Shape.WorkZone: PaceZone.Race })
+            .Where(e => e.CompletedAsPlanned
+                && e.CheckIn is { Effort: <= FinishedWellEffort, Pain: not (PainLevel.Niggle or PainLevel.ChangedRunning), Ill: false, Cramps: false } said
+                && (!said.DistanceUnreported || e.RecordedKm is not null)
+                && WeeklyCoach.KmRun(e) >= e.Session.DistanceKm * FinishedWellShare)
+            .Select(e => e.Session.Shape.WorkKm).DefaultIfEmpty(0).Max();
+    }
+
+    /// <summary>Whether an update may start with this much goal-pace work in a long run, given what was finished lately.</summary>
+    public static bool CanEnterBlocks(double nextKm, double completedKm) =>
+        nextKm <= Math.Max(OpeningBlocksKm, completedKm + LargestBlocksStepKm);
 
     /// <summary>Whether an easy long run may become a progression run as the week's one step up.</summary>
     public static bool MayStepUp(PlannedSession? written, EnduranceStatus durability, bool lastWasQuality) =>

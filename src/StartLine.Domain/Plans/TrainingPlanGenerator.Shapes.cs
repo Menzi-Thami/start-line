@@ -13,11 +13,17 @@ public static partial class TrainingPlanGenerator
     public const int ShapedVersion = 2;
 
     /// <summary>
-    /// The version every new plan is built with. On top of version 2: long runs reach a floor for the half and the
-    /// marathon, hard sessions are sized to the week, long tempos become reps, a short week keeps to two hard days, a new
-    /// runner starts with two easy weeks, and strength stays off hard days and the eve of the long run.
+    /// On top of version 2: long runs reach a floor for the half and the marathon, hard sessions are sized to the week,
+    /// long tempos become reps, a short week keeps to two hard days, a new runner starts with two easy weeks, and
+    /// strength stays off hard days and the eve of the long run.
     /// </summary>
-    public const int LatestVersion = 3;
+    public const int SizedVersion = 3;
+
+    /// <summary>On top of version 3: a marathon's long runs carry race-pace blocks sized to the runner. Other distances are the same.</summary>
+    public const int RacePaceLongRunsVersion = 4;
+
+    /// <summary>The version every new plan is built with. Rules check the version that brought them, never this.</summary>
+    public const int LatestVersion = RacePaceLongRunsVersion;
 
     // Version 3: the long run a half or a marathon should reach at its peak, as the classic plans agree (Pfitzinger,
     // Higdon, Hansons): about 16 km and 26 km. Still never past the time cap or half the week.
@@ -27,7 +33,7 @@ public static partial class TrainingPlanGenerator
     // Version 3: how much faster the long run may grow to reach its floor in time, over the distance's usual step.
     private const double FloorStepStretch = 1.5;
 
-    private static bool IsV3(PlanParameters p) => p.GeneratorVersion >= LatestVersion;
+    private static bool IsV3(PlanParameters p) => p.GeneratorVersion >= SizedVersion;
 
     private static double LongRunFloorKm(PlanParameters p, PlanProfile profile) => !IsV3(p) ? 0 : profile.Category switch
     {

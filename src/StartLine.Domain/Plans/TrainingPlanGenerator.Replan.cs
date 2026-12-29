@@ -96,6 +96,7 @@ public static partial class TrainingPlanGenerator
         var longRuns = LongRunTrack(p, profile, workoutsFor(restart), shape, volumes, i => IsCutback(i, building, shape));
         var taperFactors = TaperFactors(original.Weeks.Count(w => w.Phase == TrainingPhase.Taper));
         var easyOnly = EasyOnlyWeeks(replan.Setback);
+        var racePaceSteps = RacePaceSteps(p, profile, [.. ahead.Take(building).Select(w => (w.StartDate, w.Phase))], i => i < easyOnly || IsCutback(i, building, shape));
         var lastFullWeekKm = restartKm;
         var mileage = new CoachedMileage(UsualPeakKm(p, profile));
 
@@ -107,7 +108,8 @@ public static partial class TrainingPlanGenerator
                 ? new WeekContext(week.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * taperFactors[index], TrainingPhase.Taper, index, 0,
                     IsCutback: false, IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true)
                 : new WeekContext(week.StartDate, volumes[i], week.Phase, index, length <= 1 ? 1 : index / (double)(length - 1),
-                    IsCutback(i, building, shape), IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true, LongRunKm: longRuns?[i]);
+                    IsCutback(i, building, shape), IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true, LongRunKm: longRuns?[i],
+                    RacePaceStep: racePaceSteps[i]);
             // The coach's calls still apply on top of the rebuild, and every rebuilt week is held to the 10% limit. A
             // version 2 rebuild that still can't fit lets the long run's track give way to the week as a last resort.
             var call = CallFor(p, week.StartDate);

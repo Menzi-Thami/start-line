@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { addDays, formatDate, formatDistance, formatDuration, formatPace, KM_PER_MILE, toKilometres, type Units } from '../../lib/format'
-import { LATEST_PLAN_VERSION, toRequest, withNewGoal, type PlanInputs } from '../../lib/plan-url'
+import { LATEST_PLAN_VERSION, RUN_WALK_VERSION, toRequest, withNewGoal, type PlanInputs } from '../../lib/plan-url'
 import { SHORT_DAY, WEEK, type DayOfWeek, type Experience, type Race, type RunWalkMode } from '../../lib/types'
 import { DayChoice, DayPills, DurationInput, FieldError } from './controls'
 import { DatePicker } from './DatePicker'
@@ -418,8 +418,8 @@ export function BuilderForm({ races, onRetryRaces, initial, units, busy, serverE
   const sameRace = initial !== null && (initial.raceSlug ? draft.race === initial.raceSlug
     : draft.race === OTHER && draft.otherDate === initial.raceDate
       && draft.otherName.trim().toLowerCase() === (initial.raceName ?? '').trim().toLowerCase())
-  // The same race keeps its plan's generator version, and versions before 3 have no run/walk.
-  const olderPlan = sameRace && (initial?.version ?? 1) < LATEST_PLAN_VERSION
+  // The same race keeps its plan's generator version, and the first versions have no run/walk.
+  const olderPlan = sameRace && (initial?.version ?? 1) < RUN_WALK_VERSION
 
   const submit = (event: FormEvent) => {
     event.preventDefault()

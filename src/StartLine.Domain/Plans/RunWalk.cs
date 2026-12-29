@@ -57,7 +57,7 @@ public static class RunWalkRules
     public static bool IsOn(PlanParameters p, DistanceCategory category)
     {
         ArgumentNullException.ThrowIfNull(p);
-        if (p.GeneratorVersion < TrainingPlanGenerator.LatestVersion)
+        if (p.GeneratorVersion < TrainingPlanGenerator.SizedVersion)
         {
             return false;
         }

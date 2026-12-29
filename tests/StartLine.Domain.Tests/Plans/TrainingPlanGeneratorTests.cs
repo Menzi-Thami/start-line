@@ -6,8 +6,11 @@ namespace StartLine.Domain.Tests.Plans;
 
 public class TrainingPlanGeneratorTests
 {
-    // Every rule here holds for both generator versions: the subclass at the end runs them all again for version 2.
+    // Every rule here holds for every generator version: the subclasses at the end run them all again for each.
     protected virtual int Version => TrainingPlanGenerator.OriginalVersion;
+
+    /// <summary>From version 4 a marathon's harder long runs are blocks at goal pace, in Build too, instead of fast finishes.</summary>
+    private bool HasRacePaceBlocks => Version >= TrainingPlanGenerator.RacePaceLongRunsVersion;
 
     private TrainingPlan Generate(PlanParameters parameters) => TrainingPlanGenerator.Generate(parameters with { GeneratorVersion = Version });
 
@@ -275,7 +278,11 @@ public class TrainingPlanGeneratorTests
         var plan = Generate(Marathon(runsPerWeek: runsPerWeek));
         Func<PlanWeek, SessionType> longRunOf = w => w.Sessions.Single(s => s.Zone == PaceZone.LongRun).Type;
 
-        plan.Weeks.Where(w => w.Phase == TrainingPhase.Build).ShouldAllBe(w => longRunOf(w) == SessionType.LongRun);
+        if (!HasRacePaceBlocks)
+        {
+            plan.Weeks.Where(w => w.Phase == TrainingPhase.Build).ShouldAllBe(w => longRunOf(w) == SessionType.LongRun);
+        }
+
         var peak = plan.Weeks.Where(w => w.Phase == TrainingPhase.Peak && !w.IsCutback).Select(longRunOf).ToList();
         peak.ShouldContain(SessionType.LongRunRacePace);
         peak.ShouldContain(SessionType.LongRun);
@@ -287,7 +294,7 @@ public class TrainingPlanGeneratorTests
         var plan = Generate(Marathon(runsPerWeek: 5));
 
         plan.Weeks.Where(w => w.Phase == TrainingPhase.Build).SelectMany(w => w.Sessions)
-            .ShouldContain(s => s.Type == SessionType.LongRunFastFinish);
+            .ShouldContain(s => s.Type == (HasRacePaceBlocks ? SessionType.LongRunRacePace : SessionType.LongRunFastFinish));
     }
 
     [Fact]
@@ -325,7 +332,8 @@ public class TrainingPlanGeneratorTests
         // Long run Saturday; the only days not touching it or each other are Monday and Wednesday.
         DayOfWeek[] picked = [DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday, DayOfWeek.Saturday];
         var plan = Generate(Marathon(runDays: picked, longRunDay: DayOfWeek.Saturday));
-        var buildWeek = plan.Weeks.First(w => w.Phase == TrainingPhase.Build && !w.IsCutback);
+        // With an easy long run: a race-pace one is the week's second hard day.
+        var buildWeek = plan.Weeks.First(w => w.Phase == TrainingPhase.Build && !w.IsCutback && w.Sessions.Any(s => s.Type == SessionType.LongRun));
 
         var hard = buildWeek.Sessions.Where(s => s.Zone is PaceZone.Interval or PaceZone.Tempo).Select(s => s.Date.DayOfWeek).ToList();
         hard.ShouldBe([DayOfWeek.Monday, DayOfWeek.Wednesday]);
@@ -357,7 +365,8 @@ public class TrainingPlanGeneratorTests
             SessionType.Intervals, SessionType.Tempo, SessionType.ProgressionRun, SessionType.RacePace,
             SessionType.LongRun, SessionType.LongRunFastFinish, SessionType.LongRunRacePace, SessionType.Shakeout, SessionType.Race,
         ];
-        expected.Where(t => !types.Contains(t)).ShouldBeEmpty();
+        // Version 4 rehearses goal pace where the progression runs were, and in its long runs instead of the fast finishes.
+        expected.Where(t => !types.Contains(t)).ShouldBe(HasRacePaceBlocks ? [SessionType.ProgressionRun, SessionType.LongRunFastFinish] : []);
     }
 
     [Fact]
@@ -401,5 +410,10 @@ public sealed class TrainingPlanGeneratorV2Tests : TrainingPlanGeneratorTests
 
 public sealed class TrainingPlanGeneratorV3Tests : TrainingPlanGeneratorTests
 {
-    protected override int Version => TrainingPlanGenerator.LatestVersion;
+    protected override int Version => TrainingPlanGenerator.SizedVersion;
+}
+
+public sealed class TrainingPlanGeneratorV4Tests : TrainingPlanGeneratorTests
+{
+    protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }

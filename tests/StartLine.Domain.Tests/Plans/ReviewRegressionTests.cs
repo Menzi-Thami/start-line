@@ -7,7 +7,7 @@ namespace StartLine.Domain.Tests.Plans;
 /// <summary>Inputs an independent review showed could crash the generator. Each must now be a clean DomainException.</summary>
 public class ReviewRegressionTests
 {
-    // Every rule here holds for both generator versions: the subclass at the end runs them all again for version 2.
+    // Every rule here holds for every generator version: the subclasses at the end run them all again for each.
     protected virtual int Version => TrainingPlanGenerator.OriginalVersion;
 
     private TrainingPlan Generate(PlanParameters parameters) => TrainingPlanGenerator.Generate(parameters with { GeneratorVersion = Version });
@@ -60,5 +60,10 @@ public sealed class ReviewRegressionV2Tests : ReviewRegressionTests
 
 public sealed class ReviewRegressionV3Tests : ReviewRegressionTests
 {
-    protected override int Version => TrainingPlanGenerator.LatestVersion;
+    protected override int Version => TrainingPlanGenerator.SizedVersion;
+}
+
+public sealed class ReviewRegressionV4Tests : ReviewRegressionTests
+{
+    protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }

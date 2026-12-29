@@ -29,6 +29,8 @@ public sealed class AdaptivePlanTests
     }
 
     [Theory]
+    [InlineData(42.195, 5, 4)]
+    [InlineData(42.195, 4, 4)]
     [InlineData(42.195, 5, 3)]
     [InlineData(42.195, 4, 3)]
     [InlineData(21.0975, 4, 3)]
@@ -74,12 +76,12 @@ public sealed class AdaptivePlanTests
     [InlineData(LongRunFormat.DressRehearsal, SessionType.LongRunRacePace)]
     public void Every_format_keeps_the_distance_and_adds_up_with_a_pace_on_every_step(LongRunFormat format, SessionType type)
     {
-        foreach (var (km, days) in new[] { (42.195, 5), (42.195, 4), (21.0975, 5), (50, 5) })
+        foreach (var (km, days, version) in new[] { (42.195, 5, 3), (42.195, 4, 3), (21.0975, 5, 3), (50, 5, 3), (42.195, 5, 4), (42.195, 4, 4) })
         {
-            var written = TrainingPlanGenerator.Generate(Plan(km, days));
+            var written = TrainingPlanGenerator.Generate(Plan(km, days, version: version));
             foreach (var week in Building(written).Where(w => !w.IsCutback && LongRun(w).DistanceKm >= LongRunChoice.MinBlocksKm))
             {
-                var run = LongRun(TrainingPlanGenerator.Generate(Plan(km, days, calls: Call(week, longRun: format))).Weeks.Single(w => w.StartDate == week.StartDate));
+                var run = LongRun(TrainingPlanGenerator.Generate(Plan(km, days, version: version, calls: Call(week, longRun: format))).Weeks.Single(w => w.StartDate == week.StartDate));
                 run.Type.ShouldBe(type);
                 run.DistanceKm.ShouldBe(LongRun(week).DistanceKm, 1.5);
                 var steps = run.Steps.ShouldNotBeNull();

@@ -1,0 +1,119 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using StartLine.Domain.Coaching;
+using StartLine.Domain.Plans;
+using StartLine.Domain.Running;
+
+namespace StartLine.Domain.Tests.Plans;
+
+/// <summary>
+/// Versions 2 and 3, frozen when version 4 arrived. Saved plans and links on them must keep generating exactly as they did,
+/// so each case is a hash of a whole plan, steps and run/walk included, taken before version 4 existed. If one fails, an old
+/// version's behaviour changed: put it back rather than updating the hash. (Version 1 has <see cref="GeneratorV1SnapshotTests"/>.)
+/// </summary>
+public sealed class GeneratorFrozenSnapshotTests
+{
+    private static readonly DateOnly Today = new(2026, 10, 8);
+
+    private static readonly DayOfWeek[] FiveDays = [DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+
+    // Paces carry full double precision, and the last digit of Math.Pow can differ between Windows and Linux.
+    private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter(), new TwelveDigits() } };
+
+    private static readonly PlanParameters Marathon = new(
+        Distance.Marathon, TimeSpan.FromHours(4), new DateOnly(2027, 2, 28), Today, FiveDays, DayOfWeek.Sunday, 40);
+
+    /// <summary>The version 1 cases, and what only later versions do: coached weeks, run/walk, a chosen start and weeks away.</summary>
+    private static readonly Dictionary<string, PlanParameters> Cases = new(GeneratorV1SnapshotTests.Cases)
+    {
+        ["marathon-coached"] = Marathon with { Coaching = EveryFormat() },
+        ["marathon-run-walk"] = Marathon with { GoalTime = TimeSpan.FromHours(5.75), RunWalk = RunWalkMode.On },
+        ["marathon-start-mid-week"] = Marathon with { StartOn = Today },
+        ["marathon-weeks-away"] = Marathon with { RecoveryWeeks = [new DateOnly(2026, 12, 14)] },
+    };
+
+    private static readonly Dictionary<string, string> Expected = new()
+    {
+        ["v2-10k-experienced-6-days"] = "35E72FA0E2807E1C6835FC74A6CB2C517931596366EBCD049BDAC0F4968A4F31",
+        ["v2-10k-new-4-days-strength"] = "16E4F938ED5B95C11281934B4ACF1215CB9B8302DCE9059C14DA52644CE83441",
+        ["v2-10k-replan-injury"] = "769653DFEADDD560DB858DCE7E9B2F9771FEA60146AB1679711B2A1DD74A19C5",
+        ["v2-5k-new-3-days"] = "CEB30CD031596511DFEE7B5CC12DE602B0868F19DEA6793D5EF9EC46E2DD250E",
+        ["v2-5k-regular-5-days"] = "00EEEC86544DF8BAA6443490D5BD1630A9D0BD4FE7652F051CED67515AB9C4D4",
+        ["v2-half-new-4-days"] = "D273CD123778E04131BC70B73FEAC5AB3BAABFCD0FF229AFAB780ADA4C6A434E",
+        ["v2-half-regular-5-days"] = "F94C571E30879FB2828023D79E97222A17C9021A03E59D7F4C46DE7B16D13F0C",
+        ["v2-half-replan-behind"] = "40F6B50C42E4A08C994BD08CE6A1A41201F7BD03089418530339DBA9C742C71D",
+        ["v2-long-ultra-comrades-far-off"] = "A41823737CDEFA59E4EF27F3E8931EC695AA0FD56AAE5EB4B73871965840B738",
+        ["v2-marathon-coached"] = "81D6149130D76EAB515C9E6155B0FB1A0DAD9E1F309371036D423A2A81D56286",
+        ["v2-marathon-experienced-6-days-short"] = "D1C1CBF33C76F8097473C5CB5E621AA0DF8320B3E9F6B3B39C01720BF66817E0",
+        ["v2-marathon-new-3-days"] = "D97B515785FB7F8CBBC1B97C52837604D95F5C0F5CF59D7A1CC20FFF4CD8BA8F",
+        ["v2-marathon-regular-5-days"] = "967F431AB2EF59F37A922B570CEBAFDE1FC420910F0875BDC16BFBCCD1A02B0E",
+        ["v2-marathon-replan-illness"] = "9E93855FF80635FBE04D9223CDFF6352DB23D04565031D804ACACE8FF0622296",
+        ["v2-marathon-run-walk"] = "89F12C6680ECAC1AAE1E45E780FAE805E0771AF5BF97EBDC19613399432EEC35",
+        ["v2-marathon-slow-runner-time-cap"] = "1F9A91165EC2C23A4F40C1DF3B613EDD23B619687F7BF17B624A5BF1043CD7DF",
+        ["v2-marathon-start-mid-week"] = "E83F128D72EDD68BBE7DB72299E9A40E16020A66F9A33924FC0668449DDEC3BA",
+        ["v2-marathon-weeks-away"] = "967F431AB2EF59F37A922B570CEBAFDE1FC420910F0875BDC16BFBCCD1A02B0E",
+        ["v2-ultra-two-oceans"] = "69486F50C63740C64159870533A90849813BC0C3DCC78B5A1C95DBB4E9EAFF03",
+        ["v3-10k-experienced-6-days"] = "35E72FA0E2807E1C6835FC74A6CB2C517931596366EBCD049BDAC0F4968A4F31",
+        ["v3-10k-new-4-days-strength"] = "7962B713DA6866E15BB262AE2FCDA8F12724BE02AE9073A3A099C5CCFB390F08",
+        ["v3-10k-replan-injury"] = "FD653B4DF566177EA569733748CDF24031677212903FF5755D50D57FBF228AF9",
+        ["v3-5k-new-3-days"] = "DA13610A1ACDBA96BC1E3A397A3BCFE5362F846C66ABF75251DB6C903963482A",
+        ["v3-5k-regular-5-days"] = "CFE43A147CCD08F58328C87032FF2E92B9D69C6FA49A219FA7A388C7BE324603",
+        ["v3-half-new-4-days"] = "4A5EC6706666A1C4076983AFC52339F797F6F6ECBEDB8739ECC730E431595021",
+        ["v3-half-regular-5-days"] = "40C3C1C352A43A66F4CB6F32DDD84CD72923219DA1C2ADB2D2D668779F4AF698",
+        ["v3-half-replan-behind"] = "674CC304E344961870869ED5E2A945553BAA0EFCC3F580681DF300963DC4F8BA",
+        ["v3-long-ultra-comrades-far-off"] = "62CE295A36C5FE1629DA60BEEA0B2E7D5EF46600828063D24E13FFEBE92F2AF3",
+        ["v3-marathon-coached"] = "86883E8A77F7739F7237974FD9847975F027AF718FB999C4104C45F62CFAF384",
+        ["v3-marathon-experienced-6-days-short"] = "D1C1CBF33C76F8097473C5CB5E621AA0DF8320B3E9F6B3B39C01720BF66817E0",
+        ["v3-marathon-new-3-days"] = "9FF7F99C914595C7AB559E262A1C4232EC7D1B5C0E3E3C467D1CA0008B69E752",
+        ["v3-marathon-regular-5-days"] = "97B67A52246ADF49B0F394215B23D0B5F91A16D400507D7480876C7D6B22555D",
+        ["v3-marathon-replan-illness"] = "2D05DC60BBE55F333CDFF4AC24AFD82D872BDE743C938D2C8779DBA3D1231BFF",
+        ["v3-marathon-run-walk"] = "124364A652A01545F1BD99A2A80EA41F5C03D5E6E0B2EE85C15D628574701658",
+        ["v3-marathon-slow-runner-time-cap"] = "B4C9DD62296453DE05F409E5E67ACD103958AA199C0EB0BDB10AEEFBF16DBFE0",
+        ["v3-marathon-start-mid-week"] = "BB9AA49B55FD86FEC797F542C1A6628BBDCE5EBA3FCB7868EC04C38C6863E832",
+        ["v3-marathon-weeks-away"] = "1D6999A54F554AF645A52003858C69CC5FBEBAFCE535DDCE24A65B50018C51A5",
+        ["v3-ultra-two-oceans"] = "69486F50C63740C64159870533A90849813BC0C3DCC78B5A1C95DBB4E9EAFF03",
+    };
+
+    public static TheoryData<int, string> FrozenPlans()
+    {
+        var data = new TheoryData<int, string>();
+        foreach (var version in new[] { 2, 3 })
+        {
+            foreach (var name in Cases.Keys)
+            {
+                data.Add(version, name);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(FrozenPlans))]
+    public void Version_2_and_3_plans_are_unchanged_byte_for_byte(int version, string name)
+    {
+        var plan = TrainingPlanGenerator.Generate(Cases[name] with { GeneratorVersion = version });
+
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(plan, Json))));
+        hash.ShouldBe(Expected.GetValueOrDefault($"v{version}-{name}"), $"Version {version} output changed for {name}.");
+    }
+
+    /// <summary>A call a week from the second, through every long-run format, with a hold and a bigger or smaller hard session.</summary>
+    private static CoachDecision[] EveryFormat() =>
+    [
+        .. Enumerable.Range(1, 15).Select(week => new CoachDecision(
+            new DateOnly(2026, 10, 12).AddDays(7 * week), CoachVerdict.OnTrack, HoldVolume: week % 6 == 0, DoseStep: week % 3 - 1, CutbackNow: false,
+            [CoachReason.RanAsPlanned], LongRun: (LongRunFormat)(week % 5))),
+    ];
+
+    private sealed class TwelveDigits : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+            writer.WriteRawValue(value.ToString("G12", CultureInfo.InvariantCulture));
+    }
+}

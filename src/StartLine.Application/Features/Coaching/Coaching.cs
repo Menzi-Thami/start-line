@@ -188,7 +188,8 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
         var durability = Durability.Read(plan.RaceDistance, history.LongRuns).Status;
         var facts = new WeeklyReviewFacts(week, lastWeek, recovery, plan.GoalTime, additional, hurt, new ProgressFacts(plan.Category, plan.RaceDate,
             TrainingPlanGenerator.UsualPeakKm(plan.RaceDistance, saved.Inputs.RunDays.Count, saved.Inputs.Experience), durability,
-            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7))), saved.Inputs.Experience));
+            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7))), saved.Inputs.Experience,
+            LongRunChoice.IsSizedToTheRunner(plan.Weeks.FirstOrDefault(w => w.StartDate == week.StartDate.AddDays(7))?.Sessions.FirstOrDefault(s => WeeklyAssessments.IsLong(s.Type)))));
         var guided = WeeklyReview.Guide(call, evidence, calls, facts) with { Durability = durability };
 
         // Easy runs have a longest length, so a plan can have no room for more distance. The hard session steps up instead.
@@ -216,6 +217,14 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
             var extra = CheckIns.Where(c => c.IsAdditional && c.Status != CheckInStatus.Skipped && c.Date >= week.StartDate && c.Date < end).Select(c => c.DistanceKm);
             return WeeklyMileage.RanKm(CoachEvidence.ForWeek(week.Sessions, CheckIns, Uploads), extra);
         }
+    }
+
+    /// <summary>The most goal-pace running in a long run the runner finished well in the last weeks: what an update can build on.</summary>
+    public async Task<double> FinishedRacePaceKmAsync(SavedPlan saved, Runner runner, IReadOnlyList<CoachDecision> calls, DateOnly before, CancellationToken cancellationToken)
+    {
+        var history = await HistoryAsync(saved, runner, builder.BuildPlan(saved, calls, saved.Adjustments, before), before, cancellationToken);
+        var since = before.AddDays(-7 * Durability.WindowWeeks);
+        return LongRunChoice.FinishedRacePaceKm(history.LongRuns.Where(e => e.Session.Date >= since));
     }
 
     private async Task<History> HistoryAsync(SavedPlan saved, Runner runner, TrainingPlan plan, DateOnly before, CancellationToken cancellationToken)
@@ -328,9 +337,13 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
             var past = await PlanHistory.PastAsync(db, builder, saved, existing, targetWeek, cancellationToken);
             try
             {
-                var candidate = builder.Build(latest, proposed, saved.Adjustments, targetWeek, past, saved.Breaks);
-                if (FitsWeek(plan, candidate, review))
+                var call = LongRunChoice.ForUpdatedPlan(pending, plan.Category);
+                IReadOnlyList<CoachDecision> calls = [.. proposed.Where(c => c != pending), call];
+                var candidate = builder.Build(latest, calls, saved.Adjustments, targetWeek, past, saved.Breaks);
+                if (FitsWeek(plan, candidate, review) && ChangesTraining(plan, candidate, targetWeek)
+                    && await CanEnterAsync(saved, runner, existing, candidate, targetWeek, cancellationToken))
                 {
+                    (pending, proposed) = (call, calls);
                     upgradeFrom = saved.Inputs.GeneratorVersion;
                     plan = candidate;
                     query = latest;
@@ -375,6 +388,36 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
         var declined = pending is not null && await DeclinedWeeks.HasAsync(db, saved.Id, pending, cancellationToken);
         return new(token, changed, canApply, dto, review, saved.Prescription is null ? null :
             "Weekly regeneration is unavailable for private prescriptions. Rate your runs and preview Ease the rest of this week for a safe reduction, or import a reviewed replacement.", AiTips: focus.UsesProvider, Declined: declined, UpgradeFrom: upgradeFrom);
+    }
+
+    /// <summary>Whether the newer engine asks for anything different from here on. For some races it doesn't, so there's nothing to offer.</summary>
+    private static bool ChangesTraining(TrainingPlanDto current, TrainingPlanDto next, DateOnly from)
+    {
+        static string Ahead(TrainingPlanDto plan, DateOnly from) => JsonSerializer.Serialize(plan.Weeks.Where(w => w.StartDate >= from));
+        return Ahead(current, from) != Ahead(next, from);
+    }
+
+    /// <summary>
+    /// Whether the update's first race-pace long run is within reach of what the runner finished in the last six weeks, even
+    /// if it's weeks away. If not, they keep the plan they have and are asked again once they've done more.
+    /// </summary>
+    private async Task<bool> CanEnterAsync(
+        SavedPlan saved, Runner runner, IReadOnlyList<CoachDecision> calls, TrainingPlanDto candidate, DateOnly from, CancellationToken cancellationToken)
+    {
+        if (candidate.Category != DistanceCategory.Marathon) return true;
+        static double Work(SessionStepDto step) => step.Steps.Count > 0
+            ? step.Times * step.Steps.Sum(Work)
+            : step.Zone == Domain.Running.PaceZone.Race ? step.DistanceKm ?? 0 : 0;
+
+        var next = candidate.Weeks.SelectMany(w => w.Sessions)
+            .Where(s => s.Date >= from && s.Type == SessionType.LongRunRacePace)
+            .OrderBy(s => s.Date).FirstOrDefault();
+        if (next is null) return true;
+        var work = next.Steps.Sum(Work);
+        if (LongRunChoice.CanEnterBlocks(work, 0)) return true;
+
+        var completed = await coach.FinishedRacePaceKmAsync(saved, runner, calls, from, cancellationToken);
+        return LongRunChoice.CanEnterBlocks(work, completed);
     }
 
     private static bool FitsWeek(TrainingPlanDto current, TrainingPlanDto next, WeeklyReviewDto review)

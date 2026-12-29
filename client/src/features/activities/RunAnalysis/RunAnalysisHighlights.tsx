@@ -1,3 +1,4 @@
+import { RaceReview } from '../RaceReview'
 import { useState } from 'react'
 import { Runner } from '../../shared/Runner'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
@@ -39,19 +40,21 @@ export function PlanExecutionCard({ run, units, onOpenPlanDay, onOpenAccount }: 
 }) {
   const rating = <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />
   if (!run.plan) return rating
+  const race = run.plan.sessionType === 'Race'
   return (
     <>
-    {rating}
+    {!race && rating}
     <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
-      <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">Plan vs actual</h3></div>
+      <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">{race ? 'Race review' : 'Plan vs actual'}</h3></div>
       <div className="ra-plan-grid">
         <dl>
           <div><dt>Prescribed</dt><dd>{plannedLine(run.plan, units)}</dd></div>
           <div><dt>You ran</dt><dd>{actualLine(run.plan, units)}</dd></div>
-          <div><dt>Distance difference</dt><dd>{distanceDifference(run.plan, units)}</dd></div>
+          {!race && <div><dt>Distance difference</dt><dd>{distanceDifference(run.plan, units)}</dd></div>}
           {run.plan.goalPaceSecondsPerKm != null && <div><dt>Race goal pace</dt><dd>{formatPace(run.plan.goalPaceSecondsPerKm, units)}</dd></div>}
         </dl>
       </div>
+      {race && <RaceReview key={run.id} run={run} units={units} />}
       {run.plan.nextTitle && run.plan.nextDate && <p>Next up: {run.plan.nextTitle}, {formatDate(run.plan.nextDate, 'long')}.</p>}
       {onOpenPlanDay && <button type="button" className="link-button" onClick={() => onOpenPlanDay(run.localDate)}>Open training day →</button>}
     </section>

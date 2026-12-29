@@ -332,7 +332,8 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
                 var call = LongRunChoice.ForUpdatedPlan(pending, plan.Category);
                 IReadOnlyList<CoachDecision> calls = [.. proposed.Where(c => c != pending), call];
                 var candidate = builder.Build(latest, calls, saved.Adjustments, targetWeek, past, saved.Breaks);
-                if (FitsWeek(plan, candidate, review) && ChangesTraining(plan, candidate, targetWeek))
+                if (FitsWeek(plan, candidate, review) && ChangesTraining(plan, candidate, targetWeek)
+                    && await CanEnterAsync(saved.Id, original, candidate, targetWeek, cancellationToken))
                 {
                     (pending, proposed) = (call, calls);
                     upgradeFrom = saved.Inputs.GeneratorVersion;
@@ -386,6 +387,35 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
     {
         static string Ahead(TrainingPlanDto plan, DateOnly from) => JsonSerializer.Serialize(plan.Weeks.Where(w => w.StartDate >= from));
         return Ahead(current, from) != Ahead(next, from);
+    }
+
+    // Inspect the first actual block even if the upgrade week itself is easy.
+    private async Task<bool> CanEnterAsync(Guid id, TrainingPlanDto previous, TrainingPlanDto candidate, DateOnly from, CancellationToken cancellationToken)
+    {
+        if (candidate.Category != DistanceCategory.Marathon) return true;
+        static double Work(SessionStepDto step) => step.Steps.Count > 0
+            ? step.Times * step.Steps.Sum(Work)
+            : step.Zone == Domain.Running.PaceZone.Race ? step.DistanceKm ?? 0 : 0;
+
+        var next = candidate.Weeks.SelectMany(w => w.Sessions)
+            .Where(s => s.Date >= from && s.Type == SessionType.LongRunRacePace)
+            .OrderBy(s => s.Date).FirstOrDefault();
+        if (next is null) return true;
+        var work = next.Steps.Sum(Work);
+        if (LongRunChoice.CanEnterBlocks(work, 0)) return true;
+
+        var since = from.AddDays(-42);
+        var done = await db.SessionCheckIns.AsNoTracking()
+            .Where(c => c.SavedPlanId == id && !c.IsAdditional && c.Date >= since && c.Date < from && c.Status == CheckInStatus.Done)
+            .ToListAsync(cancellationToken);
+        // A check-in is evidence of completion, not a measurement of every split.
+        var completed = previous.Weeks.SelectMany(w => w.Sessions)
+            .Where(s => s.Type is SessionType.LongRunRacePace or SessionType.LongRunFastFinish)
+            .Where(s => done.Any(c => c.Date == s.Date && c.SessionType == s.Type && (c.ActualSessionType ?? c.SessionType) == s.Type
+                && c.DistanceKm >= s.DistanceKm * 0.95 && c.Pain is not (PainLevel.Niggle or PainLevel.ChangedRunning)
+                && !c.Ill && !c.Cramps && c.Effort is >= 1 and <= 8))
+            .Select(s => s.Steps.Sum(Work)).DefaultIfEmpty(0).Max();
+        return LongRunChoice.CanEnterBlocks(work, completed);
     }
 
     private static bool FitsWeek(TrainingPlanDto current, TrainingPlanDto next, WeeklyReviewDto review)

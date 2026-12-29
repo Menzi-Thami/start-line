@@ -258,6 +258,62 @@ public sealed class EngineV4Tests
     }
 
     /// <summary>Runners from one end of the scale to the other: goal, weekly km now, experience, days a week and weeks to go.</summary>
+    [Theory]
+    [InlineData(6, 0, true)]
+    [InlineData(9, 0, false)]
+    [InlineData(12, 9, true)]
+    [InlineData(15, 9, false)]
+    [InlineData(15, 12, true)]
+    public void A_late_upgrade_needs_recent_work(double next, double done, bool allowed) =>
+        LongRunChoice.CanEnterBlocks(next, done).ShouldBe(allowed);
+
+    [Fact]
+    public void A_slower_fitness_estimate_limits_the_peak_session()
+    {
+        var p = Marathon("3:29:00", 45);
+        var peak = WithBlocks(TrainingPlanGenerator.Generate(p))[^1];
+        var call = CoachDecision.AsPlanned(peak.StartDate, CoachVerdict.OnTrack) with { Fitness = TimeSpan.FromHours(4.2) };
+        var reviewed = TrainingPlanGenerator.Generate(p with { Coaching = [call] });
+        LongRun(reviewed.Weeks.Single(w => w.StartDate == peak.StartDate)).Shape.WorkKm.ShouldBe(9);
+    }
+
+    [Theory]
+    [InlineData("3:29:00", 45, 55, 65)]
+    [InlineData("3:59:00", 40, 50, 60)]
+    public void Regular_five_day_marathoners_practise_early_and_keep_their_peak_weeks_protected(string goal, double km, double low, double high)
+    {
+        var training = Training(TrainingPlanGenerator.Generate(Marathon(goal, km)));
+        training.Take(4).SelectMany(w => w.Sessions).ShouldContain(s => s.Type == SessionType.RacePace);
+        var total = training.SelectMany(w => w.Sessions)
+            .Where(s => s.Type is SessionType.RacePace or SessionType.LongRunRacePace).Sum(s => s.Shape.WorkKm);
+        total.ShouldBeInRange(low, high);
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(16)]
+    [InlineData(20)]
+    [InlineData(24)]
+    public void Compare_marathon_builds_across_schedules(int weeks)
+    {
+        foreach (var days in new[] { ThreeDays, FourDays, FiveDays, SixDays, Enum.GetValues<DayOfWeek>() })
+        {
+            var p = Marathon(days: days, weeks: weeks);
+            var before = Training(TrainingPlanGenerator.Generate(p with { GeneratorVersion = TrainingPlanGenerator.SizedVersion }));
+            var after = Training(TrainingPlanGenerator.Generate(p));
+            after.Count.ShouldBe(before.Count);
+            foreach (var (week, old) in after.Zip(before))
+            {
+                week.StartDate.ShouldBe(old.StartDate);
+                if (week.IsCutback || LongRunChoice.IsSizedToTheRunner(LongRun(week)))
+                    week.Sessions.ShouldNotContain(s => s.Type == SessionType.RacePace);
+                if (days.Length < 5 && week.Phase == TrainingPhase.Base)
+                    week.Sessions.ShouldNotContain(s => s.Type == SessionType.RacePace);
+            }
+        }
+    }
+
     public static TheoryData<string, double, Experience, int, int> Runners()
     {
         var data = new TheoryData<string, double, Experience, int, int>();

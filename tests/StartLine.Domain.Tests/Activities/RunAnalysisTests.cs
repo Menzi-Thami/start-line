@@ -77,6 +77,52 @@ public sealed class RunAnalysisTests
         analysis.Focus.ShouldBe([FocusKind.RecoverFirst]);
     }
 
+    [Theory]
+    [InlineData(240, RunFactKind.QuickerThanTarget)]
+    [InlineData(290, RunFactKind.QuickerThanTarget)]
+    [InlineData(295, RunFactKind.OnTargetPace)]
+    [InlineData(305, RunFactKind.OnTargetPace)]
+    [InlineData(330, null)]
+    public void Quicker_than_target_is_not_on_target(double pace, RunFactKind? expected)
+    {
+        var fact = Of(new RunBuilder().Run(21_100, pace).Record(Race())).Facts.SingleOrDefault(f => f.Kind is RunFactKind.OnTargetPace or RunFactKind.QuickerThanTarget);
+        fact?.Kind.ShouldBe(expected!.Value);
+        (fact is null).ShouldBe(expected is null);
+        if (expected == RunFactKind.QuickerThanTarget) fact!.Value.ShouldBe(300 - pace);
+    }
+
+    [Fact]
+    public void A_quick_pace_only_went_well_when_it_lasted_the_race()
+    {
+        static FactTone Tone(RunAnalysis analysis) => analysis.Facts.Single(f => f.Kind == RunFactKind.QuickerThanTarget).Tone;
+
+        Tone(Of(new RunBuilder().Run(21_100, 270).Record(Race()))).ShouldBe(FactTone.Good);
+        Tone(Of(new RunBuilder().Run(12_000, 270).Record(Race()))).ShouldBe(FactTone.Neutral);
+        Tone(Of(new RunBuilder().Run(21_100, 270).Record(Race()), new RunContext(Finished: false))).ShouldBe(FactTone.Neutral);
+    }
+
+    [Fact]
+    public void Too_few_kilometres_leave_the_pacing_unknown_instead_of_even()
+    {
+        var brief = Of(new RunBuilder().Run(3500, 360).Record());
+        brief.Facts.ShouldNotContain(f => f.Kind == RunFactKind.EvenPace);
+        brief.Unknowns.ShouldBe([UnknownKind.PaceChange]);
+
+        var enough = Of(new RunBuilder().Run(4000, 360).Record());
+        enough.Facts.ShouldContain(f => f.Kind == RunFactKind.EvenPace);
+        enough.Unknowns.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_pace_that_goes_up_and_down_is_not_even()
+    {
+        var steps = Of(new RunBuilder().Run(1000, 340).Run(1000, 380).Run(1000, 340).Run(1000, 380).Run(1000, 340).Record());
+
+        steps.Facts.ShouldNotContain(f => f.Kind == RunFactKind.EvenPace);
+        steps.Facts.Single(f => f.Kind == RunFactKind.PaceVaried).ShouldBe(new(RunFactKind.PaceVaried, FactTone.Neutral, 40));
+        steps.Unknowns.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Without_history_only_what_the_recording_shows_is_offered_and_the_rest_is_unknown()
     {

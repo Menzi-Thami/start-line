@@ -12,10 +12,12 @@ asked, nothing is stored and no plan is changed. It works for any run Taperday s
 | --- | --- |
 | Sections | 5 km each from 15 km, 2 km from 8 km, 1 km below that, with the last bit kept. Against the race target, or against the opening section when there isn't one. Only for runs meant to be one steady effort: workouts are compared part by part, first repeat against last |
 | Where it changed | The kilometre where before and after differ most, if they differ by 8 s/km or more with at least 2 km on each side. Always shown with both paces |
+| Pace against the target | On target within 2%. Quicker than that is said as quicker, never as on target, and only counts as going well when the run covered the race |
+| Even pace | Its own claim: at least 4 full kilometres and every full section within 3% of the average. Otherwise the pace went up and down, or, with too few kilometres, it's listed as unknown |
 | What might explain it | Only when something needs explaining, and only with evidence (below). Worded as "might" |
 | What we can't tell | Weather, fuel and sleep are never recorded. Heart rate, height, recent training, how it felt and the target are listed when they're missing |
 | Race target | A quick enough earlier run supports it. Only a hard one (a race, a time trial, or a run rated 8 or more) in the last six weeks can question it. A marathon needs 10 km or more |
-| Training impact | Only a change the runner accepted, to a week in the two weeks after the run. Otherwise it says nothing changed |
+| Training impact | Only a change the runner accepted from the review of this run's own week, when the run (uploaded or ticked) was there for that review to read. It gives the review's reasons and says it weighed the whole week. Otherwise no change is linked to the run |
 
 ## Evidence for each explanation
 
@@ -34,7 +36,8 @@ asked, nothing is stored and no plan is changed. It works for any run Taperday s
 
 A race is never marked missed, failed or cut short. The review shows distance, pace and finish time against the target, and asks
 "Did you finish the race?". The answer is saved as the plan's race result, the same one the running journey uses. Distance alone
-never confirms a finish, and a short recording's clock is never used as a finish time. Gaps are taken from the numbers on screen, so
+never confirms a finish, and the recording's own clock is only offered as a finish time from 99% of
+the distance, and only used when the runner chooses it. It stays labelled as a watch time and isn't measured against the goal. Gaps are taken from the numbers on screen, so
 20.3 of 21.1 km is 0.8 km short.
 
 ## Data

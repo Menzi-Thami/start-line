@@ -22,3 +22,4 @@
 .run-sections th, .run-sections td { padding: .55rem .4rem .55rem 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
 .run-sections thead th { color: var(--muted); font-weight: 500; }
 .run-sections tbody th { font-weight: 700; white-space: nowrap; }
+.race-review-recorded { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-3); }

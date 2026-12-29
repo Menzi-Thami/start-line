@@ -2,6 +2,7 @@ import { count } from '../../lib/plural'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../lib/format'
 import type { RunAnalysis } from '../../lib/types'
 import { BODY_AREAS } from '../coaching/check-in-copy'
+import { WHY } from '../coaching/coach-reasons'
 import { paceBy, paceGap } from './race-review'
 
 type Analysis = RunAnalysis['analysis']
@@ -32,9 +33,11 @@ export function factLine(fact: Fact, a: Analysis, units: Units): string {
   const value = fact.value ?? 0
   switch (fact.kind) {
     case 'EvenPace': return 'You held an even pace from start to finish.'
+    case 'PaceVaried': return `Your pace went up and down, by up to ${paceBy(inUnits(value, units), units)}, with no single point where it changed.`
     case 'FinishedFaster':
     case 'SlowedDown': return a.shift ? shiftLine(a.shift, units) : 'Your pace changed along the way.'
-    case 'OnTargetPace': return `Your average pace, ${formatPace(value, units)}, was on target.`
+    case 'OnTargetPace': return `Your average pace, ${formatPace(value, units)}, was within 2% of your target.`
+    case 'QuickerThanTarget': return `Your average pace was ${paceBy(inUnits(value, units), units)} quicker than your target.`
     case 'StartedFast': return `Your first ${firstStretch(a, units)} was ${paceBy(inUnits(value, units), units)} quicker than target.`
     case 'HeartRateHeld': return 'Your heart rate held steady for your pace.'
     case 'HeartRateClimbed': return `Your heart rate climbed ${value}% for the same pace in the second half.`
@@ -79,6 +82,7 @@ const UNKNOWN: Record<Analysis['unknowns'][number], string> = {
   Elevation: 'The hills. This recording doesn’t have full height data.',
   RecentTraining: 'Your endurance going in. Too few long runs were logged in the six weeks before.',
   HowItFelt: 'How it felt. Check in on this run to add it.',
+  PaceChange: 'Whether your pace changed. There aren’t enough full kilometres recorded to compare.',
   RaceTarget: 'Whether the target was realistic. There’s no recent race or time trial to judge it by.',
 }
 /** Race day has no check-in, so a racer is never sent to one. */
@@ -117,11 +121,11 @@ export function previousLine(analysis: Analysis, paceSecondsPerKm: number, units
     heart == null ? '' : heart === 0 ? ', at the same heart rate' : `, with your heart rate ${Math.abs(heart)} bpm ${heart > 0 ? 'higher' : 'lower'}`}.`
 }
 
-/** What has really happened to the plan. A change is only ever claimed once the runner accepted it. */
+/** What has really happened to the plan. A change is only claimed when it was accepted from a review that read this run, and never pinned on this run alone. */
 export function impactLine(impact: RunAnalysis['impact']): string {
   switch (impact.kind) {
-    case 'Applied': return `Since this run, you accepted a change to your week of ${formatDate(impact.weekStart!, 'long')}. It’s in your plan.`
-    case 'NothingChanged': return `This run hasn’t changed your plan.${impact.countsInReview ? ' It counts in your next weekly review, and you’ll see any change before it’s made.' : ''}`
+    case 'Applied': return `This run was part of the week behind a change you accepted, to your week of ${formatDate(impact.weekStart!, 'long')}. The review looks at the whole week, not one run.${impact.reasons?.length ? ` It said: “${impact.reasons.map(reason => WHY[reason]).join(' ')}”` : ''}`
+    case 'NothingChanged': return `No change to your plan is linked to this run.${impact.countsInReview ? ' It counts in your next weekly review, and you’ll see any change before it’s made.' : ''}`
     case 'PlanFinished': return 'This race was the end of your plan, so there are no weeks left in it to change. Choose recovery or your next plan from Home.'
     case 'NoPlan': return 'This run isn’t part of a plan, so it hasn’t changed one.'
   }

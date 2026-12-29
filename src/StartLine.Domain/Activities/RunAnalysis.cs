@@ -18,7 +18,7 @@ public sealed record RunSection(double FromKm, double ToKm, double PaceSecondsPe
 public sealed record PaceShift(double FromKm, double ToKm, double BeforePaceSecondsPerKm, double AfterPaceSecondsPerKm, double SlowerBySecondsPerKm,
     int? HeartRateBefore, int? HeartRateAfter, double? ClimbPerKmBefore, double? ClimbPerKmAfter);
 
-public enum RunFactKind { EvenPace, FinishedFaster, SlowedDown, OnTargetPace, StartedFast, HeartRateHeld, HeartRateClimbed, RepsHeld, RepsFaded, StoppedOnTheWay }
+public enum RunFactKind { EvenPace, PaceVaried, FinishedFaster, SlowedDown, OnTargetPace, QuickerThanTarget, StartedFast, HeartRateHeld, HeartRateClimbed, RepsHeld, RepsFaded, StoppedOnTheWay }
 public enum FactTone { Good, Neutral, Watch }
 
 /// <summary>Something the recording shows. <paramref name="Value"/> is seconds per km, percent or seconds stopped, by kind.</summary>
@@ -29,7 +29,7 @@ public enum CauseKind { Pacing, Climbing, TiredLegs, Endurance, LongRunsFading, 
 /// <summary>A possible explanation with the evidence behind it. Never listed without that evidence, and never called the reason.</summary>
 public sealed record PossibleCause(CauseKind Kind, double? Value = null, double? Other = null);
 
-public enum UnknownKind { WeatherFuelAndSleep, HeartRate, Elevation, RecentTraining, HowItFelt, RaceTarget }
+public enum UnknownKind { WeatherFuelAndSleep, HeartRate, Elevation, RecentTraining, HowItFelt, RaceTarget, PaceChange }
 
 public enum GoalEvidenceKind { NotEnoughEvidence, Supported, Stretch, TooQuick }
 
@@ -90,6 +90,12 @@ public sealed record RunAnalysis(
     /// <summary>Fewer full kilometres than this on either side of a change don't show one.</summary>
     public const int FewestKmEachSide = 2;
 
+    /// <summary>An even pace is a claim of its own: every full stretch has to be this close to the average of them all.</summary>
+    public const double EvenShare = 0.03;
+
+    /// <summary>A recording covers a race from this share of its distance.</summary>
+    public const double WholeRaceShare = 0.99;
+
     /// <summary>An opening stretch this much quicker than its target is a fast start.</summary>
     public const double FastStartShare = 0.02;
 
@@ -143,6 +149,8 @@ public sealed record RunAnalysis(
         var goal = race ? GoalOf(run, planned!, context.Efforts ?? []) : null;
         var causes = CausesOf(run, planned, race, target, facts, shift, goal, context);
         var unknowns = UnknownsOf(run, race, causes, NeedsExplaining(run, race, target, facts, shift, context), goal, context);
+        // Nothing found isn't the same as nothing there: with too little to compare, say so instead of calling it even.
+        if (steady && !facts.Any(f => f.Kind is RunFactKind.EvenPace or RunFactKind.PaceVaried or RunFactKind.SlowedDown or RunFactKind.FinishedFaster)) unknowns.Add(UnknownKind.PaceChange);
         return new(purpose, target is not null, sections, shift, facts, causes, unknowns, goal, PreviousOf(run, purpose, steady, context),
             FocusOf(run, assessment, purpose, facts, causes, context));
     }
@@ -224,7 +232,11 @@ public sealed record RunAnalysis(
         var race = purpose == SessionPurpose.Race;
         if (target is { } aim)
         {
-            if (run.PaceSecondsPerKm <= aim.Slowest * (1 + OnPaceShare)) facts.Add(new(RunFactKind.OnTargetPace, FactTone.Good, Math.Round(run.PaceSecondsPerKm, 1)));
+            // Quicker than the target isn't on it. It only went well if the pace lasted the distance.
+            var (reading, off) = Read(run.PaceSecondsPerKm, aim);
+            if (reading == SectionReading.OnPace) facts.Add(new(RunFactKind.OnTargetPace, FactTone.Good, Math.Round(run.PaceSecondsPerKm, 1)));
+            else if (reading == SectionReading.Quicker)
+                facts.Add(new(RunFactKind.QuickerThanTarget, context.Finished != false && run.DistanceKm >= run.PlannedSession!.DistanceKm * WholeRaceShare ? FactTone.Good : FactTone.Neutral, off));
             if (sections.Count > 1 && sections[0].PaceSecondsPerKm <= aim.Fastest * (1 - FastStartShare))
                 facts.Add(new(RunFactKind.StartedFast, FactTone.Watch, Math.Round(aim.Fastest - sections[0].PaceSecondsPerKm)));
         }
@@ -234,7 +246,7 @@ public sealed record RunAnalysis(
             var easy = purpose is SessionPurpose.Easy or SessionPurpose.EasyWithStrides;
             if (shift is { SlowerBySecondsPerKm: > 0 and var by }) facts.Add(new(RunFactKind.SlowedDown, easy ? FactTone.Neutral : FactTone.Watch, by));
             else if (shift is { SlowerBySecondsPerKm: < 0 and var quicker }) facts.Add(new(RunFactKind.FinishedFaster, easy ? FactTone.Neutral : FactTone.Good, -quicker));
-            else if (sections.Count > 1) facts.Add(new(RunFactKind.EvenPace, FactTone.Good));
+            else if (EvennessOf(run.Splits, sections) is { } pacing) facts.Add(pacing);
         }
 
         // A race is meant to push the heart rate up, so drift says nothing about how well it was run. Drift compares pace per
@@ -249,6 +261,20 @@ public sealed record RunAnalysis(
         var stopped = (run.ElapsedTime - run.MovingTime).TotalSeconds;
         if ((race || steady) && stopped >= StoppedSeconds) facts.Add(new(RunFactKind.StoppedOnTheWay, FactTone.Neutral, Math.Round(stopped)));
         return facts;
+    }
+
+    /// <summary>
+    /// A run without one clear change: even when every full stretch is close to the average, up and down when one isn't.
+    /// Null with too few full kilometres to have shown a change, because then nobody knows.
+    /// </summary>
+    private static RunFact? EvennessOf(IReadOnlyList<Split> splits, List<RunSection> sections)
+    {
+        if (splits.Count(s => s.IsFullKilometre) < 2 * FewestKmEachSide) return null;
+        var full = sections.Count > 1 && sections[^1].ToKm - sections[^1].FromKm < sections[0].ToKm - sections[0].FromKm - 0.01 ? sections.SkipLast(1).ToList() : sections;
+        var average = Pace([.. splits.Where(s => s.IsFullKilometre)]);
+        return full.All(s => Math.Abs(s.PaceSecondsPerKm - average) <= average * EvenShare)
+            ? new(RunFactKind.EvenPace, FactTone.Good)
+            : new(RunFactKind.PaceVaried, FactTone.Neutral, Math.Round(full.Max(s => s.PaceSecondsPerKm) - full.Min(s => s.PaceSecondsPerKm)));
     }
 
     /// <summary>First against last of the reps the assessment could time. Only repeats of one length and pace compare.</summary>

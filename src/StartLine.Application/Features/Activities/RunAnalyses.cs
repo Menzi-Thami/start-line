@@ -28,8 +28,10 @@ public sealed record RunFeedbackDto(CheckInStatus Status, int? Effort, PainLevel
 
 public enum TrainingImpactKind
 {
-    /// <summary>The runner accepted a change to a later week after this run.</summary>
+    /// <summary>The runner accepted a change to the next week, and this run was part of the week that review read.</summary>
     Applied,
+
+    /// <summary>No change to the plan can be linked to this run. Others may have been made for other reasons.</summary>
     NothingChanged,
 
     /// <summary>The plan ended with this race, so there are no weeks left to change.</summary>
@@ -37,8 +39,12 @@ public enum TrainingImpactKind
     NoPlan,
 }
 
-/// <summary>Only what has really happened to the plan since the run. A suggestion isn't an impact until it's accepted.</summary>
-/// <param name="CountsInReview">The coach can use this run in the weekly review: it was uploaded or ticked, on the current plan.</param>
+/// <summary>
+/// Only a change the runner accepted from a review that read this run. A review weighs the whole week, so even then the run
+/// is one of the things behind it, never the cause.
+/// </summary>
+/// <param name="Reasons">Why the review made the change, as it said at the time.</param>
+/// <param name="CountsInReview">The review of this run's week is still to come and can read it: it was uploaded or ticked, on the current plan.</param>
 public sealed record TrainingImpactDto(TrainingImpactKind Kind, DateOnly? WeekStart = null, IReadOnlyList<CoachReason>? Reasons = null, bool CountsInReview = false);
 
 public sealed record RunAnalysisDto(Guid ActivityId, RunAnalysis Analysis, RaceReadingDto? Race, RunFeedbackDto? Feedback, TrainingImpactDto Impact);
@@ -52,9 +58,6 @@ public sealed record GetMyRunAnalysisQuery(Guid Id) : IRequest<RunAnalysisDto>;
 internal sealed class GetMyRunAnalysisHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder, IRaceCatalogue catalogue, TimeProvider time)
     : IRequestHandler<GetMyRunAnalysisQuery, RunAnalysisDto>
 {
-    /// <summary>A change to a week further off than this says little about the run.</summary>
-    private const int ImpactDays = 14;
-
     public async Task<RunAnalysisDto> Handle(GetMyRunAnalysisQuery request, CancellationToken cancellationToken)
     {
         var runner = await current.FindAsync(cancellationToken);
@@ -88,7 +91,7 @@ internal sealed class GetMyRunAnalysisHandler(IApplicationDbContext db, CurrentR
         var analysis = RunAnalysis.Of(run, SessionAssessment.Assess(run, allowWindows: onlyRun), context);
         return new(run.Id, analysis, RaceOf(run, analysis, plan, result),
             mine is null ? null : new(mine.Status, mine.Effort, mine.Pain, mine.PainArea, mine.Soreness, mine.Ill, mine.Cramps, mine.Note),
-            await ImpactAsync(run, plan, mine, analysis, cancellationToken));
+            await ImpactAsync(runner, run, plan, mine, analysis, cancellationToken));
     }
 
     /// <summary>The plan this run belonged to: matched by the name frozen with it, and for a race by its date.</summary>
@@ -152,20 +155,28 @@ internal sealed class GetMyRunAnalysisHandler(IApplicationDbContext db, CurrentR
             result is null ? null : RaceResultDto.From(result, plan?.Inputs.GoalTime));
     }
 
-    private async Task<TrainingImpactDto> ImpactAsync(Activity run, SavedPlan? plan, SessionCheckIn? checkIn, RunAnalysis analysis, CancellationToken cancellationToken)
+    private async Task<TrainingImpactDto> ImpactAsync(Runner runner, Activity run, SavedPlan? plan, SessionCheckIn? checkIn, RunAnalysis analysis, CancellationToken cancellationToken)
     {
         if (plan is null) return new(TrainingImpactKind.NoPlan);
         if (analysis.Purpose == SessionPurpose.Race) return new(TrainingImpactKind.PlanFinished);
-        // A week the runner had already agreed to when they set off isn't a result of this run.
-        var until = run.LocalDate.AddDays(ImpactDays);
-        var ended = run.StartedAt + run.ElapsedTime;
-        var accepted = await db.CoachWeeks.AsNoTracking()
-            .Where(w => w.SavedPlanId == plan.Id && w.WeekStart > run.LocalDate && w.WeekStart <= until && w.CreatedAt >= ended)
-            .OrderBy(w => w.WeekStart).ToListAsync(cancellationToken);
-        if (accepted.Select(w => w.ToDecision()).FirstOrDefault(d => d.ChangesThePlan) is { } change)
-            return new(TrainingImpactKind.Applied, change.WeekStart, change.Reasons);
-        var counts = plan is { Status: SavedPlanStatus.Active, Prescription: null } && (CoachEvidence.MayCount(run) || checkIn is not null)
-            && accepted.Count == 0 && run.LocalDate.AddDays(7) >= DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        return new(TrainingImpactKind.NothingChanged, CountsInReview: counts);
+        if (plan.Prescription is not null) return new(TrainingImpactKind.NothingChanged);
+
+        // The review of a week sets the next one, from check-ins and uploads. A synced run nobody ticked is never read by it.
+        var next = run.LocalDate.AddDays(7 - (((int)run.LocalDate.DayOfWeek + 6) % 7));
+        var readable = CoachEvidence.MayCount(run) || checkIn is not null;
+        var review = await db.CoachWeeks.AsNoTracking().SingleOrDefaultAsync(w => w.SavedPlanId == plan.Id && w.WeekStart == next, cancellationToken);
+        if (review is not null)
+        {
+            // Only what was there when the review was accepted can have been part of it.
+            var wasRead = (CoachEvidence.MayCount(run) && run.CreatedAt <= review.CreatedAt) || checkIn?.CreatedAt <= review.CreatedAt;
+            return wasRead && review.ToDecision() is { ChangesThePlan: true } change
+                ? new(TrainingImpactKind.Applied, change.WeekStart, change.Reasons)
+                : new(TrainingImpactKind.NothingChanged);
+        }
+
+        var today = CoachCalls.LocalToday(runner, time);
+        var raceDate = SavedPlanSummaries.Of(plan, catalogue).RaceDate;
+        // Race week is never reviewed, so a run in the week before it isn't promised one.
+        return new(TrainingImpactKind.NothingChanged, CountsInReview: readable && plan.Status == SavedPlanStatus.Active && today < next.AddDays(7) && raceDate >= next.AddDays(7));
     }
 }

@@ -6,10 +6,10 @@ import type { Activity, RunAnalysis } from '../../lib/types'
 import { clockSeconds, formatClock, versusGoalWords } from '../journey/journey-model'
 import type { RaceOutcome, SaveRaceResult } from '../journey/types'
 import { distanceGap, paceBy, parseFinish, rangeGap } from './race-review'
-import { focusLine, shiftLine } from './run-analysis-words'
+import { factLine, focusLine, shiftLine } from './run-analysis-words'
 import './run-analysis.css'
 
-/** From this much of the distance, the recording's own clock is a fair finish time. */
+/** From this much of the distance, the recording's own clock may be offered as a finish time. It's only used when the runner says so. */
 const WHOLE_RACE = 0.99
 
 /** The race in numbers, then one question only the runner can answer: did you finish? Nothing here is a pass or a fail. */
@@ -27,7 +27,9 @@ export function RaceReviewCard({ run, analysis, units, onAnswered }: { run: Acti
   const paceOff = rangeGap(run.paceSecondsPerKm, fastest, slowest, units)
   const result = race?.result ?? null
   const finish = result?.outcome === 'Finished' ? formatClock(result.finishTime) ?? 'Finished' : result ? 'Didn’t finish' : 'Unconfirmed'
-  const versus = result && versusGoalWords(result)
+  const pacing = analysis?.analysis.facts.find(fact => fact.kind === 'EvenPace' || fact.kind === 'PaceVaried')
+  // A watch time isn't measured against the goal: it may not cover the whole course.
+  const versus = result && result.timeKind !== 'RecordedElapsed' && versusGoalWords(result)
   return <section className="ra-card race-review" aria-labelledby="race-review-title">
     <h3 id="race-review-title">Race review</h3>
     <dl className="race-review-numbers">
@@ -36,14 +38,14 @@ export function RaceReviewCard({ run, analysis, units, onAnswered }: { run: Acti
       <div><dt>Average pace</dt><dd>{formatPace(run.paceSecondsPerKm, units)}{fastest != null && slowest != null && <small>
         Target {formatPaceRange(fastest, slowest, units)}{paceOff == null ? '' : paceOff === 0 ? ', on target' : `, ${paceBy(paceOff, units)} ${paceOff > 0 ? 'slower' : 'quicker'}`}</small>}</dd></div>
       {/* Without the analysis we don't know what the runner answered, so nothing is said about their finish. */}
-      {race && <div><dt>Finish time</dt><dd>{finish}{race.goalSeconds != null && <small>Target {formatDuration(race.goalSeconds)}</small>}</dd></div>}
+      {race && <div><dt>{result?.timeKind === 'RecordedElapsed' ? 'Watch time, not official' : 'Finish time'}</dt><dd>{finish}{race.goalSeconds != null && <small>Target {formatDuration(race.goalSeconds)}</small>}</dd></div>}
     </dl>
     {versus && <p>{versus}</p>}
     {race?.planId && <FinishAnswer key={result?.version ?? 'new'} run={run} race={race} planId={race.planId} units={units} onAnswered={onAnswered} />}
     {analysis && <>
       {analysis.analysis.shift
         ? <div className="race-review-point"><h4>Where your race changed</h4><p>{shiftLine(analysis.analysis.shift, units)}</p></div>
-        : analysis.analysis.facts.some(f => f.kind === 'EvenPace') && <div className="race-review-point"><h4>Your pacing</h4><p>You held an even pace from start to finish.</p></div>}
+        : pacing && <div className="race-review-point"><h4>Your pacing</h4><p>{factLine(pacing, analysis.analysis, units)}</p></div>}
       <div className="race-review-point"><h4>What to work on</h4>
         <ul>{analysis.analysis.focus.slice(0, 2).map(kind => <li key={kind}><strong>{focusLine(kind).title}.</strong> {focusLine(kind).how}</li>)}</ul></div>
     </>}
@@ -80,7 +82,8 @@ function FinishAnswer({ run, race, planId, units, onAnswered }: { run: Activity;
       setBusy(false)
     }
   }
-  const finished = () => save('Finished', whole ? { finishTime: toTimeSpan(run.elapsedSeconds), timeKind: 'RecordedElapsed', distanceKm: run.distanceKm } : {})
+  const finished = () => save('Finished', whole ? { distanceKm: run.distanceKm } : {})
+  const takeRecorded = () => save('Finished', { finishTime: toTimeSpan(run.elapsedSeconds), timeKind: 'RecordedElapsed', distanceKm: run.distanceKm })
   const official = (event: FormEvent) => {
     event.preventDefault()
     const seconds = parseFinish(time)
@@ -103,6 +106,10 @@ function FinishAnswer({ run, race, planId, units, onAnswered }: { run: Activity;
   return <div className="race-review-ask">
     <p>{result?.outcome !== 'Finished' ? 'You stopped early.' : whole ? 'You finished.' : `You finished. Your watch recorded ${formatDistance(run.distanceKm, units)} of it.`}{' '}
       <button type="button" className="link-button" onClick={() => setAsking(true)}>Change answer</button></p>
+    {whole && result?.outcome === 'Finished' && clockSeconds(result.finishTime) == null && <div className="race-review-recorded">
+      <p>Your watch recorded {formatDistance(run.distanceKm, units)} in {formatDuration(run.elapsedSeconds)}, stops included. It isn’t your official time.</p>
+      <button type="button" className="button button-quiet" disabled={busy} onClick={() => void takeRecorded()}>Use {formatDuration(run.elapsedSeconds)} for now</button>
+    </div>}
     {needsTime && <form onSubmit={official} className="race-review-time">
       <label htmlFor={id}>Your official time</label>
       <input id={id} value={time} onChange={event => setTime(event.target.value)} placeholder="1:52:30" autoComplete="off" />

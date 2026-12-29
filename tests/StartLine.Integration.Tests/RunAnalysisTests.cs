@@ -86,7 +86,7 @@ public sealed class RunAnalysisTests(StartLineApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task Training_impact_is_shown_only_once_a_change_was_accepted_and_the_check_in_comes_along()
+    public async Task Training_impact_needs_an_accepted_change_from_a_review_that_read_the_run()
     {
         var (client, runnerId) = await Runner();
         var plan = await Plan(runnerId, new(2026, 11, 15));
@@ -105,27 +105,30 @@ public sealed class RunAnalysisTests(StartLineApiFactory factory) : IClassFixtur
         before.GetProperty("feedback").GetProperty("effort").GetInt32().ShouldBe(7);
         before.GetProperty("race").ValueKind.ShouldBe(JsonValueKind.Null);
 
-        await InDatabase(db =>
-        {
-            db.CoachWeeks.Add(CoachWeek.From(plan, CoachDecision.AsPlanned(new(2026, 10, 5), CoachVerdict.OnTrack, CoachReason.RanAsPlanned)));
-            return Task.FromResult(0);
-        });
+        // A later week's change came from a review of other runs, so this one gets no credit for it.
+        await Call(plan, CoachDecision.AsPlanned(new(2026, 10, 12), CoachVerdict.Struggling, CoachReason.FeltHarderThanPlanned) with { HoldVolume = true });
         (await Analysis(client, run)).GetProperty("impact").GetProperty("kind").GetString().ShouldBe("NothingChanged");
 
-        await InDatabase(db =>
-        {
-            db.CoachWeeks.Add(CoachWeek.From(plan, CoachDecision.AsPlanned(new(2026, 10, 12), CoachVerdict.Struggling, CoachReason.FeltHarderThanPlanned) with { HoldVolume = true }));
-            return Task.FromResult(0);
-        });
+        // The review that read this run's week changed the next one.
+        await Call(plan, CoachDecision.AsPlanned(new(2026, 10, 5), CoachVerdict.Struggling, CoachReason.MissedVolume) with { HoldVolume = true });
         var applied = (await Analysis(client, run)).GetProperty("impact");
         applied.GetProperty("kind").GetString().ShouldBe("Applied");
-        applied.GetProperty("weekStart").GetString().ShouldBe("2026-10-12");
+        applied.GetProperty("weekStart").GetString().ShouldBe("2026-10-05");
+        applied.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldBe(["MissedVolume"]);
 
-        // The same change, agreed to before this run, had nothing to do with it.
+        // The same change, accepted before this run was here to be read, had nothing to do with it.
         await InDatabase(db => db.CoachWeeks.Where(w => w.SavedPlanId == plan)
-            .ExecuteUpdateAsync(set => set.SetProperty(w => w.CreatedAt, RaceMorning.AddHours(-1))));
-        (await Analysis(client, run)).GetProperty("impact").GetProperty("kind").GetString().ShouldBe("NothingChanged");
+            .ExecuteUpdateAsync(set => set.SetProperty(w => w.CreatedAt, RaceMorning.AddDays(-1))));
+        var unrelated = (await Analysis(client, run)).GetProperty("impact");
+        unrelated.GetProperty("kind").GetString().ShouldBe("NothingChanged");
+        unrelated.GetProperty("countsInReview").GetBoolean().ShouldBeFalse();
     }
+
+    private Task<int> Call(Guid plan, CoachDecision decision) => InDatabase(db =>
+    {
+        db.CoachWeeks.Add(CoachWeek.From(plan, decision));
+        return Task.FromResult(0);
+    });
 
     [Fact]
     public async Task An_unplanned_run_has_an_analysis_and_no_plan_to_change()

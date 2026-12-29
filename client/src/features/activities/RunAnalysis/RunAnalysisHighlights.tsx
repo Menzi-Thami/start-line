@@ -3,7 +3,7 @@ import { Runner } from '../../shared/Runner'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
 import type { Activity, RunAnalysis, Split } from '../../../lib/types'
 import { actualLine, distanceDifference, plannedLine } from '../activity-copy'
-import { FullAnalysis } from '../FullAnalysis'
+import { AnalysisUnavailable, FullAnalysis } from '../FullAnalysis'
 import { RaceReviewCard } from '../RaceReviewCard'
 import { RunRatingCard } from '../RunRatingCard'
 import './run-analysis-highlights.css'
@@ -33,22 +33,24 @@ export function RunSummaryHero({ run, units }: { run: Activity; units: Units }) 
   )
 }
 
-export function PlanExecutionCard({ run, units, analysis = null, onAnswered = () => undefined, onOpenPlanDay, onOpenAccount }: {
+export function PlanExecutionCard({ run, units, analysis = null, analysisFailed = false, onReadAgain = () => undefined, onOpenPlanDay, onOpenAccount }: {
   run: Activity
   units: Units
   /** Null while it loads, or when there isn't one: the recording still stands on its own. */
   analysis?: RunAnalysis | null
-  /** The runner said how their race ended: the analysis needs reading again. */
-  onAnswered?: () => void
+  analysisFailed?: boolean
+  /** The runner said how their race ended, or asked again after a failure. */
+  onReadAgain?: () => void
   onOpenPlanDay?: (date: string) => void
   onOpenAccount?: () => void
 }) {
   const race = run.plan?.sessionType === 'Race' && run.plan.plannedKm > 0
   return (
     <>
-    {race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onAnswered} />
+    {race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onReadAgain} />
       : <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />}
     {analysis && <FullAnalysis run={run} analysis={analysis} units={units} />}
+    {analysisFailed && <AnalysisUnavailable onRetry={onReadAgain} />}
     {run.plan && !race && <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
       <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">Plan vs actual</h3></div>
       <div className="ra-plan-grid">

@@ -46,7 +46,7 @@ export function ActivityPage(props: Props) {
 
 function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDeleted, onOpenAccount, onOpenPlanDay }: Props) {
   const auth = useAuth()
-  const { analysis, reload } = useRunAnalysis(id)
+  const { analysis, failed, reload } = useRunAnalysis(id)
   const [state, setState] = useState<LoadState>(() => (initial?.id === id ? { kind: 'ready', activity: initial, checkedAt: Date.now() } : { kind: 'loading' }))
   const [attempt, setAttempt] = useState(0)
   const [confirming, setConfirming] = useState(false)
@@ -166,7 +166,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
           {run.source.addedAt ? ` · ${formatShortDay(run.source.addedAt)}` : ''}
         </p>
       )}
-      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} analysis={assessment === null ? null : analysis} onAnswered={reload} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
+      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} analysis={assessment === null ? null : analysis} analysisFailed={assessment !== null && failed} onReadAgain={reload} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
       {run.splits.length > 0 ? <details className="run-more">
         <summary>Splits and pace</summary>
         <PaceSplitsVisual splits={run.splits} units={units} />

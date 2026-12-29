@@ -11,6 +11,8 @@ export function FullAnalysis({ run, analysis, units }: { run: Activity; analysis
   const [open, setOpen] = useState(false)
   const a = analysis.analysis
   const race = a.purpose === 'Race'
+  // The weather is always listed when something went off course, and only then.
+  const explaining = a.unknowns.includes('WeatherFuelAndSleep')
   const good = a.facts.filter(fact => fact.tone === 'Good')
   const shown = a.facts.filter(fact => fact.tone !== 'Good')
   const note = analysis.feedback?.note ?? analysis.race?.result?.note
@@ -26,9 +28,9 @@ export function FullAnalysis({ run, analysis, units }: { run: Activity; analysis
         {a.causes.length > 0 && <><h4>What might explain it</h4>
           <ul>{a.causes.map(cause => { const { title, why } = causeLine(cause, analysis, units); return <li key={cause.kind}><strong>{title}.</strong> {why}</li> })}</ul>
           <p className="field-help">These fit your data. They don’t prove a reason.</p></>}
-        {a.causes.length === 0 && a.unknowns.length > 0 && <p>Nothing in your data points to a reason.</p>}
+        {a.causes.length === 0 && explaining && <p>Nothing in your data points to a reason.</p>}
         {a.unknowns.length > 0 && <><h4>What we can’t tell</h4><ul>{a.unknowns.map(kind => <li key={kind}>{unknownLine(kind, race)}</li>)}</ul></>}
-        {a.causes.length === 0 && a.unknowns.length === 0 && <p>Nothing here needs explaining.</p>}
+        {a.causes.length === 0 && !explaining && <p>Nothing here needs explaining.</p>}
       </Section>
       {a.sections.length > 1 && <Section title="Pacing breakdown"><Sections run={run} analysis={a} units={units} /></Section>}
       {a.shift && <Section title={race ? 'Where your race changed' : 'Where things changed'}>
@@ -47,6 +49,14 @@ export function FullAnalysis({ run, analysis, units }: { run: Activity; analysis
         {note && <blockquote>{note}</blockquote>}
       </Section>}
     </div>
+  </section>
+}
+
+/** The analysis didn't arrive. The recording stands on its own, but the runner is told, and can ask again. */
+export function AnalysisUnavailable({ onRetry }: { onRetry: () => void }) {
+  return <section className="ra-card run-analysis" aria-label="Analysis unavailable">
+    <p role="status">We couldn’t load the analysis of this run. The recording itself is fine.</p>
+    <button type="button" className="button button-quiet" onClick={onRetry}>Load the analysis again</button>
   </section>
 }
 

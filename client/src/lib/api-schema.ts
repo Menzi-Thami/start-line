@@ -8376,7 +8376,7 @@ export interface components {
             value: null | number;
         };
         /** @enum {unknown} */
-        RunFactKind: "EvenPace" | "FinishedFaster" | "SlowedDown" | "OnTargetPace" | "StartedFast" | "HeartRateHeld" | "HeartRateClimbed" | "RepsHeld" | "RepsFaded" | "StoppedOnTheWay";
+        RunFactKind: "EvenPace" | "PaceVaried" | "FinishedFaster" | "SlowedDown" | "OnTargetPace" | "QuickerThanTarget" | "StartedFast" | "HeartRateHeld" | "HeartRateClimbed" | "RepsHeld" | "RepsFaded" | "StoppedOnTheWay";
         RunFeedbackDto: {
             status: components["schemas"]["CheckInStatus"];
             /** Format: int32 */
@@ -8415,7 +8415,7 @@ export interface components {
         /** @enum {unknown} */
         TrainingImpactKind: "Applied" | "NothingChanged" | "PlanFinished" | "NoPlan";
         /** @enum {unknown} */
-        UnknownKind: "WeatherFuelAndSleep" | "HeartRate" | "Elevation" | "RecentTraining" | "HowItFelt" | "RaceTarget";
+        UnknownKind: "WeatherFuelAndSleep" | "HeartRate" | "Elevation" | "RecentTraining" | "HowItFelt" | "RaceTarget" | "PaceChange";
         RunDataDto: {
             sources: components["schemas"]["RunSourcesDto"];
             totals: components["schemas"]["TotalsBreakdownDto"][];

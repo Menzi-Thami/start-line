@@ -84,6 +84,39 @@ describe('a race, reviewed', () => {
     expect(screen.queryByText('Did you finish the race?')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Full analysis' })).not.toBeInTheDocument()
   })
+
+  it('says so when the analysis can’t be read, and tries again', async () => {
+    const user = userEvent.setup()
+    open(shortHalf, null)
+    expect(await screen.findByText(/We couldn’t load the analysis of this run/)).toBeInTheDocument()
+    server.use(http.get('*/api/v1/me/activities/:id/analysis', () => HttpResponse.json(shortHalfAnalysis)))
+    await user.click(screen.getByRole('button', { name: 'Load the analysis again' }))
+    expect(await screen.findByRole('button', { name: 'Full analysis' })).toBeInTheDocument()
+    expect(screen.queryByText(/We couldn’t load the analysis/)).not.toBeInTheDocument()
+  })
+
+  it('never turns a watch time into a finish time unless the runner says to', async () => {
+    const user = userEvent.setup()
+    const nearly = { ...shortHalf, distanceKm: 20.9 }
+    const reading = (result: Parameters<typeof withResult>[0] | null) => ({ ...shortHalfAnalysis, ...(result ? withResult(result) : {}), race: { ...(result ? withResult(result) : shortHalfAnalysis).race!, coveredShare: 0.9905 } })
+    const sent: unknown[] = []
+    open(nearly, reading(null))
+    const finished = await screen.findByRole('button', { name: 'I finished' })
+    server.use(
+      http.put('*/api/v1/me/journey/plans/synthetic-plan/race-result', async ({ request }) => { sent.push(await request.json()); return HttpResponse.json({}) }),
+      http.get('*/api/v1/me/activities/:id/analysis', () => HttpResponse.json(reading(sent.length > 1 ? { finishTime: '01:45:50', timeKind: 'RecordedElapsed' } : {}))),
+    )
+    await user.click(finished)
+    expect(await screen.findByText(/Your watch recorded 20.9 km in 1:45:50, stops included. It isn’t your official time./)).toBeInTheDocument()
+    expect(sent[0]).toMatchObject({ outcome: 'Finished', finishTime: null })
+
+    await user.click(screen.getByRole('button', { name: 'Use 1:45:50 for now' }))
+    expect(await screen.findByText('Watch time, not official')).toBeInTheDocument()
+    expect(sent[1]).toMatchObject({ outcome: 'Finished', finishTime: '01:45:50', timeKind: 'RecordedElapsed' })
+    // The official time can still replace it, and it isn't measured against the goal.
+    expect(screen.getByLabelText('Your official time')).toBeInTheDocument()
+    expect(screen.queryByText(/your 1:45:30 goal/)).not.toBeInTheDocument()
+  })
 })
 
 describe('the full analysis', () => {
@@ -107,9 +140,25 @@ describe('the full analysis', () => {
   })
 
   it.each([
-    [{ kind: 'NothingChanged', countsInReview: true }, 'This run hasn’t changed your plan. It counts in your next weekly review'],
-    [{ kind: 'NothingChanged', countsInReview: false }, 'This run hasn’t changed your plan.'],
-    [{ kind: 'Applied', weekStart: '2026-10-12', reasons: ['RanAsPlanned'] }, 'you accepted a change to your week of'],
+    [{ kind: 'EvenPace', tone: 'Good', value: null }, [], 'You held an even pace from start to finish.'],
+    [{ kind: 'PaceVaried', tone: 'Neutral', value: 40 }, [], 'Your pace went up and down, by up to 40 s/km'],
+    [{ kind: 'QuickerThanTarget', tone: 'Good', value: 60 }, [], 'Your average pace was 1:00/km quicker than your target.'],
+    [null, ['PaceChange'], 'There aren’t enough full kilometres recorded to compare.'],
+  ] as const)('keeps even, uneven, quick and unknown pacing apart (%o)', async (fact, unknowns, words) => {
+    const run = longRunFixture as Activity
+    open(run, { ...shortHalfAnalysis, activityId: run.id, race: null, impact: { kind: 'NoPlan' },
+      analysis: { ...shortHalfAnalysis.analysis, purpose: 'LongRun', hasTarget: false, causes: [], unknowns: [...unknowns], goal: null, facts: fact ? [fact] : [], shift: null, focus: ['KeepGoing'] } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Full analysis' }))
+    const full = screen.getByRole('region', { name: 'Full analysis' })
+    expect(full).toHaveTextContent(words)
+    expect(full.textContent?.includes('even pace')).toBe(fact?.kind === 'EvenPace')
+    expect(full).toHaveTextContent('Nothing here needs explaining.')
+  })
+
+  it.each([
+    [{ kind: 'NothingChanged', countsInReview: true }, 'No change to your plan is linked to this run. It counts in your next weekly review'],
+    [{ kind: 'NothingChanged', countsInReview: false }, 'No change to your plan is linked to this run.'],
+    [{ kind: 'Applied', weekStart: '2026-10-12', reasons: ['RanAsPlanned'] }, 'The review looks at the whole week, not one run. It said: “Last week went to plan.”'],
   ] as const)('only claims a plan change that was accepted (%o)', async (impact, words) => {
     const run = longRunFixture as Activity
     open(run, { ...shortHalfAnalysis, activityId: run.id, race: null, impact: impact as RunAnalysis['impact'],

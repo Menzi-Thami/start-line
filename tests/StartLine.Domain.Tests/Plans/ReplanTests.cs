@@ -7,7 +7,7 @@ namespace StartLine.Domain.Tests.Plans;
 /// <summary>"Replan from here": every rule of a fresh plan still holds after a setback, and each new rule is named here.</summary>
 public class ReplanTests
 {
-    // Every rule here holds for both generator versions: the subclass at the end runs them all again for version 2.
+    // Every rule here holds for every generator version: the subclasses at the end run them all again for each.
     protected virtual int Version => TrainingPlanGenerator.OriginalVersion;
 
     private TrainingPlan Generate(PlanParameters parameters) => TrainingPlanGenerator.Generate(parameters with { GeneratorVersion = Version });
@@ -385,5 +385,10 @@ public sealed class ReplanV2Tests : ReplanTests
 
 public sealed class ReplanV3Tests : ReplanTests
 {
-    protected override int Version => TrainingPlanGenerator.LatestVersion;
+    protected override int Version => TrainingPlanGenerator.SizedVersion;
+}
+
+public sealed class ReplanV4Tests : ReplanTests
+{
+    protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }

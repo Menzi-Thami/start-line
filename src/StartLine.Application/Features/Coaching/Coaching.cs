@@ -188,7 +188,8 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
         var durability = Durability.Read(plan.RaceDistance, history.LongRuns).Status;
         var facts = new WeeklyReviewFacts(week, lastWeek, recovery, plan.GoalTime, additional, hurt, new ProgressFacts(plan.Category, plan.RaceDate,
             TrainingPlanGenerator.UsualPeakKm(plan.RaceDistance, saved.Inputs.RunDays.Count, saved.Inputs.Experience), durability,
-            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7))), saved.Inputs.Experience));
+            history.RanKm(lastWeek), history.RanKm(plan.Weeks.FirstOrDefault(w => w.StartDate == lastWeek.StartDate.AddDays(-7))), saved.Inputs.Experience,
+            LongRunChoice.IsSizedToTheRunner(plan.Weeks.FirstOrDefault(w => w.StartDate == week.StartDate.AddDays(7))?.Sessions.FirstOrDefault(s => WeeklyAssessments.IsLong(s.Type)))));
         var guided = WeeklyReview.Guide(call, evidence, calls, facts) with { Durability = durability };
 
         // Easy runs have a longest length, so a plan can have no room for more distance. The hard session steps up instead.
@@ -328,9 +329,12 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
             var past = await PlanHistory.PastAsync(db, builder, saved, existing, targetWeek, cancellationToken);
             try
             {
-                var candidate = builder.Build(latest, proposed, saved.Adjustments, targetWeek, past, saved.Breaks);
-                if (FitsWeek(plan, candidate, review))
+                var call = LongRunChoice.ForUpdatedPlan(pending, plan.Category);
+                IReadOnlyList<CoachDecision> calls = [.. proposed.Where(c => c != pending), call];
+                var candidate = builder.Build(latest, calls, saved.Adjustments, targetWeek, past, saved.Breaks);
+                if (FitsWeek(plan, candidate, review) && ChangesTraining(plan, candidate, targetWeek))
                 {
+                    (pending, proposed) = (call, calls);
                     upgradeFrom = saved.Inputs.GeneratorVersion;
                     plan = candidate;
                     query = latest;
@@ -375,6 +379,13 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
         var declined = pending is not null && await DeclinedWeeks.HasAsync(db, saved.Id, pending, cancellationToken);
         return new(token, changed, canApply, dto, review, saved.Prescription is null ? null :
             "Weekly regeneration is unavailable for private prescriptions. Rate your runs and preview Ease the rest of this week for a safe reduction, or import a reviewed replacement.", AiTips: focus.UsesProvider, Declined: declined, UpgradeFrom: upgradeFrom);
+    }
+
+    /// <summary>Whether the newer engine asks for anything different from here on. For some races it doesn't, so there's nothing to offer.</summary>
+    private static bool ChangesTraining(TrainingPlanDto current, TrainingPlanDto next, DateOnly from)
+    {
+        static string Ahead(TrainingPlanDto plan, DateOnly from) => JsonSerializer.Serialize(plan.Weeks.Where(w => w.StartDate >= from));
+        return Ahead(current, from) != Ahead(next, from);
     }
 
     private static bool FitsWeek(TrainingPlanDto current, TrainingPlanDto next, WeeklyReviewDto review)

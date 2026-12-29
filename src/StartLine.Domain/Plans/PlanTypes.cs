@@ -117,8 +117,9 @@ public sealed record TrainingPlan(
 }
 
 /// <param name="GeneratorVersion">
-/// Which shape of plan to build: 1 for plans made before the per-distance shapes, 2 since. A plan keeps the version it
-/// was first built with, so a shared link or a saved plan never changes shape part-way through.
+/// Which shape of plan to build, from <see cref="TrainingPlanGenerator.OriginalVersion"/> to
+/// <see cref="TrainingPlanGenerator.LatestVersion"/>. A plan keeps the version it was first built with, so a shared link or a
+/// saved plan never changes shape part-way through, unless the runner accepts the update in their weekly review.
 /// </param>
 /// <param name="StartOn">
 /// The day the runner wants to start, from <see cref="Today"/> to two weeks before the race. Null: the first Monday on or
@@ -135,7 +136,7 @@ public sealed record TrainingPlan(
 /// </param>
 /// <param name="RecoveryWeeks">
 /// Mondays of weeks that are recovery weeks whatever the pattern says, because the runner is away. The count to the next one
-/// starts again after them. Version 3 plans only.
+/// starts again after them. Version 3 plans and later only.
 /// </param>
 public sealed record PlanParameters(
     Distance RaceDistance,

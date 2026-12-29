@@ -7,7 +7,7 @@ namespace StartLine.Domain.Tests.Plans;
 
 /// <summary>
 /// Generator v2's per-distance shapes, one named rule each. Every older rule still holds for v2 too: the V2 subclasses of
-/// the other generator test classes run them all again with <see cref="TrainingPlanGenerator.LatestVersion"/>.
+/// the other generator test classes run them all again with <see cref="TrainingPlanGenerator.ShapedVersion"/>.
 /// </summary>
 public sealed class PlanShapesV2Tests
 {
@@ -259,7 +259,7 @@ public sealed class PlanShapesV2Tests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(4)]
+    [InlineData(TrainingPlanGenerator.LatestVersion + 1)]
     public void Rejects_an_unknown_version(int version) =>
         Should.Throw<DomainException>(() => TrainingPlanGenerator.Generate(Marathon() with { GeneratorVersion = version }));
 }

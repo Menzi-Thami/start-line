@@ -6,7 +6,7 @@ namespace StartLine.Domain.Tests.Plans;
 
 public class ExperienceAndStrengthTests
 {
-    // Every rule here holds for both generator versions: the subclass at the end runs them all again for version 2.
+    // Every rule here holds for every generator version: the subclasses at the end run them all again for each.
     protected virtual int Version => TrainingPlanGenerator.OriginalVersion;
 
     private TrainingPlan Generate(PlanParameters parameters) => TrainingPlanGenerator.Generate(parameters with { GeneratorVersion = Version });
@@ -210,5 +210,10 @@ public sealed class ExperienceAndStrengthV2Tests : ExperienceAndStrengthTests
 
 public sealed class ExperienceAndStrengthV3Tests : ExperienceAndStrengthTests
 {
-    protected override int Version => TrainingPlanGenerator.LatestVersion;
+    protected override int Version => TrainingPlanGenerator.SizedVersion;
+}
+
+public sealed class ExperienceAndStrengthV4Tests : ExperienceAndStrengthTests
+{
+    protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }

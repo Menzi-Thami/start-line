@@ -85,3 +85,13 @@ it('makes the plan upgrade explicit and lets the runner keep the current plan', 
   expect(actions.decline).toHaveBeenCalledWith(proposal.token, 'NotReported')
   expect(actions.apply).not.toHaveBeenCalled()
 })
+
+it('spells out the race-pace blocks of an updated plan, in the runner’s units', async () => {
+  const weeks = planFixture.weeks.map((week, i) => (i === 1 ? { ...week, sessions: [{ ...week.sessions[0]!, type: 'LongRunRacePace' as const,
+    title: 'Long run with goal-pace blocks', detail: '4.5 km easy, then 3 × 4 km at goal pace with 1 km easy after each.', distanceKm: 24 }] } : week))
+  const update = { ...proposal, hasChanges: true, upgradeFrom: 3, review: undefined, proposed: { ...proposal.proposed, plan: { ...planFixture, weeks } } }
+  const { rerender } = render(<PlanAdjustment current={planFixture} units="km" actions={{ review: vi.fn(), apply: vi.fn() }} initial={update} />)
+  expect(screen.getByText(/3 × 4 km at goal pace/)).toBeInTheDocument()
+  rerender(<PlanAdjustment current={planFixture} units="mi" actions={{ review: vi.fn(), apply: vi.fn() }} initial={update} />)
+  expect(screen.getByText(/3 × 2\.5 mi at goal pace/)).toBeInTheDocument()
+})

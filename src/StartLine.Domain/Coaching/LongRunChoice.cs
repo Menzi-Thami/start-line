@@ -32,6 +32,8 @@ public static class LongRunChoice
         ArgumentNullException.ThrowIfNull(written);
         if (written.Type is not (SessionType.LongRunFastFinish or SessionType.LongRunRacePace)) return null;
         if (easing || durability == EnduranceStatus.Fading) return LongRunFormat.Easy;
+        // Race-pace blocks the plan already sized to this runner (generator v4) are run as written, or not at all.
+        if (IsSizedToTheRunner(written)) return null;
 
         var km = written.DistanceKm;
         var chosen = daysToRace is >= RehearsalFromDays and <= RehearsalToDays && km >= MinRehearsalKm && Durability.Matters(category) ? LongRunFormat.DressRehearsal
@@ -47,6 +49,19 @@ public static class LongRunChoice
         // The plan's own fast finish and rehearsal are these two formats already.
         return chosen is LongRunFormat.FastFinish && written.Type == SessionType.LongRunFastFinish
             || chosen is LongRunFormat.DressRehearsal && written.Type == SessionType.LongRunRacePace ? null : chosen;
+    }
+
+    /// <summary>A long run with the plan's own race-pace blocks: the only repeats a plan writes into one.</summary>
+    public static bool IsSizedToTheRunner(PlannedSession? longRun) => longRun is { Type: SessionType.LongRunRacePace, Shape.Shape: WorkShape.Reps };
+
+    /// <summary>
+    /// The week's call, for the plan the runner is offered on the latest generator. A marathon's long runs are sized there by
+    /// the plan itself, so a format chosen for the older plan's long run doesn't carry over; an easy one always does.
+    /// </summary>
+    public static CoachDecision ForUpdatedPlan(CoachDecision call, DistanceCategory category)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return category == DistanceCategory.Marathon && call.LongRun != LongRunFormat.Easy ? call with { LongRun = null } : call;
     }
 
     /// <summary>Whether an easy long run may become a progression run as the week's one step up.</summary>

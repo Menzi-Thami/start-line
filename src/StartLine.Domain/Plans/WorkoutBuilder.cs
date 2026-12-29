@@ -20,6 +20,8 @@ internal sealed class WorkoutBuilder(
 {
     private const double WarmUpAndCoolDownKm = 3.5;
 
+    private const string BlocksPurpose = "Goal pace in pieces: more of it on tired legs than one long stretch would let you hold.";
+
     private readonly RunWalkRatio? ratio = runWalk ? RunWalkRules.For(paces[PaceZone.LongRun].Midpoint) : null;
 
     // The warm-up and cool-down that make up WarmUpAndCoolDownKm: a little longer to get going than to finish.
@@ -116,7 +118,7 @@ internal sealed class WorkoutBuilder(
                 const double WarmUp = 2, Between = 1;
                 return new(date, SessionType.LongRunRacePace, "Long run with goal-pace blocks",
                     $"{Km(WarmUp)} easy, then {reps} × {Km(block)} at {GoalPaceLabel} with {Km(Between)} easy after each. Easy to finish.{RunWalkWithGoalPace()}",
-                    "Goal pace in pieces: more of it on tired legs than one long stretch would let you hold.",
+                    BlocksPurpose,
                     km, PaceZone.LongRun, SessionStructure.Reps(reps, block * 1000, PaceZone.Race),
                     Steps: Steps(At(PaceZone.LongRun, km: WarmUp), Repeat(reps, At(PaceZone.Race, km: block), At(PaceZone.LongRun, km: Between)),
                         At(PaceZone.LongRun, km: km - WarmUp - reps * (block + Between))),
@@ -124,6 +126,26 @@ internal sealed class WorkoutBuilder(
             default:
                 return Long(date, LongRunChoice.TypeOf(format), km);
         }
+    }
+
+    /// <summary>
+    /// A long run with the plan's own race-pace blocks (generator v4), in the middle of the run: easy running first, some
+    /// after each block, and easy to finish.
+    /// </summary>
+    /// <param name="isRehearsal">The last one before race day, so it's also the day to test the race kit.</param>
+    public PlannedSession Long(DateOnly date, RacePaceBlocks blocks, double km, bool isRehearsal)
+    {
+        const double Between = 1;
+        var (reps, block) = (blocks.Reps, blocks.Km);
+        var start = Round((km - reps * (block + Between)) / 2);
+        var rehearsal = isRehearsal ? " Use your race-day food, drink and kit." : "";
+        return new(date, SessionType.LongRunRacePace, "Long run with goal-pace blocks",
+            $"{Km(start)} easy, then {reps} × {Km(block)} at {GoalPaceLabel} with {Km(Between)} easy after each. Easy to finish.{rehearsal}{RunWalkWithGoalPace()}",
+            BlocksPurpose,
+            km, PaceZone.LongRun, SessionStructure.Reps(reps, block * 1000, PaceZone.Race),
+            Steps: Steps(At(PaceZone.LongRun, km: start), Repeat(reps, At(PaceZone.Race, km: block), At(PaceZone.LongRun, km: Between)),
+                At(PaceZone.LongRun, km: km - start - reps * (block + Between))),
+            RunWalk: ratio);
     }
 
     public PlannedSession MediumLong(DateOnly date, double km) => new(date, SessionType.MediumLongRun,

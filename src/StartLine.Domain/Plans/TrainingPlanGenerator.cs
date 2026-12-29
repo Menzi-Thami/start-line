@@ -106,6 +106,7 @@ public static partial class TrainingPlanGenerator
         shape = shape with { Cutbacks = CutbacksAround(parameters, startDate, trainingWeeks, shape) };
         var volumes = PlanVolumes(parameters, profile, shape, phases, warnings);
         var longRuns = LongRunTrack(parameters, profile, workoutsFor(startDate), shape, volumes, i => IsCutback(i, trainingWeeks, shape));
+        var racePaceSteps = RacePaceSteps(parameters, profile, [.. phases.Select((phase, i) => (startDate.AddDays(7 * i), phase.Phase))], i => IsCutback(i, trainingWeeks, shape));
 
         var weeks = new List<PlanWeek>(weekCount);
         // Version 2 holds every training week to the 10% limit on its real distance, the first against where the runner
@@ -161,7 +162,8 @@ public static partial class TrainingPlanGenerator
                 phaseLength <= 1 ? 1 : indexInPhase / (double)(phaseLength - 1),
                 IsCutback(i, trainingWeeks, shape),
                 IsFirstWeek: i == 0,
-                LongRunKm: longRuns?[i]),
+                LongRunKm: longRuns?[i],
+                RacePaceStep: racePaceSteps[i]),
                 shape.LimitsRealGrowth));
         }
 
@@ -247,6 +249,7 @@ public static partial class TrainingPlanGenerator
     /// <param name="KeepsFirstHardSession">Fitting to volume gives up the second hard session, never the first.</param>
     /// <param name="LongRunFitsWeek">The long run's track gives way to the week: at most half its target.</param>
     /// <param name="LongRun">The coach's format for the long run. Null: the one its phase gives it.</param>
+    /// <param name="RacePaceStep">How far up the race-pace ladder the long run is (generator v4). Null: not a race-pace week.</param>
     private sealed record WeekContext(
         DateOnly Start,
         double TargetKm,
@@ -261,7 +264,8 @@ public static partial class TrainingPlanGenerator
         double? LongRunKm = null,
         bool KeepsFirstHardSession = false,
         bool LongRunFitsWeek = false,
-        LongRunFormat? LongRun = null)
+        LongRunFormat? LongRun = null,
+        int? RacePaceStep = null)
     {
         /// <summary>Lighter than usual: a cutback or a return week. Either way, no hard sessions.</summary>
         public bool IsEasier => IsCutback || EasyOnly;
@@ -477,14 +481,6 @@ public static partial class TrainingPlanGenerator
             second = second == SessionType.Tempo ? SessionType.CruiseIntervals : second;
         }
 
-        var easyStart = IsV3(p) && p.Experience == Experience.New && week.Phase == TrainingPhase.Base && week.IndexInPhase < NewRunnerEasyWeeks;
-        var singleQuality = !layout.Days.Any(d => d.Role == DayRole.SecondQuality);
-        if (singleQuality && second is { } alternate && week.IndexInPhase % 2 == 1)
-        {
-            // One hard day a week: alternate between the two sessions instead of dropping one for good.
-            first = alternate;
-        }
-
         // The track was built from the goal's paces; the coach can move them later, so the caps are met at this week's own.
         var longKm = week.LongRunKm switch
         {
@@ -492,6 +488,17 @@ public static partial class TrainingPlanGenerator
             { } track when week.LongRunFitsWeek => WorkoutBuilder.Round(Math.Max(MinLongRunKm, Math.Min(Math.Min(track, LongRunCapKm(p, profile, workouts)), week.TargetKm * LongRunMaxShareOfWeek))),
             { } track => WorkoutBuilder.Round(Math.Min(track, LongRunCapKm(p, profile, workouts))),
         };
+        var blocks = week is { RacePaceStep: { } step, IsEasier: false } ? RacePaceBlocksFor(p, step, longKm, week.TargetKm) : null;
+
+        var easyStart = IsV3(p) && p.Experience == Experience.New && week.Phase == TrainingPhase.Base && week.IndexInPhase < NewRunnerEasyWeeks;
+        var singleQuality = !layout.Days.Any(d => d.Role == DayRole.SecondQuality);
+        if (singleQuality && second is { } alternate && week.IndexInPhase % 2 == 1 && !(blocks is not null && alternate == SessionType.RacePace))
+        {
+            // One hard day a week: alternate between the two sessions instead of dropping one for good. Never race pace
+            // midweek when the long run has it already.
+            first = alternate;
+        }
+
         var progress = Math.Clamp(week.Progress + week.DoseStep * DoseStepProgress, 0, 1);
         var sessions = new List<PlannedSession>(layout.Days.Count);
         var easyDays = new List<(DateOnly Date, SessionType Type)>();
@@ -504,12 +511,13 @@ public static partial class TrainingPlanGenerator
                 .Select(d => (int?)d.DayIndex).FirstOrDefault()
             : null;
 
-        var longType = LongRunType(week.Phase, profile.Category, p.RunsPerWeek, week.IndexInPhase, week.IsEasier);
+        var longType = !HasRacePaceBlocks(p, profile) ? LongRunType(week.Phase, profile.Category, p.RunsPerWeek, week.IndexInPhase, week.IsEasier)
+            : blocks is null ? SessionType.LongRun : SessionType.LongRunRacePace;
 
         // Version 3: on four runs a week or fewer, a long run with goal-pace work counts as a hard day, so the week keeps
-        // to two: the second session becomes easy running with strides.
-        // A coach's easier long run doesn't hand that hard day back.
-        var hardLongRunFillsWeek = IsV3(p) && p.RunsPerWeek <= 4
+        // to two: the second session becomes easy running with strides. From version 4 a marathon does so on any number of
+        // runs, as its race-pace long runs are bigger. A coach's easier long run doesn't hand that hard day back.
+        var hardLongRunFillsWeek = (IsV3(p) && p.RunsPerWeek <= 4 || HasRacePaceBlocks(p, profile))
             && (longType != SessionType.LongRun || (week.LongRun is { } format && LongRunChoice.TypeOf(format) != SessionType.LongRun));
 
         foreach (var (dayIndex, role) in layout.Days)
@@ -524,7 +532,13 @@ public static partial class TrainingPlanGenerator
             switch (role)
             {
                 case DayRole.Long:
-                    sessions.Add(week is { LongRun: { } chosen, IsEasier: false } ? workouts.Long(date, chosen, longKm) : workouts.Long(date, longType, longKm));
+                    sessions.Add(week switch
+                    {
+                        // Asked for goal-pace blocks in a week that has its own, the plan's are the ones sized to the runner.
+                        { LongRun: { } chosen, IsEasier: false } when blocks is null || chosen != LongRunFormat.MarathonPaceBlocks => workouts.Long(date, chosen, longKm),
+                        _ when blocks is not null => workouts.Long(date, blocks, longKm, isRehearsal: p.RaceDate.DayNumber - date.DayNumber <= LongRunChoice.RehearsalToDays),
+                        _ => workouts.Long(date, longType, longKm),
+                    });
                     break;
                 case DayRole.Quality when !week.IsEasier && !easyStart:
                     hardSessions.Add((SizedQuality(p, workouts, date, first, week, progress), false));

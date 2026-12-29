@@ -6,7 +6,7 @@ namespace StartLine.Domain.Tests.Plans;
 /// <summary>Each race distance trains differently, not just with different mileage.</summary>
 public class DistanceSpecificTrainingTests
 {
-    // Every rule here holds for both generator versions: the subclass at the end runs them all again for version 2.
+    // Every rule here holds for every generator version: the subclasses at the end run them all again for each.
     protected virtual int Version => TrainingPlanGenerator.OriginalVersion;
 
     private TrainingPlan Generate(PlanParameters parameters) => TrainingPlanGenerator.Generate(parameters with { GeneratorVersion = Version });
@@ -123,5 +123,10 @@ public sealed class DistanceSpecificTrainingV2Tests : DistanceSpecificTrainingTe
 
 public sealed class DistanceSpecificTrainingV3Tests : DistanceSpecificTrainingTests
 {
-    protected override int Version => TrainingPlanGenerator.LatestVersion;
+    protected override int Version => TrainingPlanGenerator.SizedVersion;
+}
+
+public sealed class DistanceSpecificTrainingV4Tests : DistanceSpecificTrainingTests
+{
+    protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }

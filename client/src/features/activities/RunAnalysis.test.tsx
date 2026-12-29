@@ -40,7 +40,7 @@ describe('a race, reviewed', () => {
     const user = userEvent.setup()
     let sent: unknown
     open(shortHalf, shortHalfAnalysis)
-    const missed = await screen.findByRole('button', { name: 'My watch missed some of it' })
+    const missed = await screen.findByRole('button', { name: 'I finished but my watch missed some of it' })
     server.use(
       http.put('*/api/v1/me/journey/plans/synthetic-plan/race-result', async ({ request }) => { sent = await request.json(); return HttpResponse.json({}) }),
       http.get('*/api/v1/me/activities/:id/analysis', () => HttpResponse.json(withResult({}))),
@@ -102,6 +102,8 @@ describe('a race, reviewed', () => {
     const sent: unknown[] = []
     open(nearly, reading(null))
     const finished = await screen.findByRole('button', { name: 'I finished' })
+    expect(screen.getByText(/Your recording is shorter than the planned distance/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'I finished but my watch missed some of it' })).toBeInTheDocument()
     server.use(
       http.put('*/api/v1/me/journey/plans/synthetic-plan/race-result', async ({ request }) => { sent.push(await request.json()); return HttpResponse.json({}) }),
       http.get('*/api/v1/me/activities/:id/analysis', () => HttpResponse.json(reading(sent.length > 1 ? { finishTime: '01:45:50', timeKind: 'RecordedElapsed' } : {}))),

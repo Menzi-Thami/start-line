@@ -66,7 +66,11 @@ export function Home(props: HomeProps) {
     focus: async (token, recovery) => api.me.coachingFocus(await signedIn(), planId, token, recovery),
     decline: async (token, recovery) => { await api.me.declineCoaching(await signedIn(), planId, token, recovery) },
     review: async recovery => api.me.reviewCoaching(await signedIn(), planId, recovery),
-    apply: async (token, recovery) => { await api.me.applyCoaching(await signedIn(), planId, token, recovery); retry() },
+    apply: async (token, recovery) => {
+      const result = await api.me.applyCoaching(await signedIn(), planId, token, recovery)
+      retry()
+      if (result?.upgradeFrom != null) props.onRetryCurrentPlan?.()
+    },
     reviewRemaining: async reported => api.me.reviewRemainingWeek(await signedIn(), planId, reported),
     applyRemaining: async (token, reported) => { await api.me.applyRemainingWeek(await signedIn(), planId, token, reported); retry() },
     life: {

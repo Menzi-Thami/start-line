@@ -95,3 +95,34 @@ it('spells out the race-pace blocks of an updated plan, in the runner’s units'
   rerender(<PlanAdjustment current={planFixture} units="mi" actions={{ review: vi.fn(), apply: vi.fn() }} initial={update} />)
   expect(screen.getByText(/3 × 2\.5 mi at goal pace/)).toBeInTheDocument()
 })
+
+const week = {
+  reviewedWeek: '2026-11-02', targetWeek: '2026-11-09', runsPlanned: 5, runsCompleted: 5,
+  skipped: 0, missingCheckIns: 0, substitutions: 0, plannedKm: 45, reportedKm: 0, unknownDistances: 5,
+  recovery: 'Ready' as const, recoveryFromCheckIn: false,
+}
+
+function showReview(review: NonNullable<CoachingProposal['review']>, units: 'km' | 'mi' = 'km') {
+  render(<PlanAdjustment current={planFixture} units={units} actions={{ review: vi.fn(), apply: vi.fn() }} initial={{ ...proposal, review }} />)
+}
+
+it('credits check-ins without presenting unreported mileage as zero or as the planned total', () => {
+  showReview(week)
+  expect(screen.getByText('5 of 5 planned runs logged')).toBeVisible()
+  expect(screen.getByText('45 km planned')).toBeVisible()
+  expect(screen.getByText(/Your check-ins count even without distances/)).toBeVisible()
+  expect(screen.queryByText(/km reported/)).not.toBeInTheDocument()
+})
+
+it('distinguishes partial distance from missed sessions and substitutions', () => {
+  showReview({ ...week, reportedKm: 18, unknownDistances: 1, runsCompleted: 3, skipped: 1, missingCheckIns: 1, substitutions: 1 })
+  expect(screen.getByText('3 of 5 planned runs logged · 1 skipped · 1 without a log · 1 substitution')).toBeVisible()
+  expect(screen.getByText('45 km planned · 18 km reported so far')).toBeVisible()
+  expect(screen.getByText('The reported distance excludes 1 run logged without a distance.')).toBeVisible()
+})
+
+it('shows both totals in miles when all distances are available', () => {
+  showReview({ ...week, reportedKm: 42, unknownDistances: 0 }, 'mi')
+  expect(screen.getByText('28 mi planned · 26.1 mi reported')).toBeVisible()
+  expect(screen.queryByText(/excludes|actual weekly distance is unknown/)).not.toBeInTheDocument()
+})

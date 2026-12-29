@@ -2164,6 +2164,7 @@ export interface paths {
             parameters: {
                 query?: {
                     recovery?: components["schemas"]["RecoveryReadiness"];
+                    includeUpgrade?: boolean;
                 };
                 header?: never;
                 path: {
@@ -6441,6 +6442,8 @@ export interface components {
         ApplyCoachingRequest: {
             token: string;
             recovery?: components["schemas"]["RecoveryReadiness"];
+            /** @default false */
+            includeUpgrade: boolean;
         };
         ApplyGoalRequest: {
             token: string;
@@ -6762,6 +6765,8 @@ export interface components {
             aiTips: boolean;
             /** @default false */
             declined: boolean;
+            /** Format: int32 */
+            upgradeFrom?: null | number;
         };
         CoachNoteDto: {
             /** Format: date */

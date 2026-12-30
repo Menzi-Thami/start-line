@@ -22,6 +22,26 @@ public sealed class PrivateObservedTrainingTests
         PrivateSession[]? sessions = null) => PrivateObservedTraining.Assess(42.195, Today, Now, runs, entries ?? [], feedback ?? [], sessions ?? []);
 
     [Fact]
+    public void Embedded_elapsed_effort_is_visible_without_creating_a_benchmark()
+    {
+        var run = Activity.Record(Guid.NewGuid(), new RunBuilder().Run(1000, 420).Run(5000, 300)
+            .Run(1000, 420).Build(), Today, [], ActivityOrigin.Strava(99, Now, false, false));
+        var observed = Assess([run]);
+        observed.Results.ShouldBeEmpty();
+        var reference = observed.Training.PaceReference.ShouldNotBeNull();
+        reference.DistanceKm.ShouldBe(5d);
+        reference.ElapsedSeconds.ShouldBeInRange(1498, 1502);
+        reference.EquivalentSeconds.ShouldBeGreaterThan(reference.ElapsedSeconds);
+        Assess([run], feedback: [new(run.Id, false, null)]).Training.PaceReference.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Short_stale_and_paused_runs_do_not_create_a_reference()
+    {
+        Assess([Run(km: 4), Run(daysAgo: 43), Run(pause: 300)]).Training.PaceReference.ShouldBeNull();
+    }
+
+    [Fact]
     public void Declared_races_use_elapsed_time_without_inventing_an_effort_and_unknown_runs_need_confirmation()
     {
         var race = Run(race: true, pause: 30); var unknown = Run(daysAgo: 3);

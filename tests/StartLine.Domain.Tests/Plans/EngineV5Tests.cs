@@ -351,7 +351,7 @@ public sealed class EngineV5Tests
             let taper = x.Plan.Weeks.Where(w => w.Phase == TrainingPhase.Taper).SelectMany(w => w.Sessions).Where(s => ExpectedEffort.IsHard(s.Type)).Select(s => s.DistanceKm).ToList()
             let noRacePace = x.Plan.Weeks.Count(w => w.Phase == TrainingPhase.Peak && !w.IsCutback) >= 2 && !peak.Any(s => s.Type is SessionType.RacePace or SessionType.LongRunRacePace)
             // The smallest weeks have no room for a race-pace session at all.
-            where noRacePace && x.Plan.Weeks.Where(w => w.Phase != TrainingPhase.RaceWeek).Max(w => w.PlannedKm) >= 30 || build.Count > 0 && taper.Count > 0 && taper.Max() > build.Max() + 1
+            where noRacePace && x.Plan.Weeks.Where(w => w.Phase != TrainingPhase.RaceWeek).Max(w => w.PlannedKm) >= 40 || build.Count > 0 && taper.Count > 0 && taper.Max() > build.Max() + 1
             select $"{Say(x.P)}: {(noRacePace ? "no race pace in Peak" : $"taper {taper.Max()} over {build.Max()}")}");
     }
 

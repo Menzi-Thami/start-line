@@ -97,14 +97,16 @@ public static class PrivateObservedTraining
             if (run.PlannedSession?.SessionType is SessionType.Easy or SessionType.LongRun or SessionType.Recovery
                 && run.HeartRateDriftPercent is { } drift && double.IsFinite(drift)) drifts.Add(drift);
 
-            if (run.DistanceKm < PrivateTrainingOutlook.MinimumResultKm || run.DistanceKm > PrivateTrainingOutlook.MaximumRaceKm) continue;
+            var ultra = PrivateTrainingOutlook.ComparableUltra(run.DistanceKm, raceKm);
+            if (run.DistanceKm < PrivateTrainingOutlook.MinimumResultKm || (run.DistanceKm > PrivateTrainingOutlook.MaximumRaceKm && !ultra)) continue;
             var own = feedback.SingleOrDefault(f => f.ActivityId == run.Id);
             var problem = BenchmarkProblem(run);
-            if (problem == null && (!double.IsFinite(raceKm) || raceKm < PrivateTrainingOutlook.MinimumRaceKm || raceKm > PrivateTrainingOutlook.MaximumRaceKm
+            if (!ultra && problem == null && (!double.IsFinite(raceKm) || raceKm < PrivateTrainingOutlook.MinimumRaceKm || raceKm > PrivateTrainingOutlook.MaximumRaceKm
                 || Math.Max(raceKm / run.DistanceKm, run.DistanceKm / raceKm) > PrivateTrainingOutlook.MaximumDistanceRatio))
                 problem = "This effort is too far from the supported race distance for a speed projection. It still informs training coverage.";
             var trainingOnly = own is { HardEffort: false } || entry is { Status: not CheckInStatus.Done }
                 || entry?.Effort is < PrivateTrainingOutlook.MinimumHardEffort;
+            if (ultra && run.Kind == ActivityKind.TreadmillRun) problem = "Treadmill distances cannot establish an ultra result.";
             var use = problem == null && !trainingOnly && (own?.HardEffort == true || run.ProviderRace || entry?.Effort == 10);
             // What the recording shows on its own. The runner's word still wins: a run they called easy, unfinished or
             // painful is never evidence.
@@ -153,7 +155,7 @@ public static class PrivateObservedTraining
 
     public static string? BenchmarkProblem(Activity run)
     {
-        if (!Usable(run) || run.DistanceKm < PrivateTrainingOutlook.MinimumResultKm || run.DistanceKm > PrivateTrainingOutlook.MaximumRaceKm)
+        if (!Usable(run) || run.DistanceKm < PrivateTrainingOutlook.MinimumResultKm || run.DistanceKm > PrivateTrainingOutlook.MaximumUltraKm * (1 + PrivateTrainingOutlook.UltraTolerance))
             return "Recording is outside the supported measured race-result bounds.";
         var elapsed = run.ElapsedTime.TotalSeconds;
         var pause = Math.Max(0, elapsed - run.MovingTime.TotalSeconds);

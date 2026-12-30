@@ -1,11 +1,12 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
-import { describe, expect, it } from 'vitest'
+import { TrainingChange } from './TrainingChange'
+import { describe, expect, it, vi } from 'vitest'
 import { AuthContext, accountsOff } from '../../app/auth-context'
 import type { PrivateTrainingOutlook } from '../../lib/types'
-import { server } from '../../test/server'
+import { planFixture, server } from '../../test/server'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
 
 const signedIn = { ...accountsOff, enabled: true, getToken: async () => 'token' }
@@ -82,6 +83,56 @@ describe('the private training outlook', () => {
     await user.click(screen.getByText('Set race goal'))
     await user.click(screen.getByText('Preview training'))
     expect(await screen.findByRole('alert')).toHaveTextContent('That time is faster than the world record.')
+  })
+
+  it('allows ten seconds after verification and pauses when the runner interacts', () => {
+    vi.useFakeTimers()
+    try {
+      const dismiss = vi.fn()
+      const pending = { previous: 14340, target: 13199 }
+      const saved = { ...pending, report: { changed: [], from: '', to: '' } }
+      const { rerender, unmount } = render(<TrainingChange update={pending} dismiss={dismiss} />)
+      act(() => { vi.advanceTimersByTime(12000) })
+      expect(dismiss).not.toHaveBeenCalled()
+      rerender(<TrainingChange update={saved} dismiss={dismiss} />)
+      expect(screen.getByText(/No individual workout/)).toBeVisible()
+      act(() => { vi.advanceTimersByTime(9999) })
+      expect(dismiss).not.toHaveBeenCalled()
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(dismiss).toHaveBeenCalledTimes(1)
+      unmount()
+      render(<TrainingChange update={saved} dismiss={dismiss} />)
+      fireEvent.pointerDown(screen.getByRole('dialog'))
+      act(() => { vi.advanceTimersByTime(11000) })
+      expect(dismiss).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('compares the saved workouts and lets the runner reopen the result', async () => {
+    const user = userEvent.setup()
+    server.use(http.put('*/api/v1/me/plans/first/race-aim', () => HttpResponse.json({ aim: '03:40:00' })))
+    const plan = (goalTime: string, pace: number) => {
+      const week = planFixture.weeks[0]!
+      const session = week.sessions[0]!
+      const band = { zone: 'Race' as const, fastestSecondsPerKm: pace, slowestSecondsPerKm: pace + 5 }
+      const block = { ...band, kind: 'Run' as const, times: 1, distanceKm: 4, durationSeconds: null, effort: null, steps: [] }
+      return { ...planFixture, goalTime, paces: [band], weeks: [{ ...week, sessions: [
+        { ...session, title: 'Sunday finish', type: 'LongRunFastFinish' as const, steps: [{ ...block, kind: 'Repeat' as const, zone: null, steps: [block] }] },
+        { ...session, prescriptionId: 'unchanged', title: 'Protected trial', steps: [] },
+      ] }] }
+    }
+    render(<Signed><TrainingOutlookBanner planId="first" marathon raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })}
+      privatePlan={plan('03:59:00', 339)} onTrain={async () => plan('03:39:59', 312)} /></Signed>)
+    await user.click(screen.getByText('Edit race goal'))
+    await user.click(screen.getByText('Train for this goal'))
+    expect(await screen.findByText('Training updated')).toBeVisible()
+    const summary = screen.getByRole('dialog')
+    expect(summary).toHaveTextContent('Sunday finish')
+    expect(summary).toHaveTextContent('1 workout with new pace targets')
+    expect(summary).not.toHaveTextContent('Protected trial')
+    await user.click(within(summary).getByText('Done'))
+    await user.click(screen.getByText('Review training changes'))
+    expect(screen.getByText('Training updated')).toBeVisible()
   })
 
   it('lets a marathon runner train for the saved aim and refreshes the prescription', async () => {

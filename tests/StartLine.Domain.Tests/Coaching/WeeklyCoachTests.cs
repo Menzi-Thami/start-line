@@ -97,10 +97,45 @@ public sealed class WeeklyCoachTests
     }
 
     [Fact]
-    public void Incomplete_volume_cannot_trigger_a_step_up()
+    public void One_unanswered_easy_run_allows_a_strong_week_but_only_two_strong_weeks_step_up()
     {
         var week = Week(s => ExpectedEffort.IsHard(s.Type) ? Felt(s, 3) : null);
-        week[^1] = new RunEvidence(LastWeek[^1], null);
+        week[1] = new RunEvidence(LastWeek[1], null);
+        var first = Decide(week);
+        first.Verdict.ShouldBe(CoachVerdict.Thriving);
+        first.DoseStep.ShouldBe(0);
+        Decide(week, first).DoseStep.ShouldBe(1);
+
+        week[1] = new RunEvidence(LastWeek[1], new CheckInAnswers(CheckInStatus.Skipped, null));
+        Decide(week).Verdict.ShouldNotBe(CoachVerdict.Thriving);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void A_missing_key_session_cannot_support_progression(int missing)
+    {
+        var week = Week(s => ExpectedEffort.IsHard(s.Type) ? Felt(s, 3) : null);
+        week[missing] = new RunEvidence(LastWeek[missing], null);
+        Decide(week).Verdict.ShouldNotBe(CoachVerdict.Thriving);
+    }
+
+    [Fact]
+    public void Two_missing_easy_runs_cannot_trigger_a_step_up()
+    {
+        var week = Week(s => ExpectedEffort.IsHard(s.Type) ? Felt(s, 3) : null);
+        week[1] = new RunEvidence(LastWeek[1], null);
+        week[3] = new RunEvidence(LastWeek[3], null);
+        Decide(week).Verdict.ShouldNotBe(CoachVerdict.Thriving);
+    }
+
+    [Fact]
+    public void Missing_easy_run_does_not_excuse_insufficient_known_mileage()
+    {
+        var week = Week(s => ExpectedEffort.IsHard(s.Type) ? Felt(s, 3) : null);
+        week[1] = new RunEvidence(LastWeek[1], null);
+        week[^1] = new RunEvidence(LastWeek[^1], null, RecordedKm: 6);
         Decide(week).Verdict.ShouldNotBe(CoachVerdict.Thriving);
     }
 

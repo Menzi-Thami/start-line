@@ -96,7 +96,7 @@ public static partial class TrainingPlanGenerator
         var volumes = Ramp(restartKm, peakKm, building, shape);
         // Version 5's long run restarts from the last full one, by the same share as the week.
         var restartLongKm = lastLongKm * (replan.Setback == Setback.Behind ? Math.Min(1, restartKm / baselineKm) : RestartShare(replan.Setback));
-        var levelWeeks = HasLevels(p) ? new LevelWeeks(p, profile, workoutsFor, layout, restartKm, restartLongKm, lastLongKm) : null;
+        var levelWeeks = HasLevels(p) ? new LevelWeeks(p, profile, workoutsFor, layout, restartKm, restartLongKm, lastLongKm, HadHard(weeks)) : null;
         var longRuns = HasLevels(p)
             ? LevelLongRunTrack(p, profile, workoutsFor(restart), volumes, i => IsCutback(i, building, shape), restartLongKm)
             : LongRunTrack(p, profile, workoutsFor(restart), shape, volumes, i => IsCutback(i, building, shape));

@@ -18,6 +18,7 @@ export function TrainingLevels() {
     get: async () => beforeLevels ? { ...mediumPlan, level: null } : { ...mediumPlan, ...now, suggested: 'Hard', reason: 'You already run about 60 km a week, so you have the base for it.' },
     preview: async (change) => ({ ...easierPreview, ...change }),
     apply: async (change) => setNow(change),
+    reload: async () => ({ level: now.level, workouts: now.workouts ?? null }),
   }
   return (
     <main className="page">

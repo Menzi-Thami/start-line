@@ -12,6 +12,7 @@ async function open(now: PlanLevel = mediumPlan, plan = planFixture) {
     get: vi.fn().mockResolvedValue(now),
     preview: vi.fn().mockResolvedValue(easierPreview),
     apply: vi.fn().mockResolvedValue(undefined),
+    reload: vi.fn().mockResolvedValue({ level: now.level, workouts: now.workouts }),
   }
   const user = userEvent.setup()
   render(<ChangePlan plan={plan} today="2026-10-22" units="km" levels={levels} onReplan={vi.fn()} />)
@@ -19,6 +20,7 @@ async function open(now: PlanLevel = mediumPlan, plan = planFixture) {
   await user.click(screen.getByRole('button', { name: 'Make it easier or harder' }))
   return { levels, user }
 }
+const card = (level: string) => within(screen.getByRole('group', { name: 'How hard should your plan be?' })).getByRole('radio', { name: level })
 const pick = async (user: ReturnType<typeof userEvent.setup>, level: string) => {
   const cards = within(await screen.findByRole('group', { name: 'How hard should your plan be?' }))
   await user.click(cards.getByRole('radio', { name: level }))
@@ -117,6 +119,117 @@ describe('Change my plan: easier or harder', () => {
     expect(levels.apply).toHaveBeenLastCalledWith({ level: 'Easy', workouts: null }, again.token)
   })
 
+  it('brings the plan and its level up to date before the new preview, when it changed somewhere else', async () => {
+    const { levels, user } = await open()
+    await pick(user, 'Easy')
+    levels.apply.mockRejectedValueOnce(new ApiError('Your plan has changed since you looked. Check the new weeks again.', 409))
+    levels.get.mockResolvedValue({ ...mediumPlan, level: 'Hard', workouts: 'Medium' })
+    levels.reload.mockResolvedValue({ level: 'Hard', workouts: 'Medium' })
+    levels.preview.mockRejectedValueOnce(new ApiError('Get back to normal training first, then change this.', 400))
+    await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Get back to normal training first, then change this.')
+    expect(card('Hard')).toHaveAccessibleDescription(/Your plan now/)
+    expect(card('Medium')).not.toHaveAccessibleDescription(/Your plan now/)
+    expect(card('Easy')).toBeChecked()
+    expect(screen.getByText('Workout difficulty', { selector: 'summary' }).closest('details')).toHaveAttribute('open')
+    expect(levels.reload.mock.invocationCallOrder[0]).toBeLessThan(levels.preview.mock.invocationCallOrder[1]!)
+  })
+
+  it.each([['no answer', 0], ['a conflict', 409], ['a server error', 503]])('finishes when %s hid a change that was saved', async (_, status) => {
+    const { levels, user } = await open()
+    await pick(user, 'Easy')
+    levels.apply.mockRejectedValueOnce(new ApiError('We couldn’t reach Taperday.', status))
+    levels.reload.mockResolvedValue({ level: 'Easy', workouts: null })
+    await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
+    expect(await screen.findByText('Your plan has changed: easy plan from Mon 26 Oct.')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(levels.apply).toHaveBeenCalledOnce()
+    expect(levels.preview).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the preview to try again when a lost change wasn’t saved, or nobody can say yet', async () => {
+    const { levels, user } = await open()
+    await pick(user, 'Easy')
+    levels.apply.mockRejectedValue(new ApiError('We couldn’t reach Taperday.', 0))
+    await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t reach Taperday.')
+    expect(levels.get).toHaveBeenCalledTimes(2)
+    levels.reload.mockRejectedValue(new ApiError('We couldn’t reach Taperday.', 0))
+    await user.click(screen.getByRole('button', { name: 'Use this plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t reach Taperday.')
+    expect(screen.getByRole('heading', { name: 'Easy plan' })).toBeVisible()
+    expect(levels.preview).toHaveBeenCalledOnce()
+  })
+
+  it('asks to try again, rather than show cards for the old plan, when its level can’t be read', async () => {
+    const { levels, user } = await open()
+    await pick(user, 'Easy')
+    levels.apply.mockRejectedValueOnce(new ApiError('Your plan has changed since you looked.', 409))
+    levels.reload.mockResolvedValue({ level: 'Hard', workouts: null })
+    levels.get.mockRejectedValueOnce(new Error('We couldn’t reach Taperday.')).mockResolvedValue({ ...mediumPlan, level: 'Hard' })
+    await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t reach Taperday.')
+    expect(screen.queryByRole('radio')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByRole('group', { name: 'How hard should your plan be?' })
+    expect(card('Hard')).toBeChecked()
+  })
+
+  it('takes the workouts of the card that’s picked, and says how to change them', async () => {
+    const { levels, user } = await open({ ...mediumPlan, workouts: 'Hard' })
+    const details = (await screen.findByText('Workout difficulty', { selector: 'summary' })).closest('details')
+    const workouts = within(screen.getByRole('group', { name: 'Workout difficulty' }))
+    expect(details).toHaveAttribute('open')
+    expect(workouts.getByRole('radio', { name: 'Hard' })).toBeChecked()
+    expect(screen.getByText(/^Your medium plan has hard workouts\./)).toBeVisible()
+    await user.click(card('Easy'))
+    expect(workouts.getByRole('radio', { name: 'Same as my plan' })).toBeChecked()
+    expect(details).toHaveAttribute('open')
+    // Their own card is the plan they have, workouts and all.
+    await user.click(card('Medium'))
+    expect(workouts.getByRole('radio', { name: 'Hard' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Show what changes' })).toBeDisabled()
+    expect(screen.queryByText(/don’t include this choice/)).toBeNull()
+    await pick(user, 'Easy')
+    expect(levels.preview).toHaveBeenCalledExactlyOnceWith({ level: 'Easy', workouts: null })
+  })
+
+  it('says when the cards don’t have the workouts that were picked', async () => {
+    const { user } = await open()
+    await user.click(await screen.findByText('Workout difficulty', { selector: 'summary' }))
+    expect(screen.queryByText(/don’t include this choice/)).toBeNull()
+    await user.click(within(screen.getByRole('group', { name: 'Workout difficulty' })).getByRole('radio', { name: 'Easy' }))
+    expect(screen.getByText('The figures above don’t include this choice. ‘Show what changes’ gives you the ones that do.')).toBeVisible()
+  })
+
+  it('keeps the way to an easier plan in sight when only the workouts can get easier', async () => {
+    const { levels, user } = await open({ ...mediumPlan, level: 'Easy', workouts: 'Hard' })
+    const summary = await screen.findByText('Workout difficulty', { selector: 'summary' })
+    await user.click(summary)
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    levels.preview.mockRejectedValueOnce(new ApiError('Get back to normal training first, then change this. You can still make it easier.', 400))
+    await pick(user, 'Medium')
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can still make it easier.')
+    expect(summary.closest('details')).toHaveAttribute('open')
+    expect(screen.getByText(/To make only the workouts easier, keep Easy and choose Easy here\./)).toBeVisible()
+    await user.click(card('Easy'))
+    await user.click(within(screen.getByRole('group', { name: 'Workout difficulty' })).getByRole('radio', { name: 'Easy' }))
+    await user.click(screen.getByRole('button', { name: 'Show what changes' }))
+    expect(levels.preview).toHaveBeenLastCalledWith({ level: 'Easy', workouts: null })
+  })
+
+  it('shows a note about the level on its card and in the preview, whatever its code', async () => {
+    const note = { code: 'hard-for-you', message: 'Hard is a big step from what you run now.' }
+    const { levels, user } = await open({ ...mediumPlan, levels: mediumPlan.levels!.map((l) => l.level === 'Hard' ? { ...l, warnings: [note] } : l) })
+    levels.preview.mockResolvedValueOnce({ ...easierPreview, level: 'Hard', warnings: [note] })
+    await screen.findByRole('group', { name: 'How hard should your plan be?' })
+    await user.click(card('Hard'))
+    expect(screen.getByText(note.message)).toBeVisible()
+    await pick(user, 'Hard')
+    await screen.findByRole('heading', { name: 'Hard plan' })
+    expect(screen.getByText(note.message)).toBeVisible()
+  })
+
   it('keeps the choice when a harder plan is refused, with the reason', async () => {
     const { levels, user } = await open()
     levels.preview.mockRejectedValueOnce(new ApiError('There isn’t enough time to build up safely. You can still make it easier.', 400))
@@ -144,7 +257,7 @@ describe('Change my plan: easier or harder', () => {
   })
 
   it('can be tried again when the plan can’t be read', async () => {
-    const levels = { get: vi.fn().mockRejectedValueOnce(new Error('We couldn’t reach Taperday.')).mockResolvedValue(mediumPlan), preview: vi.fn(), apply: vi.fn() }
+    const levels = { get: vi.fn().mockRejectedValueOnce(new Error('We couldn’t reach Taperday.')).mockResolvedValue(mediumPlan), preview: vi.fn(), apply: vi.fn(), reload: vi.fn() }
     render(<ChangePlan plan={planFixture} today="2026-10-22" units="km" levels={levels} openLevels />)
     expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t reach Taperday.')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))

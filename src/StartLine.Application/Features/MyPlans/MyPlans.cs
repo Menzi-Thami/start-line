@@ -188,11 +188,18 @@ internal static class LevelEdits
 
         if ((sent.Level is not null || sent.Workouts is not null) && (edited.Level != level || edited.Workouts != now.Workouts)) throw Refused();
         var kept = edited.WithLevel(level, now.Workouts, now.LevelChange());
-        return now.LevelFrom is null || SameWeeks() ? kept : kept.WithLevel(level, now.Workouts);
+        return now.LevelFrom is null || StillChanges() ? kept : kept.WithLevel(level, now.Workouts);
 
-        // Against the race day the plan was saved with: the calendar may have moved it since.
-        bool SameWeeks() => Mondays(now with { RaceSlug = now.HasRaceSnapshot ? null : now.RaceSlug }).SequenceEqual(Mondays(kept));
-        IEnumerable<DateOnly> Mondays(SavedPlanInputs inputs) => builder.BuildPlan(SavedPlanMapping.ToQuery(inputs)).Weeks.Select(w => w.StartDate);
+        // A race date moved by the calendar only moves the end. Both are built on today's date for it, so the first week differs
+        // only when the runner moved the start; and the change needs a week of training to begin with, after the first one.
+        bool StillChanges()
+        {
+            var weeks = Weeks(kept);
+            return weeks[0].StartDate == Weeks(now)[0].StartDate
+                && weeks.Skip(1).Any(w => w.StartDate == current.LevelMadeFor() && w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak);
+        }
+
+        IReadOnlyList<PlanWeek> Weeks(SavedPlanInputs inputs) => builder.BuildPlan(SavedPlanMapping.ToQuery(inputs)).Weeks;
     }
 
     private static ConflictException Refused() => new("level_unchanged",

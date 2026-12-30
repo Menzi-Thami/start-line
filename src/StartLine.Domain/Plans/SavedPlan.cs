@@ -146,7 +146,27 @@ public sealed class SavedPlan
     /// <summary>The sessions already run, as they were asked for. Null until something changes the plan around them.</summary>
     public PastTraining? Past { get; private set; }
 
-    public void RememberPast(PastTraining past) => Past = past;
+    public void RememberPast(PastTraining past)
+    {
+        ArgumentNullException.ThrowIfNull(past);
+        // While a rebuild has a change of level brought forward, the day the runner made it says where it goes back to.
+        Past = past.KeptOn is null && IsLevelBroughtForward ? past with { KeptOn = Past!.KeptOn } : past;
+    }
+
+    /// <summary>A change always starts on a Monday after the day it was made, unless a rebuild has moved it since.</summary>
+    private bool IsLevelBroughtForward => Past?.KeptOn >= Inputs.LevelFrom;
+
+    /// <summary>The Monday the runner's change of level was made for, wherever a rebuild has it start for now.</summary>
+    public DateOnly? LevelMadeFor() => IsLevelBroughtForward ? MondayFrom(Past!.KeptOn!.Value.AddDays(1)) : Inputs.LevelFrom;
+
+    /// <summary>
+    /// A rebuild made while a change of level is still ahead has the last word, so the change comes forward to the Monday the
+    /// rebuild starts from: it then builds on what the runner had before both. Undoing the rebuild puts the change back.
+    /// </summary>
+    private DateOnly? LevelFromWith(PlanReplan? rebuild) =>
+        Past?.KeptOn is not null && rebuild is not null && MondayFrom(rebuild.From) is var restart && restart < LevelMadeFor() ? restart : LevelMadeFor();
+
+    private static DateOnly MondayFrom(DateOnly day) => day.AddDays((8 - (int)day.DayOfWeek) % 7);
 
     /// <summary>
     /// The finish the runner dreams of, kept beside the goal the plan trains for (<see cref="SavedPlanInputs.GoalTime"/>).
@@ -439,8 +459,13 @@ public sealed class SavedPlan
         if (Prescription is not null)
             throw new DomainException("A private prescription cannot be regenerated. Import and review a replacement to change its running schedule.");
         if (inputs.GoalTime != Inputs.GoalTime) DeclinedGoal = null;
-        // A rebuild reaches the days a change of level kept earlier this week, and undoing it brings them back.
-        if (inputs.Replan != Inputs.Replan && Past is { KeptFrom: not null }) Past = Past with { RebuiltFrom = inputs.ReplanFrom };
+        if (inputs.Replan != Inputs.Replan)
+        {
+            if (inputs.LevelFrom is not null) inputs = inputs with { LevelFrom = LevelFromWith(inputs.Replan) };
+            // It reaches the days a change of level kept earlier this week as well, and undoing it brings them back.
+            if (Past is { KeptFrom: not null }) Past = Past with { RebuiltFrom = inputs.ReplanFrom };
+        }
+
         Inputs = inputs;
     }
 

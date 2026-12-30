@@ -25,8 +25,8 @@ interface Props {
   error?: string
 }
 
-/** The notes that say why a plan falls short of its level. Others are about the plan as a whole, and wait until it's built. */
-const LEVEL_NOTES = new Set(['level-not-reached', 'long-run-time-limit', 'long-run-share', 'start-guessed', 'low-volume'])
+/** The notes about the level itself: too much for this runner, or more than the plan reaches. Others are about the plan as a whole, and wait until it's built. */
+const LEVEL_NOTES = new Set(['hard-for-you', 'hard-for-new-runner', 'level-not-reached', 'long-run-time-limit', 'long-run-share', 'start-guessed', 'low-volume', 'break-cuts-build'])
 
 const figures = (effort: PlanEffort, units: Units) =>
   `Longest run ${formatDistance(effort.longestRunKm, units)}, biggest week ${formatDistance(effort.biggestWeekKm, units)}, ${effort.hardDays > 0 ? `up to ${count(effort.hardDays, 'hard day')} a week` : 'no hard days'}.`

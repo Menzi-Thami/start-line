@@ -31,7 +31,10 @@ const follow = (over: Partial<GeneratePlanRequest>) => window.history.replaceSta
 // Controlled account contract, not the live API. `keep` is what the API makes of the answers it's sent, or null to refuse them.
 function account(savedInputs: Partial<GeneratePlanRequest>, keep: (sent: GeneratePlanRequest) => GeneratePlanRequest | null = (sent) => sent) {
   let inputs = answers(savedInputs)
-  const seen: { applied: unknown[]; saves: GeneratePlanRequest[] } = { applied: [], saves: [] }
+  const change = (to: Pick<GeneratePlanRequest, 'level' | 'workouts'>) => {
+    inputs = { ...inputs, version: 5, level: to.level, workouts: to.workouts, levelFrom: '2026-10-26', levelFromKm: 24, levelFromLongKm: 8 }
+  }
+  const seen: { applied: unknown[]; saves: GeneratePlanRequest[]; change: typeof change } = { applied: [], saves: [], change }
   const summary = { id: 'plan-1', name: 'Parkrun PB', raceName: 'Parkrun PB', raceDate: '2026-12-13', createdAt: '2026-10-08T09:00:00Z', status: 'Active' }
   const saved = () => ({ ...summary, inputs, plan: planFixture, coaching: [], answers: 'stamp' })
   server.use(
@@ -44,7 +47,7 @@ function account(savedInputs: Partial<GeneratePlanRequest>, keep: (sent: Generat
     http.post('*/api/v1/me/plans/:id/level/apply', async ({ request }) => {
       const body = await request.json() as { level: 'Easy'; workouts: null }
       seen.applied.push(body)
-      inputs = { ...inputs, version: 5, level: body.level, workouts: body.workouts, levelFrom: '2026-10-26', levelFromKm: 24, levelFromLongKm: 8 }
+      change(body)
       return HttpResponse.json(saved())
     }),
     http.get('*/api/v1/me/personal-coach', () => new HttpResponse(null, { status: 404 })),
@@ -89,6 +92,22 @@ describe('the level of a saved plan', () => {
     expect(seen.saves).toEqual([])
   })
 
+  it('shows the changed plan when the answer to the change was lost', async () => {
+    const seen = account({ version: 5, level: 'Medium' })
+    const user = userEvent.setup()
+    await findPlanControl('Delete plan')
+    // The API saves the change, and the phone never hears about it.
+    server.use(http.post('*/api/v1/me/plans/:id/level/apply', () => { seen.change({ level: 'Easy', workouts: null }); return HttpResponse.error() }))
+    await user.click(screen.getByRole('button', { name: 'Edit plan' }))
+    await user.click(await screen.findByRole('button', { name: 'Change my plan' }))
+    await user.click(within(await screen.findByRole('group', { name: 'How hard should your plan be?' })).getByRole('radio', { name: 'Easy' }))
+    await user.click(screen.getByRole('button', { name: 'Show what changes' }))
+    await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
+    expect(await screen.findByText('Your plan has changed: easy plan from Mon 26 Oct.')).toBeVisible()
+    expect(facts().getByText('Easy plan')).toBeVisible()
+    expect(screen.queryByText('This plan isn’t saved yet.')).toBeNull()
+  })
+
   it('stays put, with where it changed over, when something else is edited', async () => {
     const seen = account({ version: 5, level: 'Hard', workouts: 'Medium', levelFrom: '2026-10-19', levelFromKm: 24, levelFromLongKm: 8 })
     const user = userEvent.setup()
@@ -110,6 +129,9 @@ describe('the level of a saved plan', () => {
     expect(await screen.findByText('Medium plan.')).toBeVisible()
     expect(screen.queryByRole('group', { name: 'How hard should your plan be?' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Change my plan' }))
+    // The new goal isn't saved, so it isn't dropped without a word.
+    expect(screen.getByRole('alert')).toHaveTextContent('Your changes here aren’t saved yet. To keep them, choose Build my plan, then Update my plan.')
+    await user.click(screen.getByRole('button', { name: 'Leave without saving' }))
     expect(within(await screen.findByRole('group', { name: 'How hard should your plan be?' })).getByRole('radio', { name: 'Medium' })).toBeChecked()
     expect(facts().getByText('Medium plan')).toBeVisible()
     expect(screen.queryByText('This plan isn’t saved yet.')).toBeNull()
@@ -171,7 +193,7 @@ describe('the level of a saved plan', () => {
   })
 
   it('is neither shown nor offered on a plan a coach sets', async () => {
-    const levels = { get: vi.fn().mockResolvedValue(mediumPlan), preview: vi.fn(), apply: vi.fn() }
+    const levels = { get: vi.fn().mockResolvedValue(mediumPlan), preview: vi.fn(), apply: vi.fn(), reload: vi.fn() }
     const coach = { entries: [], notes: [], adjustments: { levels } } as unknown as ComponentProps<typeof PlanView>['coach']
     const view = (isPrivate: boolean) => <PlanView plan={{ ...planFixture, isPrivate }} today="2026-10-22" units="km" shareUrl="https://example.test/plan" levelFact="Medium plan" coach={coach} />
     const { unmount } = render(view(false))

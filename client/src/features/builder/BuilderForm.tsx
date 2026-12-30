@@ -18,9 +18,9 @@ import { suggestedGoals } from './goal-suggestions'
 import { emptyRecent, recentDraft, recentInputs, type RecentDraft } from './recent-result'
 import { useQuestionFrame } from './useQuestionFrame'
 import { StepRail, type RailStep } from './StepRail'
-import { sameRace as isSameRace } from '../account/useCurrentPlan'
+import { samePlan, sameRace as isSameRace } from '../account/useCurrentPlan'
 import { LevelChoice } from '../levels/LevelChoice'
-import { planWords, workoutsFor } from '../levels/level-words'
+import { planWords, withLevelOf, workoutsFor } from '../levels/level-words'
 import { useLevelGuide } from '../levels/useLevelGuide'
 import { WorkoutsChoice } from '../levels/WorkoutsChoice'
 import './builder-navigation.css'
@@ -344,6 +344,9 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
   const creatingPlan = initial === null
   const id = useId()
   const [draft, setDraft] = useState<Draft>(() => preset && !initial ? draftFor(preset, units, today) : draftFrom(initial, units, today))
+  const [opened] = useState(draft)
+  const [askToLeave, setAskToLeave] = useState(false)
+  const levelLink = useRef<HTMLButtonElement>(null)
   const [moreOpen, setMoreOpen] = useState(() => hasMoreAnswers(draft, today) || (!!preset && !initial) || MORE_FIELDS.some((field) => serverErrors[field]))
   const [clientErrors, setClientErrors] = useState<FieldErrors>({})
   // Changing an existing plan opens on the summary: every answer is already there.
@@ -453,6 +456,14 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
   // The first versions have no run/walk.
   const olderPlan = (version ?? 1) < RUN_WALK_VERSION
   const choosesLevel = !own && (version ?? 1) >= LEVELS_VERSION
+
+  // Change my plan shows the plan that's saved. The level is chosen there, so a different one here is nothing to lose.
+  const changeLevel = () => {
+    const unsaved = JSON.stringify(draft) !== JSON.stringify(opened)
+      || !!own && (!initial || !samePlan(withLevelOf(toRequest(initial), toRequest(own)), toRequest(own)))
+    if (unsaved) setAskToLeave(true)
+    else onChangeLevel?.()
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -806,8 +817,17 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
                     <div className="level-saved">
                       <p>
                         {own.level ? <><strong>{planWords(own.level, own.workouts)}.</strong> To change it, use </> : 'To choose how hard your plan is, use '}
-                        {onChangeLevel ? <button type="button" className="link-button" onClick={onChangeLevel}>Change my plan</button> : 'Change my plan'}.
+                        {onChangeLevel ? <button ref={levelLink} type="button" className="link-button" onClick={changeLevel}>Change my plan</button> : 'Change my plan'}.
                       </p>
+                      {askToLeave && (
+                        <div role="group" aria-label="Changes you haven’t saved">
+                          <p role="alert">Your changes here aren’t saved yet. To keep them, choose Build my plan{saved ? ' first' : ', then Update my plan'}.</p>
+                          <div className="submit-row">
+                            <button type="button" className="button button-quiet" onClick={() => { setAskToLeave(false); levelLink.current?.focus() }}>Keep my changes</button>
+                            <button type="button" className="button button-quiet" onClick={onChangeLevel}>Leave without saving</button>
+                          </div>
+                        </div>
+                      )}
                       {own.levelFrom && own.levelFrom.date > today && (
                         <p className="field-help">You changed how hard your plan is this week, so other changes start on {formatDate(own.levelFrom.date, 'long')} too.</p>
                       )}

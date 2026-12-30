@@ -119,6 +119,38 @@ public sealed class SavedPlanTests
     }
 
     [Fact]
+    public void A_rebuild_brings_a_change_still_ahead_forward_and_undoing_it_puts_the_change_back()
+    {
+        var (monday, madeFor) = (new DateOnly(2026, 11, 23), new DateOnly(2026, 11, 30));
+        SavedPlan Changed(DateOnly made)
+        {
+            var plan = SavedPlan.Create(Guid.NewGuid(), "Half", Custom("Half", new(2027, 1, 17)));
+            plan.RememberPast(new PastTraining(madeFor, []) { KeptFrom = made, KeptOn = made });
+            plan.ChangeLevel(TrainingLevel.Hard, null, new(madeFor, 42, 16), madeFor);
+            return plan;
+        }
+
+        var plan = Changed(monday);
+        plan.Replan(new(monday, Setback.Illness));
+        plan.Inputs.LevelChange().ShouldBe(new PlanSwitch(monday, 42, 16));
+        plan.LevelMadeFor().ShouldBe(madeFor);
+
+        // Weeks later every kept day is history, and it still goes back.
+        plan.RememberPast(new PastTraining(new(2026, 12, 10), []));
+        plan.Replan(null);
+        plan.Inputs.LevelChange().ShouldBe(new PlanSwitch(madeFor, 42, 16));
+        plan.RememberPast(new PastTraining(new(2026, 12, 11), []));
+        plan.Past!.KeptOn.ShouldBeNull();
+
+        // A rebuild from any later day starts on the same Monday as the change, which stays where it is.
+        plan = Changed(monday.AddDays(1));
+        plan.Replan(new(monday.AddDays(1), Setback.Illness));
+        plan.Inputs.LevelFrom.ShouldBe(madeFor);
+        plan.Replan(null);
+        plan.Inputs.LevelFrom.ShouldBe(madeFor);
+    }
+
+    [Fact]
     public void The_same_race_is_the_same_catalogue_race_or_the_same_named_race_on_the_same_day()
     {
         var comrades = SavedPlan.Create(Guid.NewGuid(), "Comrades", Catalogue());

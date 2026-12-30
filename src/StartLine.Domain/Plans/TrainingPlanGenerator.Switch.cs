@@ -65,6 +65,8 @@ public static partial class TrainingPlanGenerator
 
     private static bool IsBuilding(PlanWeek week) => week.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak;
 
+    private static bool HadHard(IEnumerable<PlanWeek> weeks) => weeks.Any(w => w.Sessions.Any(s => ExpectedEffort.IsHard(s.Type)));
+
     private static TrainingPlan Switched(
         PlanParameters p, PlanSwitch change, TrainingPlan plan, PlanProfile profile, PlanShape shape, Func<DateOnly, WorkoutBuilder> workoutsFor, WeekLayout layout)
     {
@@ -96,7 +98,7 @@ public static partial class TrainingPlanGenerator
         var allBuilding = plan.Weeks.Where(IsBuilding).ToList();
         var racePaceSteps = RacePaceStepsFrom(p, profile, change, allBuilding);
         var hardLongRuns = HardLongRuns(p, profile, [.. allBuilding.Select(w => w.Phase)], i => allBuilding[i].IsCutback);
-        var levelWeeks = new LevelWeeks(p, profile, workoutsFor, layout, Math.Max(change.FromKm, startKm), change.FromLongRunKm, change.FromLongRunKm);
+        var levelWeeks = new LevelWeeks(p, profile, workoutsFor, layout, Math.Max(change.FromKm, startKm), change.FromLongRunKm, change.FromLongRunKm, HadHard(before));
 
         List<PlanWeek> weeks = [.. before];
         var taperKm = 0.0;
@@ -123,11 +125,11 @@ public static partial class TrainingPlanGenerator
             Sessions = RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, levelWeeks.TaperFrom(volumes.Max()) * profile.RaceWeekFactor),
         });
 
-        var warnings = plan.Warnings.Where(w => w.Code is not ("level-not-reached" or "long-run-time-limit" or "long-run-share" or "start-guessed" or "low-volume" or "hard-for-new-runner")).ToList();
+        var warnings = plan.Warnings.Where(w => w.Code is not ("level-not-reached" or "long-run-time-limit" or "long-run-share" or "start-guessed" or "low-volume" or "hard-for-new-runner" or "hard-for-you")).ToList();
         // A rebuild has its own word on this, in the goal it suggests.
         // Judged on the weeks it really has, as there may be few left: an Easy plan at its own top is the runner's choice instead.
         var reallyKm = levelWeeks.BiggestWeekKm < topKm * NearlyThereShare ? Math.Min(reachableKm, levelWeeks.BiggestWeekKm) : reachableKm;
-        var lowVolume = p.Replan is null ? LowVolume(p, profile, startKm, reallyKm) : null;
+        var lowVolume = p.Replan is null ? LowVolume(p, profile, startKm, reallyKm, levelWeeks.BiggestWeekKm) : null;
         warnings.AddRange(lowVolume is null ? [] : [lowVolume]);
         warnings.AddRange(LevelWarnings(p, profile, workoutsFor(change.From), [.. weeks.Skip(before.Count)], reachableKm, saidLowVolume: lowVolume is not null).Where(w => w.Code != "start-guessed"));
         return plan with { Weeks = weeks, Warnings = warnings, ChangedLevel = change };

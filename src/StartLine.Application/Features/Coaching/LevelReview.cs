@@ -108,17 +108,20 @@ internal static class LevelRules
             var from = NextMonday(today);
             var full = plan.Weeks.Where(w => w.StartDate < from && w.StartDate >= plan.StartDate && IsBuilding(w) && !w.IsCutback && LongRunKm(w) > 0).ToList();
             // The bigger of the last two, as when a plan is rebuilt: one may be lighter than the runner is used to.
-            var since = RestartedOn(plan, calls ?? []);
+            var since = RestartedOn(plan, calls ?? [], from);
             var normal = full.Where(w => !(w.StartDate < since) && !IsReached(w, plan.Breaks ?? [], since)).TakeLast(2).ToList();
             return new(plan, from, HasBegun: true, normal.Count == 0 ? null : new(from, normal.Max(w => w.PlannedKm), normal.Max(LongRunKm)), NoNormalWeek: full.Count > 0 && normal.Count == 0);
         }
 
-        /// <summary>The day the plan last started again from less. What the runner did before it says nothing about now.</summary>
-        private static DateOnly? RestartedOn(TrainingPlan plan, IReadOnlyList<CoachDecision> calls)
+        /// <summary>
+        /// The day the plan last started again from less. What the runner did before it says nothing about now. A long break still
+        /// to come hasn't changed anything yet.
+        /// </summary>
+        private static DateOnly? RestartedOn(TrainingPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly from)
         {
             var breaks = plan.Breaks ?? [];
             return new[] { plan.Replan is { } replan ? RestartOf(replan) : (DateOnly?)null }
-                .Concat(breaks.Where(b => TrainingBreaks.For(b, breaks).Kind == BreakReturn.Reassess).Select(b => (DateOnly?)b.Back))
+                .Concat(breaks.Where(b => b.Back <= from && TrainingBreaks.For(b, breaks).Kind == BreakReturn.Reassess).Select(b => (DateOnly?)b.Back))
                 .Concat(calls.Where(c => c is { HoldVolume: true, CutbackNow: false, WeeklyKm: not null }).Select(c => (DateOnly?)c.WeekStart))
                 .Max();
         }

@@ -192,6 +192,40 @@ describe('the level of a plan that’s already saved', () => {
     await user.type(screen.getByLabelText(/normal week/), '40')
     await build(user)
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ version: 5, level: 'Hard', workouts: 'Medium', levelFrom: changedOver.levelFrom, currentWeeklyKm: 40 })
+  })
+
+  it('leads straight there when nothing here changed', async () => {
+    const onChangeLevel = vi.fn()
+    const { user } = review({ initial: changedOver, saved: true, current: changedOver, onChangeLevel })
+    // Changed and changed back is nothing changed.
+    await user.type(screen.getByLabelText(/normal week/), '4')
+    await user.clear(screen.getByLabelText(/normal week/))
+    await user.click(screen.getByRole('button', { name: 'Change my plan' }))
+    expect(onChangeLevel).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Leave without saving' })).toBeNull()
+  })
+
+  it('asks before leaving answers that aren’t saved', async () => {
+    const onChangeLevel = vi.fn()
+    const { user } = review({ initial: changedOver, saved: true, current: changedOver, onChangeLevel })
+    const distance = screen.getByLabelText(/normal week/)
+    // Not even a number yet, and still theirs to lose.
+    await user.type(distance, '4o')
+    await user.click(screen.getByRole('button', { name: 'Change my plan' }))
+    expect(onChangeLevel).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Your changes here aren’t saved yet. To keep them, choose Build my plan first.')
+    await user.click(screen.getByRole('button', { name: 'Keep my changes' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Change my plan' })).toHaveFocus()
+    expect(distance).toHaveValue('4o')
+    await user.click(screen.getByRole('button', { name: 'Change my plan' }))
+    await user.click(screen.getByRole('button', { name: 'Leave without saving' }))
+    expect(onChangeLevel).toHaveBeenCalledOnce()
+  })
+
+  it('doesn’t ask over a level alone, as that’s chosen there', async () => {
+    const onChangeLevel = vi.fn()
+    const { user } = review({ initial: { ...inputs, level: 'Easy' }, current: changedOver, onChangeLevel })
     await user.click(screen.getByRole('button', { name: 'Change my plan' }))
     expect(onChangeLevel).toHaveBeenCalledOnce()
   })

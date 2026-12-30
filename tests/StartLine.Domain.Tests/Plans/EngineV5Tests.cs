@@ -645,4 +645,142 @@ public sealed class EngineV5Tests
         Should.Throw<DomainException>(() => TrainingPlanGenerator.Generate(p with { Switch = new(Today.AddDays(1), 50, 20) }));
         Should.Throw<DomainException>(() => TrainingPlanGenerator.Generate(p with { Switch = new(Today.AddDays(7), 20, 50) }));
     }
+
+    /// <summary>Realistic runners, each at every level: 5 km a run and more, up to daily runners with a big week behind them.</summary>
+    private static readonly Lazy<(PlanParameters P, TrainingPlan[] Plans)[]> AtEveryLevel = new(() =>
+        [.. (from race in Races
+         from weeks in new[] { 8, 12, 16 }
+         from runs in new[] { 3, 4, 5, 6, 7 }
+         from perRun in new[] { 5.0, 7, 10, 12 }
+         from experience in Enum.GetValues<Experience>()
+         where perRun * runs <= 84 && !(experience == Experience.New && perRun * runs > 45)
+         select Runner(race.Km, race.Minutes, weeks, runs, perRun * runs, TrainingLevel.Easy, experience: experience))
+        .AsParallel().AsOrdered().Select(p => (p, Levels.Select(l => TrainingPlanGenerator.Generate(p with { Level = l })).ToArray()))]);
+
+    [Fact]
+    public void A_harder_level_is_never_clearly_smaller_than_the_one_below_it()
+    {
+        static (double Peak, double Total, double Longest, int Hard) Size(TrainingPlan plan)
+        {
+            var building = plan.Weeks.Where(IsBuilding).ToList();
+            return (building.Max(w => w.PlannedKm), building.Sum(w => w.PlannedKm), building.Max(w => LongRun(w).DistanceKm), building.SelectMany(w => w.Sessions).Count(IsHard));
+        }
+
+        ShouldHold(
+            from x in AtEveryLevel.Value
+            from i in new[] { 1, 2 }
+            let below = Size(x.Plans[i - 1])
+            let level = Size(x.Plans[i])
+            where level.Peak < below.Peak * 0.94 || level.Total < below.Total * 0.96 || level.Longest < below.Longest - 1.5 || level.Hard < below.Hard - 2
+            select $"{Say(x.P)}, {x.Plans[i].Weeks.Count} weeks: {Levels[i]} {level} under {below}");
+    }
+
+    [Fact]
+    public void Hard_running_stays_a_sensible_share_of_every_full_week() =>
+        ShouldHold(
+            from x in AtEveryLevel.Value
+            from plan in x.Plans
+            from week in FullWeeks(plan)
+            let share = week.Sessions.Sum(s => s.Shape.WorkKm) / week.PlannedKm
+            where share > 0.38
+            select $"{Say(x.P)}: week {week.Number} is {share:0%} hard");
+
+    [Fact]
+    public void An_easy_run_stops_at_two_hours_and_at_an_hour_and_a_half_for_a_new_runner() =>
+        ShouldHold(
+            from x in Fresh.Value
+            from s in x.Plan.Weeks.Where(IsBuilding).SelectMany(w => w.Sessions)
+            where s.Type is SessionType.Easy or SessionType.EasyWithStrides or SessionType.Recovery && s.DistanceKm > 3
+            let minutes = 60 * s.DistanceKm / x.Plan.Paces[PaceZone.Easy].Midpoint.KilometresIn(TimeSpan.FromHours(1))
+            where minutes > (x.P.Experience == Experience.New ? 90 : 120) + 5
+            select $"{Say(x.P)}: {s.DistanceKm} km easy is {minutes:0} minutes");
+
+    [Fact]
+    public void A_third_hard_day_takes_a_week_that_can_carry_it()
+    {
+        int MostHard(double weeklyKm) => TrainingPlanGenerator.Generate(Runner(21.0975, 120, 16, 5, weeklyKm, TrainingLevel.Hard)).Weeks.Max(w => w.Sessions.Count(IsHard));
+
+        MostHard(25).ShouldBe(2);
+        MostHard(50).ShouldBe(3);
+    }
+
+    [Fact]
+    public void Hard_for_someone_easy_suits_is_said_but_still_theirs_to_choose()
+    {
+        TrainingPlan Of(double weeklyKm, TrainingLevel level) => TrainingPlanGenerator.Generate(Runner(21.0975, 120, 16, 5, weeklyKm, level));
+
+        Of(25, TrainingLevel.Hard).Warnings.ShouldContain(w => w.Code == "hard-for-you" && w.Message.Contains("25 km"));
+        Of(25, TrainingLevel.Medium).Warnings.ShouldNotContain(w => w.Code == "hard-for-you");
+        Of(50, TrainingLevel.Hard).Warnings.ShouldNotContain(w => w.Code == "hard-for-you");
+    }
+
+    [Fact]
+    public void An_easy_plan_s_warning_gives_the_week_it_really_builds_to()
+    {
+        var plan = TrainingPlanGenerator.Generate(Runner(56, 270, 20, 6, 90, TrainingLevel.Easy, experience: Experience.Experienced));
+
+        plan.Warnings.Single(w => w.Code == "low-volume").Message.ShouldContain($"about {Math.Round(plan.Weeks.Where(IsBuilding).Max(w => w.PlannedKm))} km a week");
+    }
+
+    [Fact]
+    public void Nobody_s_first_hard_session_is_in_the_taper() =>
+        ShouldHold(
+            from x in Fresh.Value.Append((P: Runner(42.195, 320, 16, 4, 15, TrainingLevel.Easy, experience: Experience.New),
+                Plan: TrainingPlanGenerator.Generate(Runner(42.195, 320, 16, 4, 15, TrainingLevel.Easy, experience: Experience.New))))
+            where !x.Plan.Weeks.Where(IsBuilding).SelectMany(w => w.Sessions).Any(IsHard)
+            where x.Plan.Weeks.Where(w => w.Phase == TrainingPhase.Taper).SelectMany(w => w.Sessions).Any(IsHard)
+            select Say(x.P));
+
+    [Fact]
+    public void After_time_away_weeks_grow_from_what_was_really_run()
+    {
+        ShouldHold(
+            from race in Races.Skip(1).Take(4)
+            from level in Levels
+            from runner in new[] { (3, 25.0), (4, 35.0), (5, 45.0), (7, 70.0) }
+            let p = Runner(race.Km, race.Minutes, 14, runner.Item1, runner.Item2, level)
+            let written = TrainingPlanGenerator.Generate(p)
+            from day in new[] { 27, 40, 59 }
+            from rest in new[] { (3, BreakReason.Holiday), (11, BreakReason.Holiday), (11, BreakReason.Illness), (21, BreakReason.Injury) }
+            let gone = Today.AddDays(day)
+            // Away before training began: nothing to grow from.
+            where written.Weeks[0].StartDate.AddDays(7) <= gone
+            let plan = Away(written, gone, rest.Item1, rest.Item2)
+            from week in plan.Weeks.Where(w => w.Phase != TrainingPhase.RaceWeek && w.StartDate >= gone.AddDays(rest.Item1))
+            let earlier = plan.Weeks.Where(w => w.StartDate < week.StartDate).ToList()
+            let most = earlier.Max(w => w.PlannedKm)
+            let longest = earlier.Max(Longest)
+            where week.PlannedKm > most * 1.1 + 0.5 || Longest(week) > longest + Math.Max(2, longest * 0.1) + 0.5 || Longest(week) > Math.Max(5, week.PlannedKm / 2) + 0.5
+            select $"{Say(p)}, away {rest} from day {day}: week {week.Number} is {week.PlannedKm} with {Longest(week)} km, after {most} and {longest}");
+
+        static double Longest(PlanWeek week) => week.Sessions.Where(s => WeeklyAssessments.IsLong(s.Type)).Select(s => s.DistanceKm).DefaultIfEmpty().Max();
+    }
+
+    [Theory]
+    [InlineData(TrainingLevel.Easy, 24)]
+    [InlineData(TrainingLevel.Medium, 26)]
+    [InlineData(TrainingLevel.Hard, 26)]
+    public void The_long_run_keeps_growing_after_an_early_holiday(TrainingLevel level, double atLeastKm)
+    {
+        var plan = Away(TrainingPlanGenerator.Generate(Runner(42.195, 255, 18, 5, 45, level)), Today.AddDays(24), 10, BreakReason.Holiday);
+
+        plan.Weeks.Where(IsBuilding).Max(w => LongRunOrNone(w)).ShouldBeGreaterThanOrEqualTo(atLeastKm);
+
+        static double LongRunOrNone(PlanWeek week) => week.Sessions.Where(s => WeeklyAssessments.IsLong(s.Type)).Select(s => s.DistanceKm).DefaultIfEmpty().Max();
+    }
+
+    [Fact]
+    public void A_break_that_costs_the_build_says_so_with_the_plan_s_own_numbers()
+    {
+        var written = TrainingPlanGenerator.Generate(Runner(42.195, 255, 16, 5, 45, TrainingLevel.Medium));
+        var laid = Away(written, Today.AddDays(59), 21, BreakReason.Injury);
+        var plan = TrainingPlanGenerator.WarnedAfterBreaks(written, laid);
+
+        plan.Warnings.ShouldNotContain(w => w.Code == "long-run-time-limit" || w.Code == "level-not-reached" || w.Code == "long-run-share");
+        plan.Warnings.Single(w => w.Code == "break-cuts-build").Message.ShouldContain($"a biggest week of about {Math.Round(laid.Weeks.Where(IsBuilding).Max(w => w.PlannedKm))} km");
+        TrainingPlanGenerator.WarnedAfterBreaks(written, written).ShouldBeSameAs(written);
+    }
+
+    private static TrainingPlan Away(TrainingPlan plan, DateOnly from, int days, BreakReason reason) =>
+        TrainingBreaks.Apply(plan, [new TrainingBreak(new Guid(1, 0, 0, new byte[8]), from, from.AddDays(days), reason, BreakActivity.Rest)], growsFromReal: true);
 }

@@ -89,12 +89,19 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
     private static TrainingPlan WithBreaks(TrainingPlan written, PlanParameters parameters, IReadOnlyList<TrainingBreak>? breaks)
     {
         if (breaks is not { Count: > 0 }) return written;
+        var hasLevels = parameters.GeneratorVersion >= TrainingPlanGenerator.LevelsVersion;
+        TrainingPlan Laid(TrainingPlan plan, DateOnly? from)
+        {
+            var laid = TrainingBreaks.Apply(plan, breaks, from, growsFromReal: hasLevels);
+            return hasLevels ? TrainingPlanGenerator.WarnedAfterBreaks(written, laid) : laid;
+        }
+
         // A rebuild the runner asked for since they came back already starts from where they are.
         var rebuiltFrom = parameters.Replan?.From;
         var longest = breaks.OrderBy(b => b.From).LastOrDefault(b => TrainingBreaks.For(b, breaks).Kind == BreakReturn.Reassess);
         if (longest is null || rebuiltFrom >= longest.Back
             || TrainingBreaks.Before(written, TrainingBreaks.RunUpTo(longest, breaks)[0].From) is not { } before)
-            return TrainingBreaks.Apply(written, breaks, rebuiltFrom);
+            return Laid(written, rebuiltFrom);
 
         var startKm = before.WeekKm * longest.FitnessShare * TrainingBreaks.For(longest, breaks).StartShare;
         var setback = longest.Reason switch { BreakReason.Illness => Setback.Illness, BreakReason.Injury => Setback.Injury, _ => Setback.MissedTraining };
@@ -113,11 +120,11 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
                 Warnings = [.. written.Warnings, .. rebuilt.Warnings.Where(w => !written.Warnings.Any(o => o.Code == w.Code))],
                 SuggestedGoal = rebuilt.SuggestedGoal ?? written.SuggestedGoal,
             };
-            return TrainingBreaks.Apply(plan, breaks, longest.Back);
+            return Laid(plan, longest.Back);
         }
         catch (Domain.Common.DomainException)
         {
-            return TrainingBreaks.Apply(written, breaks, rebuiltFrom);
+            return Laid(written, rebuiltFrom);
         }
     }
 

@@ -414,6 +414,28 @@ public sealed class TrainingLevelTests
     }
 
     [Fact]
+    public void A_long_break_counts_as_a_restart_only_once_it_is_over()
+    {
+        static TrainingBreak Away(DateOnly from, DateOnly back) => new(Guid.NewGuid(), from, back, BreakReason.Holiday, BreakActivity.Rest);
+        var today = new DateOnly(2026, 11, 3);
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        var usual = LevelRules.Start.Of(Now(saved), today).Change.ShouldNotBeNull();
+        saved.PlanBreak(Away(new(2026, 12, 14), new(2027, 1, 14)), Built);
+
+        // Six weeks away, it says nothing about how the runner trains now.
+        var start = LevelRules.Start.Of(Now(saved), today);
+        LevelRules.WhyNot(saved, start, [], today).ShouldBeNull();
+        start.Change.ShouldBe(usual);
+
+        // Once they're back, the weeks before it no longer count.
+        saved = Saved(Marathon(TrainingLevel.Medium));
+        saved.PlanBreak(Away(new(2026, 10, 19), new(2026, 11, 18)), Built);
+        var back = Now(saved);
+        LevelRules.WhyNot(saved, LevelRules.Start.Of(back, new(2026, 11, 20)), [], new(2026, 11, 20)).ShouldBe(LevelRules.NotYetBack);
+        LevelRules.Start.Of(back, new(2026, 11, 26)).Change.ShouldNotBeNull().FromKm.ShouldBe(back.Weeks.Single(w => w.StartDate == new DateOnly(2026, 11, 23)).PlannedKm);
+    }
+
+    [Fact]
     public void A_week_a_break_touched_is_never_where_a_change_starts_from()
     {
         var saved = Saved(Marathon(TrainingLevel.Medium));
@@ -672,6 +694,100 @@ public sealed class TrainingLevelTests
         after.Weeks.First(w => w.StartDate == start.From).PlannedKm.ShouldBeLessThan(start.Change!.FromKm);
     }
 
+    /// <summary>What the handler does: keep what's gone by, then rebuild from today, or undo the rebuild.</summary>
+    private void Rebuild(SavedPlan saved, DateOnly today, Setback? setback)
+    {
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], today));
+        saved.Replan(setback is { } why ? new(today, why) : null);
+    }
+
+    public static TheoryData<TrainingLevel, Setback, string> RebuildsBeforeAChange()
+    {
+        var data = new TheoryData<TrainingLevel, Setback, string>();
+        foreach (var level in new[] { TrainingLevel.Easy, TrainingLevel.Hard })
+            foreach (var setback in new[] { Setback.Illness, Setback.Injury, Setback.MissedTraining })
+                foreach (var undone in new[] { "2026-11-23", "2026-11-25", "2026-12-10" })
+                    data.Add(level, setback, undone);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(RebuildsBeforeAChange))]
+    public void A_rebuild_on_the_monday_of_a_change_has_the_last_word_until_it_is_undone(TrainingLevel level, Setback setback, string undone)
+    {
+        var monday = new DateOnly(2026, 11, 23);
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        var change = Change(saved, level, monday).Change.ShouldNotBeNull();
+        change.From.ShouldBe(monday.AddDays(7));
+        var before = Now(saved);
+        var share = setback switch { Setback.Illness => 0.6, Setback.Injury => 0.5, _ => 0.8 };
+
+        Rebuild(saved, monday, setback);
+
+        // From a share of what the change started from, and on from there: nothing jumps back a week later.
+        var rebuilt = Now(saved);
+        var ahead = rebuilt.Weeks.Where(w => w.StartDate >= monday).ToList();
+        ahead.ShouldAllBe(w => w.IsReplanned);
+        ahead[0].PlannedKm.ShouldBe(change.FromKm * share, tolerance: 2);
+        ahead[1].PlannedKm.ShouldBeLessThanOrEqualTo(ahead[0].PlannedKm * 1.1 + 0.5);
+        if (setback == Setback.Injury) ahead[1].Sessions.ShouldNotContain(s => ExpectedEffort.IsHard(s.Type));
+        Sessions(rebuilt, Built, monday).ShouldBe(Sessions(before, Built, monday));
+
+        // Whatever else is changed meanwhile, undoing it puts the change back where the runner made it.
+        var today = DateOnly.Parse(undone, System.Globalization.CultureInfo.InvariantCulture);
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], today));
+        saved.Update(saved.Inputs.WithGoal(TimeSpan.FromHours(4.25)));
+        saved.Update(saved.Inputs.WithGoal(TimeSpan.FromHours(4)));
+        Rebuild(saved, today, null);
+
+        saved.Inputs.LevelChange().ShouldBe(change);
+        Sessions(Now(saved), today, RaceDay).ShouldBe(Sessions(before, today, RaceDay));
+        Sessions(Now(saved), Built, today).ShouldBe(Sessions(rebuilt, Built, today));
+    }
+
+    [Fact]
+    public void A_later_rebuild_or_change_of_level_starts_from_where_the_change_really_was()
+    {
+        var monday = new DateOnly(2026, 11, 23);
+        SavedPlan Changed()
+        {
+            var plan = Saved(Marathon(TrainingLevel.Medium));
+            Change(plan, TrainingLevel.Hard, monday);
+            return plan;
+        }
+
+        // The latest rebuild replaces the one before it, as if that was never made.
+        var (once, twice) = (Changed(), Changed());
+        Rebuild(twice, monday, Setback.MissedTraining);
+        Rebuild(twice, new(2026, 12, 9), Setback.Illness);
+        Rebuild(once, new(2026, 12, 9), Setback.Illness);
+        twice.Inputs.ShouldBe(once.Inputs with { RunDays = twice.Inputs.RunDays, StrengthDays = twice.Inputs.StrengthDays });
+        Sessions(Now(twice), new(2026, 12, 9), RaceDay).ShouldBe(Sessions(Now(once), new(2026, 12, 9), RaceDay));
+
+        // A level chosen after a rebuild is the later of the two, so it isn't brought forward.
+        var changedSince = Changed();
+        Rebuild(changedSince, monday, Setback.MissedTraining);
+        Change(changedSince, TrainingLevel.Easy, new(2026, 12, 9));
+        changedSince.Inputs.LevelFrom.ShouldBe(new DateOnly(2026, 12, 14));
+        Rebuild(changedSince, new(2026, 12, 21), null);
+        changedSince.Inputs.LevelFrom.ShouldBe(new DateOnly(2026, 12, 14));
+    }
+
+    [Fact]
+    public void A_change_and_a_rebuild_in_a_plans_first_week_survive_an_edit_and_an_undo()
+    {
+        var first = new DateOnly(2026, 10, 12);
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        var change = Change(saved, TrainingLevel.Hard, first).Change.ShouldNotBeNull();
+        Rebuild(saved, first, Setback.Illness);
+        var sent = SavedPlanMapping.ToQuery(saved) with { GoalTime = TimeSpan.FromHours(4.25) };
+
+        saved.Update(LevelEdits.Keep(_builder, saved, sent, SavedPlanMapping.ToInputs(sent, Built, _builder.Build(sent).Race)));
+        Rebuild(saved, first, null);
+
+        saved.Inputs.LevelChange().ShouldBe(change);
+    }
+
     [Fact]
     public void An_app_from_before_levels_edits_a_plan_without_losing_its_level()
     {
@@ -707,23 +823,61 @@ public sealed class TrainingLevelTests
         LevelEdits.Keep(_builder, Saved(old), old, SavedPlanMapping.ToInputs(old, Built)).GeneratorVersion.ShouldBe(3);
     }
 
+    private static GeneratePlanQuery CalendarRace(TrainingLevel level) =>
+        Marathon(level) with { RaceSlug = "comrades-2027", RaceName = null, DistanceKm = null, RaceDate = null, GoalTime = TimeSpan.FromHours(10.5) };
+
+    private void MoveCalendarRace(int days) => _catalogue.FindBySlug("comrades-2027").Returns(TestRaces.Comrades with { Date = TestRaces.Comrades.Date.AddDays(days) });
+
+    private SavedPlanInputs Edited(SavedPlan saved, GeneratePlanQuery sent) =>
+        LevelEdits.Keep(_builder, saved, sent, SavedPlanMapping.ToInputs(sent, Built, _builder.Build(sent).Race));
+
     [Theory]
     [InlineData(0, true)]
-    [InlineData(-1, true)]  // the same week, so the same Mondays
-    [InlineData(21, false)]
-    public void A_moved_race_keeps_the_level_and_only_the_same_weeks_keep_where_it_changed(int days, bool keepsChange)
+    [InlineData(-1, true)]
+    [InlineData(7, true)]
+    [InlineData(21, true)]
+    [InlineData(-84, false)] // the change would now start in the taper
+    public void A_moved_race_keeps_the_level_and_where_it_changed_while_there_is_training_left_to_change(int days, bool keepsChange)
     {
-        var query = Marathon(TrainingLevel.Medium) with { RaceSlug = "comrades-2027", RaceName = null, DistanceKm = null, RaceDate = null, GoalTime = TimeSpan.FromHours(10.5) };
+        var query = CalendarRace(TrainingLevel.Medium);
         var saved = Saved(query);
         Change(saved, TrainingLevel.Easy, new(2027, 3, 3));
         saved.Inputs.LevelFrom.ShouldNotBeNull();
-        _catalogue.FindBySlug("comrades-2027").Returns(TestRaces.Comrades with { Date = TestRaces.Comrades.Date.AddDays(days) });
-        var sent = query with { Level = TrainingLevel.Easy };
+        MoveCalendarRace(days);
 
-        var kept = LevelEdits.Keep(_builder, saved, sent, SavedPlanMapping.ToInputs(sent, Built, _builder.Build(sent).Race));
+        var kept = Edited(saved, query with { Level = TrainingLevel.Easy });
 
         kept.Level.ShouldBe(TrainingLevel.Easy);
         kept.LevelChange().ShouldBe(keepsChange ? saved.Inputs.LevelChange() : null);
+    }
+
+    [Theory]
+    [InlineData(TrainingLevel.Medium)]
+    [InlineData(TrainingLevel.Hard)]
+    public void A_goal_edit_after_the_race_moved_a_week_does_not_jump_to_the_new_levels_distance(TrainingLevel level)
+    {
+        var saved = Saved(CalendarRace(TrainingLevel.Easy));
+        var change = Change(saved, level, new(2027, 3, 3)).Change.ShouldNotBeNull();
+        MoveCalendarRace(7);
+        var before = Now(saved).Weeks.Select(w => w.PlannedKm).ToList();
+
+        saved.Update(Edited(saved, SavedPlanMapping.ToQuery(saved) with { GoalTime = new(10, 29, 0) }));
+
+        saved.Inputs.LevelChange().ShouldBe(change);
+        Now(saved).Weeks.Select(w => w.PlannedKm).ShouldBe(before, tolerance: 1);
+    }
+
+    [Fact]
+    public void A_runner_who_moves_the_start_gets_a_plan_written_afresh_at_their_level()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        Change(saved, TrainingLevel.Hard, new(2026, 11, 24));
+
+        foreach (var sent in new[] { Marathon(TrainingLevel.Hard) with { StartOn = new(2026, 11, 2) }, Marathon(TrainingLevel.Hard) with { PlanFrom = new(2026, 10, 27) } })
+        {
+            var kept = Edited(saved, sent);
+            (kept.Level, kept.LevelChange()).ShouldBe((TrainingLevel.Hard, null));
+        }
     }
 
     [Theory]

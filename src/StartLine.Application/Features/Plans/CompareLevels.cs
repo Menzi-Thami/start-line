@@ -6,7 +6,7 @@ using StartLine.Domain.Plans;
 namespace StartLine.Application.Features.Plans;
 
 /// <summary>One level, with what this runner's own plan would really ask for at its biggest.</summary>
-/// <param name="SameAs">The easiest level below it that comes out the same size for this runner, or null when none does.</param>
+/// <param name="SameAs">The easiest level below it that comes out at least as big for this runner, near enough, or null when none does.</param>
 public sealed record LevelChoiceDto(TrainingLevel Level, PlanEffort Effort, IReadOnlyList<PlanWarningDto> Warnings, TrainingLevel? SameAs = null)
 {
     // Closer than this, a runner wouldn't notice the difference.
@@ -23,12 +23,12 @@ public sealed record LevelChoiceDto(TrainingLevel Level, PlanEffort Effort, IRea
     public static IReadOnlyList<LevelChoiceDto> Compared(IReadOnlyList<LevelChoiceDto> levels)
     {
         ArgumentNullException.ThrowIfNull(levels);
-        return [.. levels.Select(level => level with { SameAs = levels.FirstOrDefault(easier => easier.Level < level.Level && IsSameSize(easier.Effort, level.Effort))?.Level })];
+        return [.. levels.Select(level => level with { SameAs = levels.FirstOrDefault(easier => easier.Level < level.Level && IsNoBigger(level.Effort, easier.Effort))?.Level })];
     }
 
-    private static bool IsSameSize(PlanEffort easier, PlanEffort harder) =>
-        Math.Abs(harder.BiggestWeekKm - easier.BiggestWeekKm) <= easier.BiggestWeekKm * SameWeekShare + 0.001
-        && Math.Abs(harder.LongestRunKm - easier.LongestRunKm) <= SameLongRunKm + 0.001;
+    private static bool IsNoBigger(PlanEffort harder, PlanEffort easier) =>
+        harder.BiggestWeekKm <= easier.BiggestWeekKm * (1 + SameWeekShare) + 0.001
+        && harder.LongestRunKm <= easier.LongestRunKm + SameLongRunKm + 0.001;
 }
 
 /// <param name="Suggested">The level that fits what the runner does now, or null when there's too little to say. The runner decides.</param>

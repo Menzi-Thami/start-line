@@ -186,7 +186,15 @@ public static partial class TrainingPlanGenerator
         weeks.Add(new PlanWeek(weekCount, raceWeekStart, TrainingPhase.RaceWeek, false,
             RaceWeek(parameters, profile, workoutsFor(raceWeekStart), layout, raceWeekStart, peakKm * profile.RaceWeekFactor)));
 
-        warnings.AddRange(LevelWarnings(parameters, profile, workoutsFor(startDate), weeks, ReachableKm(volumes.FirstOrDefault(), trainingWeeks, shape), warnings.Any(w => w.Code == "low-volume")));
+        var reachableKm = ReachableKm(volumes.FirstOrDefault(), trainingWeeks, shape);
+        var lowVolume = warnings.FindIndex(w => w.Code == "low-volume");
+        if (levelWeeks is not null && lowVolume >= 0)
+        {
+            // Said again now the weeks are built, so any figure in it is the plan's own.
+            warnings[lowVolume] = LowVolume(parameters, profile, volumes.FirstOrDefault(), reachableKm, levelWeeks.BiggestWeekKm) ?? warnings[lowVolume];
+        }
+
+        warnings.AddRange(LevelWarnings(parameters, profile, workoutsFor(startDate), weeks, reachableKm, saidLowVolume: lowVolume >= 0));
 
         // A start mid-week: the first week keeps only the runs from that day on, and the plan starts that day. (A start
         // moved later by the cap on plan length starts on its Monday instead.)
@@ -220,7 +228,7 @@ public static partial class TrainingPlanGenerator
                 if (EverydayKm(parameters) is { } everydayKm && baselineKm >= parameters.CurrentWeeklyKm)
                 {
                     // A daily runner starts from their usual run here too, with the long run making up at most a tenth on top.
-                    easyKm = Math.Max(easyKm, everydayKm);
+                    easyKm = Math.Max(easyKm, Math.Min(everydayKm, RoundDown(LongerEasyRunKm(parameters, builder))));
                     longKm = Math.Max(MinLongRunKm, Math.Min(longKm, RoundDown(baselineKm * MaxWeeklyIncrease - (parameters.RunsPerWeek - 1) * easyKm)));
                 }
 
@@ -437,14 +445,15 @@ public static partial class TrainingPlanGenerator
     }
 
     /// <summary>The warning that a build from here stays well under what the race usually needs, for want of time or by the runner's choice; null when it doesn't.</summary>
-    private static PlanWarning? LowVolume(PlanParameters p, PlanProfile profile, double startKm, double reachableKm) =>
+    /// <param name="biggestKm">The biggest week the plan really has, once it's built.</param>
+    private static PlanWarning? LowVolume(PlanParameters p, PlanProfile profile, double startKm, double reachableKm, double? biggestKm = null) =>
         reachableKm < UsualPeakKm(p, profile) * LowVolumeShare
             ? new("low-volume",
                 "Building safely from your current weekly distance won't reach the volume this race usually needs " +
                 "in the time available. More weeks or a more conservative goal would help.")
             : StaysLow(p, profile, startKm)
                 ? new("low-volume",
-                    $"An Easy plan builds to about {Whole(MostWeekKm(p, profile))} km a week, less than this race usually needs for your goal time. " +
+                    $"An Easy plan builds to about {Whole(biggestKm ?? MostWeekKm(p, profile))} km a week, less than this race usually needs for your goal time. " +
                     "It can still get you round. Choose Medium if the time matters.")
                 : null;
 

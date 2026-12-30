@@ -319,7 +319,7 @@ public sealed class LevelReviewTests
     }
 
     [Theory]
-    [InlineData(3, "03:30:00", 20, "2026-10-22", true)]
+    [InlineData(3, "03:30:00", 22, "2026-10-22", true)]
     [InlineData(2, "04:00:00", 25, "2026-10-29", false)] // even Easy asks for more than this plan does
     public async Task A_harder_marathon_waits_until_its_goal_pace_running_is_within_reach(int version, string goal, int weeklyKm, string today, bool canGetEasier)
     {
@@ -513,6 +513,32 @@ public sealed class LevelReviewTests
         await Json(await client.PostAsJsonAsync(Url($"{Plans}/{plan}/replan"), new { replanFrom = "2026-11-25", setback = "Illness" }));
         await Json(await client.DeleteAsync(Url($"{Plans}/{plan}/replan")));
         Asked((await Read(client, plan)).GetProperty("plan"), "2027-03-01").ShouldBe(Asked(edited, "2027-03-01"));
+    }
+
+    [Fact]
+    public async Task A_rebuild_on_the_monday_of_a_change_lasts_until_it_is_undone_weeks_later()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, _) = await Runner(factory, new(2026, 11, 23, 6, 0, 0, TimeSpan.Zero));
+        var plan = await Save(client, Marathon());
+        await Change(client, plan, "Hard");
+        var changed = (await Read(client, plan)).GetProperty("plan");
+
+        await Json(await client.PostAsJsonAsync(Url($"{Plans}/{plan}/replan"), new { replanFrom = "2026-11-23", setback = "Illness" }));
+
+        var rebuilt = Weeks((await Read(client, plan)).GetProperty("plan")).Where(w => string.CompareOrdinal(Start(w), "2026-11-23") >= 0).Select(w => w.GetProperty("plannedKm").GetDouble()).ToList();
+        rebuilt[1].ShouldBeLessThanOrEqualTo(rebuilt[0] * 1.1 + 0.5);
+
+        // Saved and read back in between, the plan still knows which Monday the change was made for.
+        factory.Time.SetUtcNow(new(2026, 12, 10, 6, 0, 0, TimeSpan.Zero));
+        await Save(client, new(Marathon("Hard")) { ["goalTime"] = "04:10:00", ["replanFrom"] = "2026-11-23", ["setback"] = "Illness" }, replaceCurrent: true);
+        await Save(client, new(Marathon("Hard")) { ["replanFrom"] = "2026-11-23", ["setback"] = "Illness" }, replaceCurrent: true);
+        await Json(await client.DeleteAsync(Url($"{Plans}/{plan}/replan")));
+
+        var undone = await Read(client, plan);
+        undone.GetProperty("inputs").GetProperty("levelFrom").GetString().ShouldBe(NextMonday);
+        List<string> Ahead(JsonElement of) => Asked(of, "2027-03-01")[Asked(of, "2026-12-10").Count..];
+        Ahead(undone.GetProperty("plan")).ShouldBe(Ahead(changed));
     }
 
     [Fact]

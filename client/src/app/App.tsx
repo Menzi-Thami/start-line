@@ -412,7 +412,7 @@ export function App() {
   }
 
   const changeLevel = () => {
-    // The new weeks are shown on the plan that's saved, so answers for one that isn't are left behind.
+    // The new weeks are shown on the plan that's saved, so answers for one that isn't are left behind. The form asks first.
     if (!savedOnScreen) return openSavedLevels()
     const url = new URL(window.location.href)
     // Change my plan sits under the week, not under Progress.
@@ -1451,6 +1451,7 @@ export function App() {
                     get: async () => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); return api.me.planLevel(token, savedOnScreen) },
                     preview: async (change) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); return api.me.previewLevel(token, savedOnScreen, change) },
                     apply: async (change, previewToken) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); showSaved(await api.me.applyLevel(token, savedOnScreen, change, previewToken)) },
+                    reload: async () => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); const held = await api.me.plan(token, savedOnScreen); showSaved(held); return { level: held.inputs.level ?? null, workouts: held.inputs.workouts ?? null } },
                   },
                   breaks: {
                     preview: async (rest) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to plan a break.'); return api.me.previewBreak(token, savedOnScreen, rest) },

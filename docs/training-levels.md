@@ -41,19 +41,27 @@ The app says so when they do (`LevelChoiceDto.SameAs`).
 - A week is at most 10% over the last full one, on the distance the week really adds up to.
 - The long run is at most half the week. On three or four runs a week that is often what decides how long it gets.
 - Every fourth week is lighter (every third for a new runner), and the taper only comes down.
-- An easy run stops at 90 minutes.
+- An easy run stops at 90 minutes. Only a regular or experienced runner goes longer, up to two hours: on few run days, or when
+  that is already their everyday run.
+- All the week's hard running, the long run's included, stays at about a third of the distance.
 
 ## Rules that are new
 
 - **The long run has its own track.** It grows by 2 km a full week, or a tenth once it is over 20 km, and arrives at its longest
   just before the taper. It no longer follows from the size of the week.
 - **Daily runners start from their usual run.** On six or seven days a week, Medium and Hard keep everyday runs at about what the
-  runner does now. Easy makes no such promise: it grows to at most 90% of what they run now when that is more than the level's.
+  runner does now, shortened only as far as the 10% limit asks. Easy makes no such promise: it grows to at most 90% of what they run now when that is more than the level's.
 - **Hard days.** Easy has one a week, Medium two. Hard has three (two midweek and a long run with faster running in it) for a
-  regular or experienced runner on five or more days, except before a marathon, whose long runs carry more of the goal-pace work.
+  regular or experienced runner on five or more days who already runs 40 km a week, except before a marathon, whose long runs
+  carry more of the goal-pace work. Someone whose build had no room for hard running gets none in the taper either.
+- **The long run waits before the hard session goes.** In a small week the long run stays where it was rather than push out the
+  week's one hard session, so a harder level doesn't come out with less in it.
+- **After time away** each week grows by at most 10% over the biggest really in the plan, and the long run by its usual step over
+  the longest. It keeps growing until the taper; versions 1 to 4 hold it near its old length. A plan that loses much of its
+  build says so with its own numbers (`break-cuts-build`).
 - **Ultras** get a medium-long run the day before the long run, never on three runs a week.
 - **When it doesn't fit**, the plan says so in a warning (`level-not-reached`, `long-run-time-limit`, `long-run-share`,
-  `hard-for-new-runner`) and gives the safe plan rather than the level's numbers.
+  `hard-for-new-runner`, `hard-for-you`) and gives the safe plan rather than the level's numbers.
 
 ## The suggestion
 
@@ -70,6 +78,7 @@ ties the two together). The change starts next Monday; this week and everything 
   recorded distances. A week a break touched doesn't count as normal.
 - Making it harder is refused when there is no time to build, after illness or pain, or when it would open with more running at
   goal pace than the runner has logged. None of that holds back a runner who wants it easier.
+- A rebuild made while a change is still ahead has the last word, and undoing it puts the change back.
 - Saving other answers over a plan can't change its level (`409 level_unchanged`), because the runner has to see the weeks first.
 
 ## Older plans

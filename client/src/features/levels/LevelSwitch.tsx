@@ -16,7 +16,14 @@ export interface LevelActions {
   get: () => Promise<PlanLevel>
   preview: (change: LevelRequest) => Promise<LevelPreview>
   apply: (change: LevelRequest, token: string) => Promise<void>
+  /** Reads the saved plan again and shows it, and says how hard it is. For when a change may have been saved, or the plan moved on. */
+  reload: () => Promise<{ level: TrainingLevel | null; workouts: TrainingLevel | null }>
 }
+
+/** The plan moved on, or nothing says whether the change was saved: no answer, or one from a server that fell over. */
+const mayHaveMoved = (e: unknown) => e instanceof ApiError && (e.status === 409 || e.status === 0 || e.status >= 500)
+
+const HOW_HARD: Record<TrainingLevel, number> = { Easy: 0, Medium: 1, Hard: 2 }
 
 const AHEAD = 'How far each kind of run gets in the weeks ahead of you, if you changed now. With a different workout difficulty, you see its runs in the preview.'
 
@@ -33,6 +40,7 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const [now, setNow] = useState<PlanLevel | null>(null)
   const [level, setLevel] = useState<TrainingLevel | null>(null)
   const [workouts, setWorkouts] = useState<TrainingLevel | null>(null)
+  const [workoutsOpen, setWorkoutsOpen] = useState(false)
   const [preview, setPreview] = useState<{ change: LevelRequest; result: LevelPreview } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -52,6 +60,7 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
       setNow(found)
       setLevel(found.level)
       setWorkouts(found.workouts)
+      setWorkoutsOpen(found.workouts !== null)
     }).catch((e: unknown) => { if (active) setError(problemMessage(e)) })
     return () => { active = false }
   }, [attempt])
@@ -80,15 +89,32 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   }, [])
 
   const look = (change: LevelRequest) => run(async () => setPreview({ change, result: await actions.preview(change) }))
+  // Each card's figures are for that level with workouts to match, and the plan's own card for the plan as it is.
+  const workoutsOnCard = (of: TrainingLevel) => of === now?.level ? now.workouts : null
+  const pickLevel = (picked: TrainingLevel) => {
+    setLevel(picked)
+    setWorkouts(workoutsOnCard(picked))
+    if (now?.workouts) setWorkoutsOpen(true)
+  }
   const use = ({ change, result }: { change: LevelRequest; result: LevelPreview }) => run(async () => {
     try {
       await actions.apply(change, result.token)
     } catch (e) {
-      // The plan moved on since they looked: say so, and show what the change gives now. If it can't, back to the choice.
-      if (!(e instanceof ApiError) || e.status !== 409) throw e
-      const fresh = await actions.preview(change).catch((failure: unknown) => { backToChoice(); throw failure })
-      setPreview({ change, result: fresh })
-      throw e
+      if (!mayHaveMoved(e)) throw e
+      const held = await actions.reload().catch(() => null)
+      if (!held) throw e
+      if (held.level !== change.level || workoutsFor(change.level, held.workouts) !== change.workouts) {
+        // Without a fresh reading of the level the cards would be for the old plan, so the runner is asked to try again.
+        const found = await actions.get().catch((failure: unknown) => { setPreview(null); setNow(null); throw failure })
+        setNow(found)
+        if (found.workouts) setWorkoutsOpen(true)
+        // The plan moved on since they looked: say so, and show what the change gives now. If it can't, back to the choice.
+        if ((e as ApiError).status === 409) {
+          const fresh = await actions.preview(change).catch((failure: unknown) => { backToChoice(); throw failure })
+          setPreview({ change, result: fresh })
+        }
+        throw e
+      }
     }
     onDone(`Your plan has changed: ${planWords(change.level, change.workouts).toLowerCase()} from ${formatDate(result.from)}.`)
   })
@@ -137,11 +163,18 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   return (
     <div className="level-switch" ref={choiceRef}>
       {!now.level && <p>Your plan was made before you could choose. Pick a level to see what would change. Nothing changes unless you say so.</p>}
-      <LevelChoice value={level} onChange={setLevel} units={units} current={now.level} levels={now.levels} about={AHEAD}
+      <LevelChoice value={level} onChange={pickLevel} units={units} current={now.level} levels={now.levels} about={AHEAD}
         suggestion={now.suggested ? { level: now.suggested, reason: now.reason } : null} />
-      <details className="disclosure">
+      <details className="disclosure" open={workoutsOpen} onToggle={(event) => setWorkoutsOpen(event.currentTarget.open)}>
         <summary>Workout difficulty</summary>
+        {now.level && now.workouts && (
+          <p className="field-help">
+            Your {now.level.toLowerCase()} plan has {now.workouts.toLowerCase()} workouts. Pick another level and its workouts match it, unless you choose others here.
+            {HOW_HARD[now.workouts] > HOW_HARD[now.level] && ` To make only the workouts easier, keep ${now.level} and choose ${now.level} here.`}
+          </p>
+        )}
         <WorkoutsChoice value={workouts} onChange={setWorkouts} />
+        {change && change.workouts !== workoutsOnCard(change.level) && <p className="field-help" role="status">The figures above don’t include this choice. ‘Show what changes’ gives you the ones that do.</p>}
       </details>
       {problem}
       <div className="submit-row">

@@ -9,15 +9,26 @@ namespace StartLine.Domain.Tests.Coaching;
 
 public sealed class PrivateObservedTrainingTests
 {
-    [Fact]
-    public void A_declared_fifty_six_km_race_is_a_reference_for_that_distance_only()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(180)]
+    [InlineData(600)]
+    public void Declared_ultra_keeps_aid_stops_in_elapsed_time(int pause)
     {
-        var race = Run(km: 56, pace: 400, race: true);
+        var race = Run(km: 56, pace: 400, race: true, pause: pause);
         var observed = PrivateObservedTraining.Assess(56, Today, Now, [race], [], [], []);
-        observed.Results.ShouldHaveSingleItem().ElapsedSeconds.ShouldBe(22400);
-        PrivateTrainingOutlook.AssessObservations(56, 22000, Today, observed.Results).CentralSeconds.ShouldBe(22400);
+        observed.Results.ShouldHaveSingleItem().ElapsedSeconds.ShouldBe(22400 + pause);
+        PrivateTrainingOutlook.AssessObservations(56, 22000, Today, observed.Results).CentralSeconds.ShouldBe(22400 + pause);
         Assess([race]).Results.ShouldBeEmpty();
         PrivateObservedTraining.Assess(56, Today, Now, [Run(km: 10, race: true)], [], [], []).Results.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Ultra_allowance_is_limited_to_declared_races_and_five_percent_of_elapsed_time()
+    {
+        PrivateObservedTraining.BenchmarkProblem(Run(km: 56, pace: 400, race: true, pause: 1200)).ShouldNotBeNull();
+        PrivateObservedTraining.BenchmarkProblem(Run(km: 56, pace: 400, pause: 600)).ShouldNotBeNull();
+        PrivateObservedTraining.BenchmarkProblem(Run(km: 42.195, pace: 400, race: true, pause: 180)).ShouldNotBeNull();
     }
 
     private static readonly DateOnly Today = new(2026, 10, 18);

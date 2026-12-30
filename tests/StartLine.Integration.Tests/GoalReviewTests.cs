@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using StartLine.Domain.Coaching;
@@ -59,6 +60,37 @@ public sealed class GoalReviewTests
 
     private static List<JsonElement> Sessions(JsonElement plan) =>
         [.. plan.GetProperty("weeks").EnumerateArray().SelectMany(w => w.GetProperty("sessions").EnumerateArray())];
+
+    [Fact]
+    public async Task Chosen_limit_requires_its_own_preview_and_preserves_past_sessions()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, plan) = await HalfMarathoner(factory);
+        var url = Url($"/api/v1/me/plans/{plan}/goal/apply");
+        const string chosenAim = "01:55:00";
+        var preview = await Json(await client.PostAsJsonAsync(url, new { chosenAim }));
+        var token = preview.GetProperty("token").GetString();
+        preview.GetProperty("proposed").GetProperty("goalTime").GetString().ShouldBe("01:54:59");
+        (await client.PostAsJsonAsync(url, new { chosenAim = "01:45:00", token })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var before = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")));
+        before.GetProperty("inputs").GetProperty("goalTime").GetString().ShouldBe("02:00:00");
+        await Json(await client.PostAsJsonAsync(url, new { chosenAim, token }));
+        var after = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")));
+        after.GetProperty("inputs").GetProperty("goalTime").GetString().ShouldBe("01:54:59");
+        static List<JsonElement> Past(JsonElement saved) => Sessions(saved.GetProperty("plan"))
+            .Where(s => string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-19") < 0).ToList();
+        var original = Past(before);
+        var kept = Past(after);
+        original.ShouldNotBeEmpty();
+        kept.Count.ShouldBe(original.Count);
+        for (var i = 0; i < original.Count; i++)
+        {
+            // History freezes the old zone as an explicit target when one was previously implicit.
+            var session = JsonNode.Parse(kept[i].GetRawText())!.AsObject();
+            if (!original[i].TryGetProperty("targetPace", out _)) session.Remove("targetPace");
+            JsonNode.DeepEquals(session, JsonNode.Parse(original[i].GetRawText())).ShouldBeTrue();
+        }
+    }
 
     [Fact]
     public async Task Three_strong_weeks_upgrade_the_goal_and_keep_everything_the_runner_has_done()

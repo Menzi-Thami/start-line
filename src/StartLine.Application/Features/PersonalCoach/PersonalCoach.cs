@@ -178,7 +178,7 @@ internal sealed partial class PersonalCoachRunner(
                 var blocked = ProtectedDates(saved);
                 blocked.UnionWith(await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= today)
                     .Select(c => c.Date).ToListAsync(cancellationToken));
-                var proposal = MarathonProgression.Propose(saved.Prescription, review, previous, today, blocked, saved.Inputs.GoalTime);
+                var proposal = MarathonProgression.Propose(saved.Prescription, review, previous, today, blocked, saved.Inputs.GoalTime, saved.RaceAim);
                 if (proposal is not null)
                 {
                     var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
@@ -356,7 +356,7 @@ internal sealed partial class PersonalCoachRunner(
             var previous = history.OfType<PersonalWeekReview>().FirstOrDefault(w => w.WeekStart == review.WeekStart.AddDays(-7));
             if (!limits.NoIncrease && assessment.Recovery.Status == RecoveryState.Good && pilot.Enabled && pilot.RunnerId == runner.Id
                 && saved.PilotConsent.AssistantAccess && previous is not null
-                && MarathonProgression.Propose(saved.Prescription!, review, previous, today, blocked, saved.Inputs.GoalTime) is { Kind: CoachChangeKind.MarathonGoal } goal)
+                && MarathonProgression.Propose(saved.Prescription!, review, previous, today, blocked, saved.Inputs.GoalTime, saved.RaceAim) is { Kind: CoachChangeKind.MarathonGoal } goal)
             {
                 try
                 {

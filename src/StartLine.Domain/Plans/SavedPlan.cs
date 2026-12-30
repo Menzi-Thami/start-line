@@ -177,6 +177,20 @@ public sealed class SavedPlan
     public static readonly TimeSpan FastestRaceAim = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan SlowestRaceAim = TimeSpan.FromHours(30);
 
+    public void TrainForRaceAim(TimeSpan expected, DateOnly today, IReadOnlySet<DateOnly> blocked)
+    {
+        if (Status != SavedPlanStatus.Active || Prescription is null || RaceAim is not { } aim || Inputs.GoalTime != expected)
+            throw new DomainException("Refresh your active private marathon plan before updating training.");
+        var seconds = (int)aim.TotalSeconds - 1;
+        if (seconds is < 7200 or > 25200)
+            throw new DomainException("Choose a marathon goal above two hours and up to seven hours.");
+        var change = new CoachChange(CoachChangeKind.MarathonGoal, today, GoalSeconds: seconds);
+        var revised = PrescriptionRevision.Apply(Prescription, change, today, blocked);
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
+        Inputs = Inputs.WithGoal(TimeSpan.FromSeconds(seconds));
+        Prescription = revised;
+    }
+
     public void SetRaceAim(TimeSpan? aim)
     {
         if (Status != SavedPlanStatus.Active) throw new DomainException("Only the current plan can have a race goal.");
@@ -359,7 +373,8 @@ public sealed class SavedPlan
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
         if (change.Kind == CoachChangeKind.MarathonGoal)
         {
-            if (goalSeconds is not (>= 7200 and <= 25200) || Inputs.GoalTime.TotalSeconds - goalSeconds.Value != 300)
+            if (goalSeconds is not (>= 7200 and <= 25200) || goalSeconds.Value >= Inputs.GoalTime.TotalSeconds
+                || goalSeconds.Value != MarathonProgression.NextTarget(Inputs.GoalTime, RaceAim))
                 throw new DomainException("Review the updated marathon goal before applying this change.");
             Inputs = Inputs with { GoalTime = TimeSpan.FromSeconds(goalSeconds.Value) };
         }

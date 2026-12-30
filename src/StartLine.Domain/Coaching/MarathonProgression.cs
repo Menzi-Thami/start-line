@@ -19,8 +19,17 @@ public static class MarathonProgression
         && week.Signals.DoneKm >= week.Signals.PlannedKm * 0.9
         && week.Sessions.Any(s => s.DoneKm >= 16 && s.DoneKm >= s.PlannedKm * 0.95);
 
+    // A race aim is an upper bound on ambition. A faster suggestion still needs the full readiness review.
+    public static int NextTarget(TimeSpan goal, TimeSpan? aim)
+    {
+        var current = (int)goal.TotalSeconds;
+        var step = current - 300;
+        if (aim is null) return step;
+        return Math.Min(current, Math.Max(step, (int)aim.Value.TotalSeconds - 1));
+    }
+
     public static CoachChange? Propose(PrivatePrescription plan, PersonalWeekReview current,
-        PersonalWeekReview? previous, DateOnly today, IReadOnlySet<DateOnly> blocked, TimeSpan goal)
+        PersonalWeekReview? previous, DateOnly today, IReadOnlySet<DateOnly> blocked, TimeSpan goal, TimeSpan? aim = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(current);
@@ -39,9 +48,9 @@ public static class MarathonProgression
         if (km < current.Signals.PlannedKm * 0.95 || km > recent * 1.08) return null;
 
         var trial = current.TimeTrial ?? previous.TimeTrial;
-        var candidate = (int)goal.TotalSeconds - 300;
+        var candidate = NextTarget(goal, aim);
         if (trial is { Metres: >= 10000, RaceKm: >= 42 and <= 42.3, PredictedRaceSeconds: > 0 } &&
-            trial.PredictedRaceSeconds <= candidate && candidate >= 7200 && !blocked.Contains(race.Date)
+            candidate < goal.TotalSeconds && trial.PredictedRaceSeconds <= candidate && candidate >= 7200 && !blocked.Contains(race.Date)
             && current.Sessions.Concat(previous.Sessions).Any(s => s.DoneKm >= 24 && s.WorkMinutesPlanned >= 30
                 && s.WorkMinutesAtPace >= s.WorkMinutesPlanned * 0.9
                 && plan.Sessions.Any(p => p.Id == s.SessionId && p.Type == SessionType.LongRunRacePace)))

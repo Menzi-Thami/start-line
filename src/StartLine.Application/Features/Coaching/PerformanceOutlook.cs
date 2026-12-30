@@ -6,6 +6,9 @@ using StartLine.Application.Common.Exceptions;
 using StartLine.Application.Features.Account;
 using StartLine.Application.Features.Activities;
 using StartLine.Application.Features.CheckIns;
+using StartLine.Application.Features.MyPlans;
+using StartLine.Application.Features.PersonalCoach;
+using StartLine.Application.Features.Plans;
 using StartLine.Application.Features.Races;
 using StartLine.Domain.Activities;
 using StartLine.Domain.Coaching;
@@ -55,9 +58,9 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
 }
 
 /// <summary>Sets the finish the runner dreams of, or clears it with null. Training stays as it is.</summary>
-public sealed record SetRaceAimCommand(Guid PlanId, TimeSpan? Aim) : IRequest<RaceAimDto>;
+public sealed record SetRaceAimCommand(Guid PlanId, TimeSpan? Aim, TimeSpan? TrainFrom = null) : IRequest<RaceAimDto>;
 
-public sealed record RaceAimDto(TimeSpan? Aim);
+public sealed record RaceAimDto(TimeSpan? Aim, TimeSpan? TrainFrom = null);
 
 internal sealed class SetRaceAimValidator : AbstractValidator<SetRaceAimCommand>
 {
@@ -66,7 +69,7 @@ internal sealed class SetRaceAimValidator : AbstractValidator<SetRaceAimCommand>
         .WithMessage("Choose a finish time between 10 minutes and 30 hours.");
 }
 
-internal sealed class SetRaceAimHandler(IApplicationDbContext db, CurrentRunner current) : IRequestHandler<SetRaceAimCommand, RaceAimDto>
+internal sealed class SetRaceAimHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder, TimeProvider time) : IRequestHandler<SetRaceAimCommand, RaceAimDto>
 {
     public async Task<RaceAimDto> Handle(SetRaceAimCommand request, CancellationToken cancellationToken)
     {
@@ -74,7 +77,24 @@ internal sealed class SetRaceAimHandler(IApplicationDbContext db, CurrentRunner 
         var saved = await db.SavedPlans.SingleOrDefaultAsync(p => p.Id == request.PlanId && p.RunnerId == runner.Id, cancellationToken)
             ?? throw new NotFoundException("Saved plan", request.PlanId.ToString());
         saved.SetRaceAim(request.Aim is { } aim ? TimeSpan.FromSeconds(Math.Round(aim.TotalSeconds)) : null);
-        await db.SaveChangesAsync(cancellationToken);
+        if (request.TrainFrom is { } expected)
+        {
+            var today = CoachCalls.LocalToday(runner, time);
+            var blocked = PersonalCoachRunner.ProtectedDates(saved);
+            blocked.UnionWith(await db.SessionCheckIns.AsNoTracking()
+                .Where(c => c.SavedPlanId == saved.Id && c.Date > today).Select(c => c.Date).ToListAsync(cancellationToken));
+            saved.TrainForRaceAim(expected, today, blocked);
+            var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
+            saved.Prescription!.Validate(baseline, baseline.StartDate);
+        }
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("plan_changed", "Your plan changed. Refresh it before saving the goal again.");
+        }
         return new(saved.RaceAim);
     }
 }

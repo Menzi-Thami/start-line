@@ -104,10 +104,11 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     [ProducesResponseType<GoalReviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ApplyGoalRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ChosenFinishRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token), cancellationToken));
+        if (request.Token is null && request.ChosenAim is null) return BadRequest();
+        return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token, ChosenAim: request.ChosenAim), cancellationToken));
     }
 
     /// <summary>Keeps the current goal. It isn't suggested again, on any device, until the evidence has clearly moved.</summary>
@@ -218,7 +219,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> SetRaceAim(Guid id, [FromBody] RaceAimDto request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim), cancellationToken));
+        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim, request.TrainFrom), cancellationToken));
     }
 
     /// <summary>Previews what a situation (a missed run, a short day, travel, illness, moving the long run) would change.</summary>
@@ -388,3 +389,5 @@ public sealed record ApplyLifeChangeRequest([Required] LifeChange Change, [Requi
 public sealed record RestoreSessionsRequest([Required] IReadOnlyList<DateOnly> Dates);
 
 public sealed record ApplySessionAdjustmentRequest([Required] SessionAdjustmentRequest Request, [Required, StringLength(64, MinimumLength = 64)] string Token);
+
+public sealed record ChosenFinishRequest([StringLength(64, MinimumLength = 64)] string? Token = null, TimeSpan? ChosenAim = null);

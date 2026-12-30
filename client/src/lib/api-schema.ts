@@ -2679,9 +2679,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ApplyGoalRequest"];
-                    "text/json": components["schemas"]["ApplyGoalRequest"];
-                    "application/*+json": components["schemas"]["ApplyGoalRequest"];
+                    "application/json": components["schemas"]["ChosenFinishRequest"];
+                    "text/json": components["schemas"]["ChosenFinishRequest"];
+                    "application/*+json": components["schemas"]["ChosenFinishRequest"];
                 };
             };
             responses: {
@@ -7142,6 +7142,10 @@ export interface components {
         };
         /** @enum {unknown} */
         CheckInStatus: "Done" | "CutShort" | "SwappedForEasy" | "Skipped";
+        ChosenFinishRequest: {
+            token?: null | string;
+            chosenAim?: null | string;
+        };
         CoachChange: {
             kind: components["schemas"]["CoachChangeKind"];
             /** Format: date */
@@ -8474,6 +8478,7 @@ export interface components {
         ProposalSource: "Rules" | "Provider";
         RaceAimDto: {
             aim: null | string;
+            trainFrom?: null | string;
         };
         RaceDto: {
             slug: string;

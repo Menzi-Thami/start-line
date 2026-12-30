@@ -324,9 +324,12 @@ public static partial class TrainingPlanGenerator
     private const double WeekendShareOfWeek = 0.7;
     private const double MediumLongLeastKm = 8;
 
-    /// <summary>Whether this week has the back-to-back weekend: every full week, or every other one on few runs or an Easy plan.</summary>
+    /// <summary>
+    /// Whether this week has the back-to-back weekend: every full week, or every other one on four runs or an Easy plan. Never
+    /// on three, where it would take the only easy day.
+    /// </summary>
     private static bool HasMediumLong(PlanParameters p, PlanProfile profile, WeekContext week, double longKm) =>
-        IsUltra(profile.Category) && !week.IsEasier && week.Phase is TrainingPhase.Build or TrainingPhase.Peak && longKm >= MediumLongFromKm
+        IsUltra(profile.Category) && p.RunsPerWeek > 3 && !week.IsEasier && week.Phase is TrainingPhase.Build or TrainingPhase.Peak && longKm >= MediumLongFromKm
         && (p.RunsPerWeek >= 5 && p.Level != TrainingLevel.Easy || week.IndexInPhase % 2 == 0);
 
     // On three runs a week there's one easy day, and on four before an ultra not many more: held to the level's usual easy run,
@@ -514,7 +517,8 @@ public static partial class TrainingPlanGenerator
         // one turn. Never race pace midweek and in the long run, unless the plan has room for three hard days.
         var soFar = week.HardSoFar ?? HardSoFar.None;
         var (even, odd) = (InWeek(0), InWeek(1));
-        var favourite = week.Phase == TrainingPhase.Peak && !HasRacePaceBlocks(p, profile) ? SessionType.RacePace : SessionType.Intervals;
+        var longRunsHaveIt = HasRacePaceBlocks(p, profile) && week.LongRunKm >= LongRunChoice.MinBlocksKm;
+        var favourite = week.Phase == TrainingPhase.Peak && !longRunsHaveIt ? SessionType.RacePace : SessionType.Intervals;
         var kinds = new[] { even.First, odd.First, even.Second, odd.Second }.OfType<SessionType>().Distinct()
             .Where(type => type != SessionType.RacePace || longRun != SessionType.LongRunRacePace || hardDays > 2)
             .OrderBy(type => soFar.Last.Contains(type)).ThenBy(soFar.Times).ThenBy(type => type != favourite).ToList();
@@ -530,8 +534,16 @@ public static partial class TrainingPlanGenerator
         }
 
         var only = LevelSession(p, workouts, firstDay, kinds[0], week, rules, progress, availableKm);
+        if (week.Phase == TrainingPhase.Taper && only.DistanceKm > availableKm + TaperSessionOverKm)
+        {
+            // The lightest race-pace session is still the biggest thing this small plan would have had: strides are enough.
+            return [];
+        }
+
         return week.KeepsFirstHardSession || only.DistanceKm <= availableKm ? [only] : [];
     }
+
+    private const double TaperSessionOverKm = 1;
 
     // Hard running a week can carry, as coaches have it: about a tenth of it at interval pace, a little more at threshold.
     private const double ThresholdShareOfWeek = 0.12;

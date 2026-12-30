@@ -13,6 +13,19 @@ const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTraini
 })
 
 describe('the private training outlook', () => {
+  it('keeps the ambition separate from the training target and scoped to the plan', async () => {
+    const user = userEvent.setup()
+    const view = render(<TrainingOutlookBanner key="first" planId="first" outlook={outlook()} />)
+    await user.click(screen.getByText('Set race goal'))
+    await user.type(screen.getByLabelText(/Finish under/), '3:45:00')
+    await user.click(screen.getByText('Save race goal'))
+    expect(screen.getByText('Sub 3:45:00')).toBeVisible()
+    expect(screen.getByText('1:00:00')).toBeVisible()
+    view.rerender(<TrainingOutlookBanner key="second" planId="second" outlook={outlook()} />)
+    expect(screen.queryByText('Sub 3:45:00')).toBeNull()
+    localStorage.removeItem('taperday:race-aim:first')
+  })
+
   it('keeps the current estimated range distinct from the chosen goal and its verdict', () => {
     render(<TrainingOutlookBanner outlook={outlook()} />)
 

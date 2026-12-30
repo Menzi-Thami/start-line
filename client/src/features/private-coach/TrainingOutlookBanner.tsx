@@ -132,9 +132,9 @@ export function RaceAim({ marathon, progression, trainingSeconds, planId, aim: s
       <summary>{text ? 'Edit race goal' : 'Set race goal'}</summary>
       <form onSubmit={event => { event.preventDefault(); void save(event.currentTarget, draft) }}>
         <div className="aim-picker">
-          <label>Hours<select className="input" disabled={busy} value={hours} onChange={e => setDraft(bounded(Number(e.target.value) * 3600 + minutes * 60 + secs))}>{options(0, 30)}</select></label>
-          <label>Minutes<select className="input" disabled={busy || hours === 30} value={minutes} onChange={e => setDraft(hours * 3600 + Number(e.target.value) * 60 + secs)}>{options(hours === 0 ? 10 : 0, hours === 30 ? 0 : 59)}</select></label>
-          <label>Seconds<select className="input" disabled={busy || hours === 30} value={secs} onChange={e => setDraft(hours * 3600 + minutes * 60 + Number(e.target.value))}>{options(0, hours === 30 ? 0 : 59)}</select></label>
+          <label>Hours<select aria-label="Hours" className="input" disabled={busy} value={hours} onChange={e => setDraft(bounded(Number(e.target.value) * 3600 + minutes * 60 + secs))}>{options(0, 30)}</select></label>
+          <label>Minutes<select aria-label="Minutes" className="input" disabled={busy || hours === 30} value={minutes} onChange={e => setDraft(hours * 3600 + Number(e.target.value) * 60 + secs)}>{options(hours === 0 ? 10 : 0, hours === 30 ? 0 : 59)}</select></label>
+          <label>Seconds<select aria-label="Seconds" className="input" disabled={busy || hours === 30} value={secs} onChange={e => setDraft(hours * 3600 + minutes * 60 + Number(e.target.value))}>{options(0, hours === 30 ? 0 : 59)}</select></label>
         </div>
         <p aria-live="polite">Finish under {formatDuration(draft)}</p>
         <p>{marathon && progression ? 'Your coach reviews this goal before suggesting faster workouts.' : 'This compares your goal with your outlook. Your workouts stay the same.'}</p>

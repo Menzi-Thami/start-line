@@ -292,6 +292,25 @@ public sealed class StravaCompletionTests
     }
 
     [Fact]
+    public async Task Disconnect_keeps_the_runners_own_distance_and_does_not_rewrite_the_plan()
+    {
+        await using var factory = new StravaApiFactory();
+        var runner = await Runner(factory);
+        var path = $"/api/v1/me/plans/{runner.PlanId}";
+        var type = runner.On("2026-10-19").GetProperty("type").GetString();
+        await runner.Synced(Morning("2026-10-19"), Metres(runner.On("2026-10-19")));
+        await Json(await runner.Client.PutAsJsonAsync(Url($"{path}/check-ins/2026-10-19/{type}"),
+            new { status = "Done", effort = 3, distanceKm = 7.25, duration = "00:48:00" }));
+        var before = (await Json(await runner.Client.GetAsync(Url(path)))).GetProperty("plan").GetRawText();
+        await Json(await runner.Client.DeleteAsync(Url("/api/v1/me/sync/strava")));
+        var outlook = await Json(await runner.Client.GetAsync(Url($"{path}/outlook")));
+        outlook.GetProperty("runs").GetInt32().ShouldBe(1);
+        outlook.GetProperty("stravaRuns").GetInt32().ShouldBe(0);
+        outlook.GetProperty("longestRunKm").GetDouble().ShouldBe(7.25);
+        (await Json(await runner.Client.GetAsync(Url(path)))).GetProperty("plan").GetRawText().ShouldBe(before);
+    }
+
+    [Fact]
     public async Task Disconnecting_strava_removes_its_completions_at_once()
     {
         await using var factory = new StravaApiFactory();

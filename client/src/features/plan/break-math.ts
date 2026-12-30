@@ -17,6 +17,9 @@ export const ACTIVITIES: readonly { value: BreakActivity; label: string; note: s
   { value: 'Flexible', label: 'Flexible training', note: 'Easy runs on the days you choose.' },
 ]
 
+/** Said wherever a change drops the runner's own day-to-day changes, so it reads the same each time. */
+export const CLEARS_CHANGES = 'Runs you moved or shortened from then on go back to how the plan wrote them.'
+
 /** Time off to get better, which has its own slower way back. */
 export const isRecovery = (reason: BreakReason) => reason === 'Illness' || reason === 'Injury'
 

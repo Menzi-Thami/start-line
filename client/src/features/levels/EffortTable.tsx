@@ -24,6 +24,7 @@ export interface EffortColumn {
 export function EffortTable({ columns, units }: { columns: readonly EffortColumn[]; units: Units }) {
   const cell = (effort: PlanEffort, key: keyof PlanEffort) => {
     const value = effort[key]
+    if (value === 0 && key === 'hardDays') return 'None'
     if (value == null) return <><span aria-hidden="true">–</span><span className="visually-hidden">None</span></>
     return key === 'hardDays' ? value : bareDistance(value, units)
   }

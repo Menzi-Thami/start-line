@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Units } from '../../lib/format'
 import type { TrainingPlan } from '../../lib/types'
 import { RemainingWeekAdjustment, type RemainingWeekActions } from '../coaching/RemainingWeekAdjustment'
@@ -46,6 +46,7 @@ interface Props {
 export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, levels, openLevels = false, onReplan, onUseGoal, defaultOpen = false }: Props) {
   const [choice, setChoice] = useState<Choice | null>(breaks && breakFrom ? 'break' : openLevels ? 'level' : null)
   const [message, setMessage] = useState<string | null>(null)
+  const levelButton = useRef<HTMLButtonElement>(null)
   const reviewWeek = week?.reviewRemaining && week.applyRemaining ? { reviewRemaining: week.reviewRemaining, applyRemaining: week.applyRemaining } : null
   const rebuild = onReplan && canReplan(plan, today)
   const choices: { value: Choice; label: string }[] = [
@@ -65,7 +66,7 @@ export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, 
         <p className="field-help">Say what happened, or what you’d like to change. You’ll see what changes before anything is saved.</p>
         <div className="pills" role="group" aria-label="What happened?">
           {choices.map((c) => (
-            <button key={c.value} type="button" className="button button-quiet" aria-pressed={choice === c.value} onClick={() => { setChoice(c.value); setMessage(null) }}>
+            <button key={c.value} ref={c.value === 'level' ? levelButton : undefined} type="button" className="button button-quiet" aria-pressed={choice === c.value} onClick={() => { setChoice(c.value); setMessage(null) }}>
               {c.label}
             </button>
           ))}
@@ -73,10 +74,11 @@ export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, 
         {life && choice && choice !== 'break' && choice !== 'week' && choice !== 'rebuild' && choice !== 'level' && <LifeHappens key={choice} plan={plan} today={today} units={units} actions={life} situation={choice} />}
         {breaks && choice === 'break' && <PlanBreakForm plan={plan} today={today} units={units} actions={breaks} from={breakFrom}
           onDone={() => { setChoice(null); setMessage('Your break is saved. Nothing from it counts as missed.') }} />}
-        {message && <p className="field-help" role="status">{message}</p>}
+        {/* Here before there's anything to say, so a screen reader hears the words arrive. */}
+        {(breaks || levels) && <div role="status">{message && <p className="field-help">{message}</p>}</div>}
         {reviewWeek && choice === 'week' && <RemainingWeekAdjustment current={plan} units={units} actions={reviewWeek} />}
         {onReplan && rebuild && choice === 'rebuild' && <ReplanForm today={today} units={units} onReplan={onReplan} onDone={() => setChoice(null)} />}
-        {levels && choice === 'level' && <LevelSwitch plan={plan} units={units} actions={levels} onDone={(text) => { setChoice(null); setMessage(text) }} />}
+        {levels && choice === 'level' && <LevelSwitch plan={plan} units={units} actions={levels} onDone={(text) => { setChoice(null); setMessage(text); levelButton.current?.focus() }} />}
         {breaks && <PlannedBreaks plan={plan} today={today} units={units} actions={breaks} />}
         {life ? <>
           <ChangedDays plan={plan} today={today} units={units} actions={life} />

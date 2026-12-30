@@ -1,3 +1,4 @@
+import './app-styles'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChangePlan } from '../../src/features/plan/ChangePlan'
@@ -6,7 +7,6 @@ import { planWords } from '../../src/features/levels/level-words'
 import type { LevelRequest, TrainingPlan } from '../../src/lib/types'
 import plan from '../../src/test/fixtures/plan-5k.json'
 import { easierPreview, mediumPlan } from '../../src/test/level-fixtures'
-import './app-styles'
 
 // Served only by Playwright's local Vite server: the real screens with a synthetic plan API.
 const fixture = plan as unknown as TrainingPlan
@@ -21,7 +21,8 @@ export function TrainingLevels() {
   }
   return (
     <main className="page">
-      <h1>Your plan</h1>
+      <h1>Your training</h1>
+      <h2>Your plan</h2>
       <ul className="plan-facts"><li>{planWords(now.level, now.workouts)}</li></ul>
       <ChangePlan plan={fixture} today="2026-10-22" units="km" levels={actions} />
     </main>

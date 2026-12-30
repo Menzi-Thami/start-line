@@ -18,6 +18,7 @@ import { suggestedGoals } from './goal-suggestions'
 import { emptyRecent, recentDraft, recentInputs, type RecentDraft } from './recent-result'
 import { useQuestionFrame } from './useQuestionFrame'
 import { StepRail, type RailStep } from './StepRail'
+import { sameRace as isSameRace } from '../account/useCurrentPlan'
 import { LevelChoice } from '../levels/LevelChoice'
 import { planWords, workoutsFor } from '../levels/level-words'
 import { useLevelGuide } from '../levels/useLevelGuide'
@@ -126,6 +127,8 @@ interface Props {
   gate?: Gate
   /** These are the answers of the runner's saved plan, so time away is planned there (Plan a break), not here. */
   saved?: boolean
+  /** The runner's saved plan, on screen or not. Undefined while it isn't known, so nothing is settled on it until it is. */
+  current?: PlanInputs | null
   /** Leaves the answers for Change my plan, the one place a saved plan is made easier or harder. */
   onChangeLevel?: () => void
 }
@@ -261,6 +264,9 @@ function validate(draft: Draft, goalSeconds: number, today: string, raceDate: st
 const onStep = (errors: FieldErrors, step: number): FieldErrors =>
   Object.fromEntries(Object.entries(errors).filter(([field]) => (STEPS[step]!.fields as readonly string[]).includes(field)))
 
+const sameLevel = (a: PlanInputs, b: PlanInputs) =>
+  JSON.stringify([a.version, a.level, a.workouts, a.levelFrom]) === JSON.stringify([b.version, b.level, b.workouts, b.levelFrom])
+
 const dayList = (days: DayOfWeek[]) => WEEK.filter((d) => days.includes(d)).map((d) => SHORT_DAY[d]).join(', ')
 
 /** Answers the runner changed from the defaults open "More options", so nothing set is out of sight. */
@@ -328,11 +334,13 @@ function StartDay({ draft, today, raceDate, onChange, error }: {
   )
 }
 
-export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units, busy, serverErrors, today, onSubmit, intro, onCancel, gate, onOpenBeginner, preset, saved: startedSaved = false, onChangeLevel }: Props) {
+export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units, busy, serverErrors, today, onSubmit, intro, onCancel, gate, onOpenBeginner, preset, saved: editingSaved = false, current: currentPlan, onChangeLevel }: Props) {
   // Latch the plan being edited: saving takes it off the screen behind the form, and if the save is refused the form must
   // still know which plan these answers belong to, or it would rebuild the runner's plan as a new one.
   const [initial] = useState(startingFrom)
-  const [saved] = useState(startedSaved)
+  // The account can say so after the form has opened, and saving takes the plan off the screen: once known, it stays known.
+  const [saved, setSaved] = useState(editingSaved)
+  if (editingSaved && !saved) setSaved(true)
   const creatingPlan = initial === null
   const id = useId()
   const [draft, setDraft] = useState<Draft>(() => preset && !initial ? draftFor(preset, units, today) : draftFrom(initial, units, today))
@@ -434,15 +442,17 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
     setStep(next)
   }
 
-  const sameRace = initial !== null && (initial.raceSlug ? draft.race === initial.raceSlug
-    : draft.race === OTHER && draft.otherDate === initial.raceDate
-      && draft.otherName.trim().toLowerCase() === (initial.raceName ?? '').trim().toLowerCase())
-  // The same race keeps its plan's generator version, and the first versions have no run/walk.
-  const olderPlan = sameRace && (initial?.version ?? 1) < RUN_WALK_VERSION
-  // A saved plan is made easier or harder in Change my plan, where the new weeks are shown first. A plan that's only a link
-  // has nothing to lose, so it's changed here; one from before levels keeps the shape it had.
-  const keepsLevel = sameRace && saved
-  const choosesLevel = !sameRace || (!saved && (initial?.version ?? 1) >= LEVELS_VERSION)
+  const isDraftRace = (plan: PlanInputs) => draft.race !== '' && isSameRace(draft.race === OTHER ? { raceName: draft.otherName, raceDate: draft.otherDate } : { raceSlug: draft.race }, plan)
+  const sameRace = initial !== null && isDraftRace(initial)
+  // The runner's saved plan for this race, however they came to these answers. It's made easier or harder in Change my plan,
+  // where the new weeks are shown first, so here it keeps its version and level. A plan that's only a link has nothing to
+  // lose, so it's changed here; one from before levels keeps the shape it had.
+  const own = currentPlan === undefined ? (saved && sameRace ? initial : null) : currentPlan && isDraftRace(currentPlan) ? currentPlan : null
+  const shapedBy = own ?? (sameRace ? initial : null)
+  const version = shapedBy ? shapedBy.version : LATEST_PLAN_VERSION
+  // The first versions have no run/walk.
+  const olderPlan = (version ?? 1) < RUN_WALK_VERSION
+  const choosesLevel = !own && (version ?? 1) >= LEVELS_VERSION
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -451,7 +461,7 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
       return
     }
     // Compare the actual form answers, so adding strength preserves a saved plan's historical metadata too.
-    const strengthOnly = initial !== null && JSON.stringify({ ...draft, strengthDays: [] }) === JSON.stringify({ ...draftFrom(initial, units, today), strengthDays: [] })
+    const strengthOnly = initial !== null && (!own || sameLevel(own, initial)) && JSON.stringify({ ...draft, strengthDays: [] }) === JSON.stringify({ ...draftFrom(initial, units, today), strengthDays: [] })
     const found = validate(draft, goalSeconds, today, raceDate, sameRace ? initial?.startOn : undefined, goalLimit)
 
     if (step < LAST_STEP) {
@@ -482,10 +492,10 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
 
   const answers = (longRunDay: DayOfWeek): PlanInputs => {
     const currentKm = Number(draft.currentKm)
-    const level = choosesLevel ? draft.level : initial?.level
-    const workouts = choosesLevel ? workoutsFor(draft.level, draft.workouts) ?? undefined : initial?.workouts
+    const level = choosesLevel ? draft.level : shapedBy?.level
+    const workouts = choosesLevel ? workoutsFor(draft.level, draft.workouts) ?? undefined : shapedBy?.workouts
     // Where an earlier change took over belongs to the level it was made for.
-    const levelFrom = sameRace && level === initial?.level && workouts === initial?.workouts ? initial?.levelFrom : undefined
+    const levelFrom = level === shapedBy?.level && workouts === shapedBy?.workouts ? shapedBy?.levelFrom : undefined
     return {
       raceSlug: draft.race === OTHER ? undefined : draft.race,
       ...(initial?.raceSnapshot && chosenRace && draft.race === initial.raceSlug
@@ -501,7 +511,7 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
       strengthDays: draft.strengthDays,
       planFrom: sameRace ? initial?.planFrom ?? today : today,
       // Editing availability does not silently restart training or upgrade a historical generator.
-      version: sameRace ? initial?.version : LATEST_PLAN_VERSION,
+      version,
       ...(level ? { level, workouts, levelFrom } : {}),
       replan: sameRace && initial ? withNewGoal(initial, goalSeconds).replan : undefined,
       recent: recentInputs(draft.recent, today),
@@ -518,7 +528,7 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
   const preview = step === LAST_STEP && !gate && draft.longRunDay
     && Object.keys(validate(draft, goalSeconds, today, raceDate, sameRace ? initial?.startOn : undefined, goalLimit)).length === 0
     ? toRequest(answers(draft.longRunDay)) : null
-  const guide = useLevelGuide(choosesLevel ? preview : null)
+  const { guide, working } = useLevelGuide(choosesLevel ? preview : null)
   const addResult = () => {
     setMoreOpen(true)
     requestAnimationFrame(() => document.getElementById('recent-distance')?.focus())
@@ -754,7 +764,7 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
                     onChange={(start, startOn) => setDraft((d) => ({ ...d, start, startOn }))}
                     error={errors.startOn}
                   />
-                  {!saved && <Holidays holidays={draft.holidays} today={today} raceDate={raceDate} onChange={(next) => set('holidays', next)} error={errors.holidays} />}
+                  {(!saved || draft.holidays.length > 0) && <Holidays holidays={draft.holidays} today={today} raceDate={raceDate} onChange={(next) => set('holidays', next)} error={errors.holidays} />}
                 </>
               )}
     
@@ -789,15 +799,18 @@ export function BuilderForm({ races, onRetryRaces, initial: startingFrom, units,
                     <FieldError id="km-error" message={errors.currentKm} />
                   </div>
                   {choosesLevel && (
-                    <LevelChoice value={draft.level} onChange={(level) => set('level', level)} units={units} levels={guide?.levels}
+                    <LevelChoice value={draft.level} onChange={(level) => set('level', level)} units={units} levels={guide?.levels} working={working}
                       suggestion={guide?.suggested ? { level: guide.suggested, reason: guide.reason } : null} error={errors.level} />
                   )}
-                  {keepsLevel && (
+                  {own && (
                     <div className="level-saved">
                       <p>
-                        {initial?.level ? <><strong>{planWords(initial.level, initial.workouts)}.</strong> To change it, use </> : 'To choose how hard your plan is, use '}
+                        {own.level ? <><strong>{planWords(own.level, own.workouts)}.</strong> To change it, use </> : 'To choose how hard your plan is, use '}
                         {onChangeLevel ? <button type="button" className="link-button" onClick={onChangeLevel}>Change my plan</button> : 'Change my plan'}.
                       </p>
+                      {own.levelFrom && own.levelFrom.date > today && (
+                        <p className="field-help">You changed how hard your plan is this week, so other changes start on {formatDate(own.levelFrom.date, 'long')} too.</p>
+                      )}
                       <FieldError id="level-error" message={errors.level ?? errors.workouts} />
                     </div>
                   )}

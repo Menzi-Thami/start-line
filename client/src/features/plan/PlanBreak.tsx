@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { addDays, formatDate, formatDistance, formatDuration, parseTimeSpan, type Units } from '../../lib/format'
 import { count } from '../../lib/plural'
 import { WEEK, type BreakPreview, type BreakRequest, type DayOfWeek, type TrainingBreak, type TrainingPlan } from '../../lib/types'
-import { ACTIVITIES, daysBetween, goalNote, isRecovery, REASONS, wayBack } from './break-math'
+import { ACTIVITIES, CLEARS_CHANGES, daysBetween, goalNote, isRecovery, REASONS, wayBack } from './break-math'
 import { FEASIBILITY } from './goal-words'
 import './plan-break.css'
 
@@ -47,7 +47,7 @@ function Impact({ preview, reason, race, today, units }: { preview: BreakPreview
       {note && <p>{note}</p>}
       {slower !== null && <p>About {formatDuration(slower)} would suit the time that’s left. You can change your goal whenever you like.</p>}
       {isRecovery(reason) && <p className="field-help">You come back with easy running only. Don’t run through pain, fever or chest symptoms, and see a doctor or physio if it doesn’t settle.</p>}
-      {preview.clearsChanges && <p className="field-help">Runs you moved or shortened from then on go back to how the plan wrote them.</p>}
+      {preview.clearsChanges && <p className="field-help">{CLEARS_CHANGES}</p>}
     </>
   )
 }

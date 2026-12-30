@@ -3,6 +3,7 @@ import { ApiError } from '../../lib/api-client'
 import { formatDate, inUnits, type Units } from '../../lib/format'
 import type { LevelPreview, LevelRequest, PlanLevel, TrainingLevel, TrainingPlan } from '../../lib/types'
 import { ChangedWeek } from '../coaching/ChangedWeek'
+import { CLEARS_CHANGES } from '../plan/break-math'
 import { problemMessage } from '../plan/problem'
 import { EffortTable } from './EffortTable'
 import { LevelChoice } from './LevelChoice'
@@ -16,6 +17,8 @@ export interface LevelActions {
   preview: (change: LevelRequest) => Promise<LevelPreview>
   apply: (change: LevelRequest, token: string) => Promise<void>
 }
+
+const AHEAD = 'How far each kind of run gets in the weeks ahead of you, if you changed now. With a different workout difficulty, you see its runs in the preview.'
 
 interface Props {
   plan: TrainingPlan
@@ -36,6 +39,8 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const [attempt, setAttempt] = useState(0)
   const working = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const choiceRef = useRef<HTMLDivElement>(null)
+  const returning = useRef(false)
   // The page hands over fresh actions each time it draws; asking how hard the plan is belongs to opening this, not to that.
   const get = useRef(actions.get)
   useEffect(() => { get.current = actions.get }, [actions.get])
@@ -52,7 +57,12 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   }, [attempt])
 
   const token = preview?.result.token
-  useEffect(() => { if (token) headingRef.current?.focus() }, [token])
+  useEffect(() => {
+    if (token) headingRef.current?.focus()
+    else if (returning.current) choiceRef.current?.querySelector<HTMLInputElement>('.level-card input:checked')?.focus()
+    returning.current = false
+  }, [token])
+  const backToChoice = () => { returning.current = true; setPreview(null) }
 
   const run = useCallback(async (work: () => Promise<void>) => {
     if (working.current) return
@@ -76,7 +86,7 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
     } catch (e) {
       // The plan moved on since they looked: say so, and show what the change gives now. If it can't, back to the choice.
       if (!(e instanceof ApiError) || e.status !== 409) throw e
-      const fresh = await actions.preview(change).catch((failure: unknown) => { setPreview(null); throw failure })
+      const fresh = await actions.preview(change).catch((failure: unknown) => { backToChoice(); throw failure })
       setPreview({ change, result: fresh })
       throw e
     }
@@ -97,10 +107,12 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   if (preview) {
     const { change, result } = preview
     const started = result.from > plan.startDate
+    const clearsChanges = plan.adjustments?.some((a) => a.date >= result.from || (a.movedFrom ?? '') >= result.from)
     return (
       <div className="level-switch">
         <h3 ref={headingRef} tabIndex={-1}>{planWords(result.level, result.workouts)}</h3>
         <p>{started ? `Starts ${formatDate(result.from, 'long')}. Weeks you’ve already done stay as they are.` : `Your plan hasn’t started yet, so all of it changes, from ${formatDate(result.from, 'long')}.`}</p>
+        {clearsChanges && <p>{CLEARS_CHANGES}</p>}
         <EffortTable units={units} columns={[{ title: 'Now', effort: result.before }, { title: 'New', effort: result.after, chosen: true }]} />
         {result.warnings.length > 0 && (
           <div className="callout" role="note"><ul>{result.warnings.map((w) => <li key={w.code}>{inUnits(w.message, units)}</li>)}</ul></div>
@@ -113,6 +125,7 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
         {problem}
         <div className="submit-row">
           <button type="button" className="button button-primary" disabled={busy} aria-busy={busy} onClick={() => void use({ change, result })}>{busy ? 'One moment…' : 'Use this plan'}</button>
+          <button type="button" className="button button-quiet" disabled={busy} onClick={() => { setError(null); backToChoice() }}>Try another level</button>
           <button type="button" className="button button-quiet" disabled={busy} onClick={() => onDone('Your plan stays as it is.')}>Keep my plan</button>
         </div>
       </div>
@@ -122,9 +135,9 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const change = level && { level, workouts: workoutsFor(level, workouts) }
   const same = !!change && change.level === now.level && change.workouts === workoutsFor(change.level, now.workouts)
   return (
-    <div className="level-switch">
+    <div className="level-switch" ref={choiceRef}>
       {!now.level && <p>Your plan was made before you could choose. Pick a level to see what would change. Nothing changes unless you say so.</p>}
-      <LevelChoice value={level} onChange={setLevel} units={units} current={now.level}
+      <LevelChoice value={level} onChange={setLevel} units={units} current={now.level} levels={now.levels} about={AHEAD}
         suggestion={now.suggested ? { level: now.suggested, reason: now.reason } : null} />
       <details className="disclosure">
         <summary>Workout difficulty</summary>

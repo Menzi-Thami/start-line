@@ -7512,6 +7512,7 @@ export interface components {
             level: components["schemas"]["TrainingLevel"];
             effort: components["schemas"]["PlanEffort"];
             warnings: components["schemas"]["PlanWarningDto"][];
+            sameAs: null | components["schemas"]["TrainingLevel"];
         };
         LevelPreviewDto: {
             token: string;
@@ -7918,6 +7919,7 @@ export interface components {
             whyNot: null | string;
             suggested: null | components["schemas"]["TrainingLevel"];
             reason: null | string;
+            levels: null | components["schemas"]["LevelChoiceDto"][];
         };
         PlannedHoliday: {
             /** Format: date */

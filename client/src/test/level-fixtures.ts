@@ -13,19 +13,30 @@ export const levelGuide: LevelGuide = {
   suggested: 'Hard',
   reason: 'You already run about 60 km a week, so you have the base for it.',
   levels: [
-    { level: 'Easy', effort: easyEffort, warnings: [] },
-    { level: 'Medium', effort: mediumEffort, warnings: [] },
-    { level: 'Hard', effort: hardEffort, warnings: [
+    { level: 'Easy', effort: easyEffort, warnings: [], sameAs: null },
+    { level: 'Medium', effort: mediumEffort, warnings: [], sameAs: null },
+    { level: 'Hard', effort: hardEffort, sameAs: null, warnings: [
       { code: 'long-run-time-limit', message: 'At your pace, long runs stop at 3 h 30 min, which is about 34 km. Longer than that takes more out of you than it gives back.' },
       { code: 'starts-later', message: 'Your plan starts next Monday.' },
     ] },
   ],
 }
 
+/** Too little time to build: Medium and Hard come out the same, and nothing is hard enough to count. */
+export const levelGuideAlike: LevelGuide = {
+  suggested: null,
+  reason: null,
+  levels: [
+    { level: 'Easy', effort: effort({ biggestWeekKm: 24, longestRunKm: 12, hardDays: 0 }), warnings: [], sameAs: null },
+    { level: 'Medium', effort: effort({ biggestWeekKm: 30, longestRunKm: 14, hardDays: 2 }), warnings: [], sameAs: null },
+    { level: 'Hard', effort: effort({ biggestWeekKm: 30.5, longestRunKm: 14, hardDays: 2 }), warnings: [], sameAs: 'Medium' },
+  ],
+}
+
 /** Until a test says otherwise: three plans, and nothing to suggest one by. */
 export const levelGuideUnknown: LevelGuide = { ...levelGuide, suggested: null, reason: null }
 
-export const mediumPlan: PlanLevel = { level: 'Medium', workouts: null, canChange: true, whyNot: null, suggested: null, reason: null }
+export const mediumPlan: PlanLevel = { level: 'Medium', workouts: null, canChange: true, whyNot: null, suggested: null, reason: null, levels: levelGuide.levels }
 
 const weeks = (plan as TrainingPlan).weeks
 

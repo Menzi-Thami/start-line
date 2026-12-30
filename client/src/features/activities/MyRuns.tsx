@@ -1,4 +1,5 @@
-import { RunTypeTag } from '../shared/RunTypeTag'
+import { RunTypeTag, TypeTag } from '../shared/RunTypeTag'
+import { detectedType } from './detected-run'
 import { RunnerLoading } from '../shared/RunnerLoading'
 import './run-cards.css'
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
@@ -310,7 +311,7 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
                 <span className="tag">{run.source.kind === 'Strava' ? 'From Strava' : 'Uploaded recording'}</span>
                 <br />
                 {run.ratingLevel && run.ratingLevel !== 'NotRated' && <span className="tag">{RATING_LABEL[run.ratingLevel]}</span>}
-                {run.plannedSessionType && <RunTypeTag session={{ type: run.plannedSessionType, title: run.plannedTitle }} />}
+                <RunKind run={run} />
                 <span className="run-feed-match field-help">{run.plannedTitle ? `Matched to your plan: ${run.plannedTitle}` : 'Not matched to a planned session'}</span>
                 <br />
                 <span className="week-meta mono">
@@ -346,4 +347,11 @@ export function MyRuns({ units, onOpen, selectedId, onOpenConnections, onOpenPla
       </details>
     </section>
   )
+}
+
+/** The planned session's type while the run fits it; otherwise what the recording shows it was. */
+function RunKind({ run }: { run: ActivitySummary }) {
+  const found = detectedType(run.detected)
+  if (run.plannedSessionType && (!found || run.detected?.fitsPlan)) return <RunTypeTag session={{ type: run.plannedSessionType, title: run.plannedTitle }} />
+  return found && <TypeTag {...found} />
 }

@@ -5,6 +5,7 @@ using StartLine.Application.Common;
 using StartLine.Application.Common.Dispatcher;
 using StartLine.Application.Common.Exceptions;
 using StartLine.Application.Features.Account;
+using StartLine.Application.Features.Coaching;
 using StartLine.Application.Features.MyPlans;
 using StartLine.Application.Features.Plans;
 using StartLine.Application.Features.Races;
@@ -107,10 +108,12 @@ internal sealed class ListMyActivitiesHandler(IApplicationDbContext db, CurrentR
             .Take(Activity.MaxPerRunner)
             .ToListAsync(cancellationToken);
         var worn = await Shoes.ShoeViews.WornInAsync(db, runner.Id, [.. activities.Select(a => a.Id)], cancellationToken);
+        var today = CoachCalls.LocalToday(runner, time);
+        var samples = await RunnerHistory.SamplesAsync(db, runner.Id, today, activities, cancellationToken);
         var ambiguousDays = activities.GroupBy(a => a.LocalDate).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         return [.. activities.Select(a =>
         {
-            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent);
+            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent) with { Detected = DetectedRunDto.From(a, activities, a.LocalDate >= today.AddDays(-RunDetection.WindowDays) && a.LocalDate <= today ? samples : [], runner.HeartRateConsent ? runner.MaxHeartRate : null) };
             return ambiguousDays.Contains(a.LocalDate)
                 ? summary with { SessionAssessment = SessionAssessment.Assess(a, allowWindows: false), RatingLevel = RunRatingLevel.NotRated } : summary;
         })];
@@ -138,7 +141,15 @@ internal sealed class GetMyActivityHandler(IApplicationDbContext db, CurrentRunn
 
         var bests = await personalBests.ForRunnerAsync(runner!.Id, cancellationToken);
         var worn = await Shoes.ShoeViews.WornInAsync(db, runner.Id, [activity.Id], cancellationToken);
-        var result = ActivityDto.From(activity, bests.FromRunsOtherThan(activity.Id), runner.MaxHeartRate, runner.HeartRateConsent, worn.GetValueOrDefault(activity.Id));
+        var from = activity.LocalDate.AddDays(-RunDetection.WindowDays);
+        var to = activity.LocalDate.AddDays(RunDetection.WindowDays);
+        var around = await db.Activities.AsNoTracking().Visible(time.GetUtcNow())
+            .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= to).ToListAsync(cancellationToken);
+        var today = CoachCalls.LocalToday(runner, time);
+        var samples = await RunnerHistory.SamplesAsync(db, runner.Id, today, around, cancellationToken);
+        var result = ActivityDto.From(activity, bests.FromRunsOtherThan(activity.Id), runner.MaxHeartRate, runner.HeartRateConsent, worn.GetValueOrDefault(activity.Id))
+            with
+        { Detected = DetectedRunDto.From(activity, around, activity.LocalDate >= today.AddDays(-RunDetection.WindowDays) && activity.LocalDate <= today ? samples : [], runner.HeartRateConsent ? runner.MaxHeartRate : null) };
         return await WorkoutEvidenceVisibility.FilterAsync(db, activity, result, time.GetUtcNow(), cancellationToken);
     }
 }

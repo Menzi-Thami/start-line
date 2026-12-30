@@ -87,6 +87,12 @@ public sealed class Activity
     /// <summary>Stream-derived summary; synced evidence expires and is deleted with its activity.</summary>
     public WorkoutExecution? WorkoutExecution { get; private set; }
 
+    /// <summary>
+    /// Where the speed changed, from the recording. Null for runs imported before it was kept: a synced run gains it when its
+    /// copy is next fetched, an upload only when it's uploaded again.
+    /// </summary>
+    public IReadOnlyList<PaceBlock>? PaceBlocks { get; private set; }
+
     /// <summary>Percent the pace per heartbeat dropped from first half to second. Null without heart rate.</summary>
     public double? HeartRateDriftPercent { get; private set; }
 
@@ -163,6 +169,7 @@ public sealed class Activity
             Halves = Halves.Of(track),
             HeartRateDriftPercent = track.HeartRateDriftPercent(),
         };
+        activity.PaceBlocks = Activities.PaceBlocks.Find(track);
         activity.HeartRateTime = track.TimeAtHeartRate();
         activity.splits.AddRange(Activities.Splits.ByKilometre(track));
         activity.bestEfforts.AddRange(Activities.BestEfforts.Find(track));
@@ -208,6 +215,7 @@ public sealed class Activity
         Calories = fresh.Calories;
         Halves = fresh.Halves;
         HeartRateDriftPercent = fresh.HeartRateDriftPercent;
+        PaceBlocks = fresh.PaceBlocks;
         HeartRateTime = fresh.HeartRateTime;
         PlannedSession = fresh.PlannedSession;
         Work = fresh.Work;

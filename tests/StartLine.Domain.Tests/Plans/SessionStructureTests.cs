@@ -6,7 +6,7 @@ namespace StartLine.Domain.Tests.Plans;
 /// <summary>Every session says, in a form a run can be judged against, how much of it is the real work.</summary>
 public class SessionStructureTests
 {
-    // Every rule here holds for both generator versions: the subclass at the end runs them all again for version 2.
+    // Every rule here holds for every generator version: the subclasses at the end run them all again for each.
     protected virtual int Version => TrainingPlanGenerator.OriginalVersion;
 
     private TrainingPlan Generate(PlanParameters parameters) => TrainingPlanGenerator.Generate(parameters with { GeneratorVersion = Version });
@@ -65,7 +65,7 @@ public class SessionStructureTests
     [Fact]
     public void A_fast_finish_long_run_works_at_race_pace_at_the_end()
     {
-        var fastFinish = Sessions(42.195, 240).First(s => s.Type == SessionType.LongRunFastFinish);
+        var fastFinish = Sessions(21.0975, 110).First(s => s.Type == SessionType.LongRunFastFinish);
 
         fastFinish.Shape.ShouldBe(SessionStructure.Continuous(fastFinish.Shape.WorkKm, PaceZone.Race));
         fastFinish.Shape.WorkKm.ShouldBeInRange(2, 8);
@@ -79,5 +79,10 @@ public sealed class SessionStructureV2Tests : SessionStructureTests
 
 public sealed class SessionStructureV3Tests : SessionStructureTests
 {
-    protected override int Version => TrainingPlanGenerator.LatestVersion;
+    protected override int Version => TrainingPlanGenerator.SizedVersion;
+}
+
+public sealed class SessionStructureV4Tests : SessionStructureTests
+{
+    protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }

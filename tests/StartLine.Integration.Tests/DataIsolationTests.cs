@@ -54,7 +54,7 @@ public sealed class DataIsolationTests(StartLineApiFactory factory) : IClassFixt
         var planId = await SavePlan(owner);
         var stranger = await NewRunner();
 
-        foreach (var path in new[] { "", "/progress", "/insights", "/strava-completions", "/coach/proposal" })
+        foreach (var path in new[] { "", "/progress", "/insights", "/strava-completions", "/outlook", "/coach/proposal" })
         {
             var response = await stranger.GetAsync(Url($"/api/v1/me/plans/{planId}{path}"));
             response.StatusCode.ShouldBe(HttpStatusCode.NotFound, $"GET /me/plans/{{id}}{path} as another runner");
@@ -62,6 +62,9 @@ public sealed class DataIsolationTests(StartLineApiFactory factory) : IClassFixt
 
         var coach = await stranger.PostAsJsonAsync(Url($"/api/v1/me/plans/{planId}/coach"), new { });
         coach.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var aim = await stranger.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/race-aim"), new { aim = "09:00:00" });
+        aim.StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         var theirList = await stranger.GetStringAsync(Url("/api/v1/me/plans"));
         theirList.ShouldNotContain(planId.ToString());

@@ -55,7 +55,7 @@ export function WeeklyCard({ plan, planId, today, units, actions, onGoalChanged 
   const note = week?.proposed.coaching?.find(c => c.weekStart === target)
   if (note && week && target) return (
     <details className="callout">
-      <summary>{TITLES[note.verdict]} · Review week</summary>
+      <summary>{week.upgradeFrom != null ? 'Your plan has an update · Review changes' : `${TITLES[note.verdict]} · Review week`}</summary>
       <PlanAdjustment key={week.token} current={plan} units={units} initial={week} actions={{
         ...actions,
         apply: async (token, recovery) => { await actions.apply(token, recovery); setDone(true) },

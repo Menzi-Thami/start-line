@@ -44,6 +44,7 @@ internal sealed class PrivatePlanActivation(StartLineDbContext db, IRaceCatalogu
                     await db.SaveChangesAsync(cancellationToken);
                 }
                 var saved = SavedPlan.CreatePrivate(runner.Id, import.Name, import.Inputs, import.Prescription);
+                if (active is not null) saved.KeepRaceAimOf(active);
                 db.SavedPlans.Add(saved);
                 import.Activate(saved.Id);
                 await db.SaveChangesAsync(cancellationToken);

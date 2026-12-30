@@ -175,7 +175,10 @@ public static class WeeklyCoach
             struggles.Add(CoachReason.FeltHarderThanPlanned);
         }
 
-        if (plannedKm > 0 && ranKm < plannedKm * MissedVolumeShare)
+        // Losing a recording changes the denominator. A partial week cannot establish a mileage shortfall.
+        // Explicit skips are known zeroes. Effort, pain and drift remain independent signals.
+        var completeVolume = volumeKnown.Count == runs.Count;
+        if (completeVolume && plannedKm > 0 && ranKm < plannedKm * MissedVolumeShare)
         {
             struggles.Add(CoachReason.MissedVolume);
         }
@@ -201,8 +204,13 @@ public static class WeeklyCoach
         }
 
         var hard = known.Where(e => ExpectedEffort.IsHard(e.Session.Type)).ToList();
-        var ranItAll = plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
-        if (ranItAll && hard.Count > 0 && hard.All(e => e.CompletedAsPlanned && (FeltEasier(e) || e.Pace == PaceVerdict.Faster)))
+        // One unanswered easy run may be absent. Measure only known volume and never infer completion.
+        // A skipped, shortened or unmeasured key session cannot use this exception.
+        var oneEasyMissing = volumeKnown.Count == runs.Count - 1
+            && runs.Any(e => !e.IsKnown && e.Session.Type == SessionType.Easy)
+            && volumeKnown.All(e => e.CompletedAsPlanned);
+        var strongVolume = (completeVolume || oneEasyMissing) && plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
+        if (strongVolume && hard.Count > 0 && hard.All(e => e.CompletedAsPlanned && (FeltEasier(e) || e.Pace == PaceVerdict.Faster)))
         {
             var reasons = new List<CoachReason>
             {
@@ -229,6 +237,13 @@ public static class WeeklyCoach
             CheckInStatus.CutShort => e.Session.DistanceKm * CutShortShare,
             _ => e.Session.DistanceKm,
         };
+
+    /// <summary>The runner rated it well above what a session like it should feel like.</summary>
+    public static bool FeltHarderThanExpected(RunEvidence e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return FeltHarder(e);
+    }
 
     internal static bool FeltHarder(RunEvidence e) =>
         e.CheckIn?.Effort is { } effort && ExpectedEffort.For(e.ActualType) is { } expected && effort >= expected.High + FeltHarderBy;

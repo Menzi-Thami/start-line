@@ -125,10 +125,20 @@ and are held to the 10% limit on their real (rounded) distance. A plan keeps one
 Plans carry a generator version (`PlanParameters.GeneratorVersion`, `v=` in the link, `GeneratePlanQuery.Version`, a
 `GeneratorVersion` column on saved plans), so a plan keeps the shape it was built with. No version means 1: every plan
 made before per-distance shapes. **Version 1 must never change**; `GeneratorV1SnapshotTests` hashes a set of v1 plans.
-New plans are version 2 (`PlanShape`, `TrainingPlanGenerator.Shapes.cs`): front-loaded volume growth, 5K/10K volume
+Version 2 (`PlanShape`, `TrainingPlanGenerator.Shapes.cs`): front-loaded volume growth, 5K/10K volume
 levelling off about three-fifths through the build, a stepped long-run track for half, marathon and ultra, a cutback
-every 3rd week for new runners, and the 10% limit held on each week's real distance. Every generator rule test runs for
-both versions (the `…V2Tests` subclasses). A shape change after this needs version 3, never an edit to version 2.
+every 3rd week for new runners, and the 10% limit held on each week's real distance. Version 3 (`SizedVersion`) sizes hard
+sessions to the week and gives halves and marathons a long-run floor.
+**New plans are version 4** (`RacePaceLongRunsVersion`, `TrainingPlanGenerator.RacePaceLongRuns.cs`): a marathon's long runs
+carry race-pace blocks sized to the runner; every other distance is the same as version 3. The rule, the ladders and the
+reasons are in [docs/race-pace-long-runs.md](docs/race-pace-long-runs.md).
+Every generator rule test runs for every version (the `…V2Tests`, `…V3Tests` and `…V4Tests` subclasses), and versions 2 and 3
+are frozen byte for byte by `GeneratorFrozenSnapshotTests`. A shape change after this needs version 5, never an edit to an
+older one. A rule checks the constant of the version that brought it (`SizedVersion`), never `LatestVersion`, which moves.
+A runner on an older version is offered the latest in their weekly review, and only where it changes their training.
+
+Run types (easy, tempo, intervals…) and race evidence come from the recording, never from a label: `RunDetection`, worked out
+on read and never stored. Rules and limits: [docs/run-detection.md](docs/run-detection.md).
 
 The goal outlook (`GoalOutlook`, `TrainingPlanGenerator.AssessGoal` in `TrainingPlanGenerator.Outlook.cs`) is the coach's
 read on whether the goal is realistic and why: a verdict (`NotAssessed`, `AheadOfGoal`, `OnTrack`, `Stretch`, `AtRisk`), a
@@ -159,7 +169,7 @@ Monday, exactly as before, so no plan changes and no generator version is needed
 
 Run/walk (`RunWalkMode` Auto/On/Off: `PlanParameters.RunWalk`, `rw=on|off` in the link, `GeneratePlanQuery.RunWalk`, a
 `RunWalk` column on saved plans, null for Auto) puts Galloway-style walk breaks on the long runs, the ultra medium-long run
-and race day of version 3 plans (`RunWalkRules`, `PlannedSession.RunWalk`, the run/walk chip on the plan). Auto is on for a
+and race day of plans from version 3 (`RunWalkRules`, `PlannedSession.RunWalk`, the run/walk chip on the plan). Auto is on for a
 marathon of 5 h 30 min or slower and an ultra of 10 hours or more; the ratio comes from the long-run pace. Distances, easy
 runs and hard sessions never change, and versions 1 and 2 ignore it.
 

@@ -567,7 +567,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
             <>
               <div className="this-week-head">
                 <h3>
-                  {shown.when === 'now' ? `Week ${shown.week.number} of ${plan.weeks.length}` : shown.when === 'soon' ? 'Your first week' : 'Race week'}
+                  {shown.when === 'soon' ? 'Your first week' : shown.week.phase === 'RaceWeek' && shown.when !== 'now' ? 'Race week' : `Week ${shown.week.number} of ${plan.weeks.length}`}
                   {shown.week.isCutback && <span className="tag">Easier week</span>}
                   {shown.week.isReplanned && <span className="tag">Rebuilt</span>}
                 </h3>

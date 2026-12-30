@@ -1,5 +1,6 @@
 import { toTimeSpan } from './format'
 import type {
+  PerformanceOutlook,
   PersonalCoach,
   CoachStatus,
   CoachCheck,
@@ -36,6 +37,7 @@ import type {
   PersonalBest,
   Prediction,
   Race,
+  RunAnalysis,
   RunData,
   SaveShoe,
   Shoe,
@@ -308,15 +310,20 @@ export const api = {
      */
     coachPlan: (token: string, id: string) =>
       request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach`, { method: 'POST' }, token),
-    reviewCoaching: (token: string, id: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/proposal?recovery=${encodeURIComponent(recovery)}`, {}, token),
-    coachingFocus: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<{ tip: string; assisted: boolean }>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/focus`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    reviewCoaching: (token: string, id: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/proposal?recovery=${encodeURIComponent(recovery)}&includeUpgrade=true`, {}, token),
+    coachingFocus: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<{ tip: string; assisted: boolean }>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/focus`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** A faster or slower goal the rules suggest, previewed. Nothing changes until it's applied with its token. */
     reviewGoal: (token: string, id: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/proposal`, {}, token),
     declineGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
     applyGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
-    applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** Declines the reviewed suggestion: nothing changes, and the answer goes into the coaching history. */
-    declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery }) }, token),
+    declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
+    /** Where the runner stands now, from the runs held today. Never kept: a synced run lapses after 7 days. */
+    outlook: (token: string, id: string) => request<PerformanceOutlook>(`/api/v1/me/plans/${encodeURIComponent(id)}/outlook`, { cache: 'no-store' }, token),
+    /** Saves the finish the runner dreams of with their plan; null clears it. Training stays the same. */
+    setRaceAim: (token: string, id: string, aim: string | null) =>
+      request<{ aim: string | null }>(`/api/v1/me/plans/${encodeURIComponent(id)}/race-aim`, { method: 'PUT', body: JSON.stringify({ aim }) }, token),
     /** Planned sessions a held Strava run completes, worked out on each read and never stored. */
     stravaCompletions: (token: string, id: string) => request<SyncedCompletion[]>(`/api/v1/me/plans/${encodeURIComponent(id)}/strava-completions`, { cache: 'no-store' }, token),
     /** The runner's daily readiness check-ins, newest first (today and up to 13 days before). */
@@ -375,6 +382,8 @@ export const api = {
       request<void>(`/api/v1/me/plans/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
     activities: (token: string) => request<ActivitySummary[]>('/api/v1/me/activities', {}, token),
     activity: (token: string, id: string) => request<Activity>(`/api/v1/me/activities/${encodeURIComponent(id)}`, {}, token),
+    runAnalysis: (token: string, id: string, signal?: AbortSignal) =>
+      request<RunAnalysis>(`/api/v1/me/activities/${encodeURIComponent(id)}/analysis`, { signal }, token),
     // Several .fit files in one request: the browser has already unzipped them, the server reads them.
     uploadActivities: (token: string, files: readonly File[], signal?: AbortSignal) => {
       const body = new FormData()

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using StartLine.Domain.Plans;
 
 namespace StartLine.Integration.Tests;
 
@@ -68,6 +69,130 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
             var url = Url($"/api/v1/me/plans/{plan}/check-ins/{run.GetProperty("date").GetString()}/{run.GetProperty("type").GetString()}");
             (await client.PutAsJsonAsync(url, new { status = "Done", effort })).EnsureSuccessStatusCode();
         }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Upgrade_requires_a_ready_runner_and_a_matching_preview(int version)
+    {
+        var inputs = TenK();
+        inputs["version"] = version;
+        var (client, plan, original) = await SavedTenK(inputs);
+        var path = $"/api/v1/me/plans/{plan}";
+        async Task<JsonElement> Review(string options) => await Json(await client.GetAsync(Url($"{path}/coach/proposal?{options}")));
+        static int VersionOf(JsonElement dto) => dto.GetProperty("inputs").GetProperty("version").GetInt32();
+        const string ready = "recovery=Ready&includeUpgrade=true";
+        VersionOf((await Review(ready)).GetProperty("proposed")).ShouldBe(version);
+        await CheckInWeekOne(client, plan, original, 3);
+        VersionOf((await Review("recovery=Ready")).GetProperty("proposed")).ShouldBe(version);
+        VersionOf((await Review("recovery=Tired&includeUpgrade=true")).GetProperty("proposed")).ShouldBe(version);
+        var preview = await Review(ready);
+        preview.GetProperty("upgradeFrom").GetInt32().ShouldBe(version);
+        VersionOf(preview.GetProperty("proposed")).ShouldBe(TrainingPlanGenerator.LatestVersion);
+        var token = preview.GetProperty("token").GetString();
+        var apply = Url($"{path}/coach/apply");
+        (await client.PostAsJsonAsync(apply, new { token, recovery = "Ready" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var answer = new { token, recovery = "Ready", includeUpgrade = true };
+        var kept = await Json(await client.PostAsJsonAsync(Url($"{path}/coach/decline"), answer));
+        VersionOf(kept.GetProperty("proposed")).ShouldBe(version);
+        VersionOf(await Json(await client.GetAsync(Url(path)))).ShouldBe(version);
+        (await client.PostAsJsonAsync(apply, answer)).EnsureSuccessStatusCode();
+        var saved = await Json(await client.GetAsync(Url(path)));
+        VersionOf(saved).ShouldBe(TrainingPlanGenerator.LatestVersion);
+        static IEnumerable<string> Sessions(JsonElement p) => p.GetProperty("weeks")[0].GetProperty("sessions").EnumerateArray()
+            .Select(s => string.Join("/", s.GetProperty("date"), s.GetProperty("type"), s.GetProperty("distanceKm")));
+        Sessions(saved.GetProperty("plan")).ToArray().ShouldBe(Sessions(original).ToArray());
+        (await client.PostAsJsonAsync(apply, answer)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task A_version_3_marathon_is_offered_race_pace_long_runs_week_by_week_and_changes_only_when_accepted()
+    {
+        var (client, plan, original) = await SavedTenK(new()
+        {
+            ["raceName"] = "Synthetic Marathon",
+            ["distanceKm"] = 42.195,
+            ["raceDate"] = "2027-02-28",
+            ["goalTime"] = "03:59:00",
+            ["runDays"] = new[] { "Tuesday", "Wednesday", "Thursday", "Saturday", "Sunday" },
+            ["longRunDay"] = "Sunday",
+            ["currentWeeklyKm"] = 40,
+            ["planFrom"] = "2026-10-08",
+            ["version"] = TrainingPlanGenerator.SizedVersion,
+        });
+        var path = $"/api/v1/me/plans/{plan}";
+        static JsonElement[] Weeks(JsonElement p) => [.. p.GetProperty("weeks").EnumerateArray()];
+        static string[] Sessions(JsonElement week) => [.. week.GetProperty("sessions").EnumerateArray()
+            .Select(s => $"{s.GetProperty("date")} {s.GetProperty("title")} {s.GetProperty("distanceKm")} {s.GetProperty("detail")}")];
+        static string[] AllSessions(JsonElement p) => [.. Weeks(p).SelectMany(Sessions)];
+        static int VersionOf(JsonElement dto) => dto.GetProperty("inputs").GetProperty("version").GetInt32();
+        const string blocks = "3 × 4 km at goal pace";
+        await CheckInWeekOne(client, plan, original, 3);
+
+        var preview = await Json(await client.GetAsync(Url($"{path}/coach/proposal?recovery=Ready&includeUpgrade=true")));
+
+        // The offer: every week in view, some of them different, and the race-pace blocks written out.
+        preview.GetProperty("upgradeFrom").GetInt32().ShouldBe(TrainingPlanGenerator.SizedVersion);
+        var proposed = preview.GetProperty("proposed").GetProperty("plan");
+        Weeks(proposed).Length.ShouldBe(Weeks(original).Length);
+        Weeks(proposed).Zip(Weeks(original)).Count(pair => !Sessions(pair.First).SequenceEqual(Sessions(pair.Second))).ShouldBeGreaterThan(4);
+        AllSessions(original).ShouldNotContain(s => s.Contains(blocks));
+        AllSessions(proposed).ShouldContain(s => s.Contains(blocks));
+
+        // Looking, or saying no, changes nothing.
+        var answer = new { token = preview.GetProperty("token").GetString(), recovery = "Ready", includeUpgrade = true };
+        (await client.PostAsJsonAsync(Url($"{path}/coach/decline"), answer)).EnsureSuccessStatusCode();
+        var kept = await Json(await client.GetAsync(Url(path)));
+        VersionOf(kept).ShouldBe(TrainingPlanGenerator.SizedVersion);
+        AllSessions(kept.GetProperty("plan")).ShouldBe(AllSessions(original));
+
+        // Accepting moves the weeks ahead, and never the one already run.
+        (await client.PostAsJsonAsync(Url($"{path}/coach/apply"), answer)).EnsureSuccessStatusCode();
+        var saved = await Json(await client.GetAsync(Url(path)));
+        VersionOf(saved).ShouldBe(TrainingPlanGenerator.LatestVersion);
+        Sessions(Weeks(saved.GetProperty("plan"))[0]).ShouldBe(Sessions(Weeks(original)[0]));
+        AllSessions(saved.GetProperty("plan")).ShouldBe(AllSessions(proposed));
+    }
+
+    [Theory]
+    [InlineData("2027-02-28", true)]
+    // Twelve weeks out this plan would open with 2 × 4 km at goal pace, and nothing in one week's running shows they're ready.
+    [InlineData("2026-12-27", false)]
+    public async Task An_update_that_opens_with_too_much_race_pace_waits_for_proof(string raceDate, bool offered)
+    {
+        var (client, plan, original) = await SavedTenK(new()
+        {
+            ["raceName"] = "Synthetic Marathon",
+            ["distanceKm"] = 42.195,
+            ["raceDate"] = raceDate,
+            ["goalTime"] = "03:29:00",
+            ["runDays"] = new[] { "Tuesday", "Wednesday", "Thursday", "Saturday", "Sunday" },
+            ["longRunDay"] = "Sunday",
+            ["currentWeeklyKm"] = 50,
+            ["planFrom"] = "2026-10-08",
+            ["version"] = TrainingPlanGenerator.SizedVersion,
+        });
+        await CheckInWeekOne(client, plan, original, 3);
+
+        var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal?recovery=Ready&includeUpgrade=true")));
+
+        (preview.TryGetProperty("upgradeFrom", out var version) && version.ValueKind != JsonValueKind.Null).ShouldBe(offered);
+    }
+
+    [Theory]
+    [InlineData(TrainingPlanGenerator.LatestVersion)]
+    // Version 4 changed marathons only, so a version 3 10K has nothing new to be offered.
+    [InlineData(TrainingPlanGenerator.SizedVersion)]
+    public async Task A_plan_the_latest_engine_wouldnt_change_stays_on_the_normal_weekly_review(int engine)
+    {
+        var inputs = TenK();
+        inputs["version"] = engine;
+        var (client, plan, original) = await SavedTenK(inputs);
+        await CheckInWeekOne(client, plan, original, 3);
+        var preview = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/coach/proposal?recovery=Ready&includeUpgrade=true")));
+        preview.GetProperty("canApply").GetBoolean().ShouldBeTrue();
+        (preview.TryGetProperty("upgradeFrom", out var version) && version.ValueKind != JsonValueKind.Null).ShouldBeFalse();
     }
 
     private static async Task<JsonElement> AcceptCoaching(HttpClient client, Guid plan)

@@ -53,8 +53,8 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
 
     [HttpGet("{id:guid}/coach/proposal")]
     [ProducesResponseType<CoachingProposalDto>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> ReviewCoaching(Guid id, CancellationToken cancellationToken, [FromQuery] RecoveryReadiness recovery = RecoveryReadiness.NotReported) =>
-        Ok(await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: recovery), cancellationToken));
+    public async Task<IActionResult> ReviewCoaching(Guid id, CancellationToken cancellationToken, [FromQuery] RecoveryReadiness recovery = RecoveryReadiness.NotReported, [FromQuery] bool includeUpgrade = false) =>
+        Ok(await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: recovery, IncludeUpgrade: includeUpgrade), cancellationToken));
 
     [HttpPost("{id:guid}/coach/focus")]
     [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
@@ -64,7 +64,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(focus);
-        var preview = await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: request.Recovery), cancellationToken);
+        var preview = await dispatcher.Send(new ReviewCoachingCommand(id, Recovery: request.Recovery, IncludeUpgrade: request.IncludeUpgrade), cancellationToken);
         if (!preview.CanApply || preview.UnsupportedReason is not null || preview.Token != request.Token)
         {
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "Review your latest week first.");
@@ -79,7 +79,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> ApplyCoaching(Guid id, [FromBody] ApplyCoachingRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Ok(await dispatcher.Send(new ReviewCoachingCommand(id, request.Token, request.Recovery), cancellationToken));
+        return Ok(await dispatcher.Send(new ReviewCoachingCommand(id, request.Token, request.Recovery, IncludeUpgrade: request.IncludeUpgrade), cancellationToken));
     }
 
     /// <summary>Declines the reviewed suggestion: the plan stays as it is, and the answer is kept in the coaching history.</summary>
@@ -89,7 +89,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> DeclineCoaching(Guid id, [FromBody] ApplyCoachingRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Ok(await dispatcher.Send(new ReviewCoachingCommand(id, request.Token, request.Recovery, Decline: true), cancellationToken));
+        return Ok(await dispatcher.Send(new ReviewCoachingCommand(id, request.Token, request.Recovery, Decline: true, IncludeUpgrade: request.IncludeUpgrade), cancellationToken));
     }
 
     /// <summary>The goal the rules suggest, faster or slower, with the plan it would give. Nothing changes.</summary>
@@ -153,6 +153,30 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await dispatcher.Send(new GetSyncedCompletionsQuery(id), cancellationToken));
+    }
+
+    /// <summary>
+    /// The race time the runner's recent hard efforts point to, found in their recordings without marking a run as a race.
+    /// Worked out on each read and never stored. It changes nothing in the plan.
+    /// </summary>
+    [HttpGet("{id:guid}/outlook")]
+    [ProducesResponseType<PerformanceOutlookDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Outlook(Guid id, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new GetPerformanceOutlookQuery(id), cancellationToken));
+    }
+
+    /// <summary>Saves the finish the runner dreams of with their plan, on every device; null clears it. Training doesn't change.</summary>
+    [HttpPut("{id:guid}/race-aim")]
+    [ProducesResponseType<RaceAimDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetRaceAim(Guid id, [FromBody] RaceAimDto request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim), cancellationToken));
     }
 
     /// <summary>Previews what a situation (a missed run, a short day, travel, illness, moving the long run) would change.</summary>
@@ -303,7 +327,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
 /// <param name="RecentWeeklyKm">What the runner ran last week. Required when they're behind.</param>
 public sealed record ReplanRequest(DateOnly ReplanFrom, Setback Setback, double? RecentWeeklyKm);
 
-public sealed record ApplyCoachingRequest([Required, StringLength(64, MinimumLength = 64)] string Token, RecoveryReadiness Recovery = RecoveryReadiness.NotReported);
+public sealed record ApplyCoachingRequest([Required, StringLength(64, MinimumLength = 64)] string Token, RecoveryReadiness Recovery = RecoveryReadiness.NotReported, bool IncludeUpgrade = false);
 
 public sealed record ApplyGoalRequest([Required, StringLength(64, MinimumLength = 64)] string Token);
 

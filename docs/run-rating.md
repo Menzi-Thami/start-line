@@ -28,3 +28,6 @@ A time trial that beats its target is good, not "too fast". Warm-ups, recoveries
 Missing evidence is left out, never marked down, and distance alone doesn't make a rating. Heart rate is only checked with the
 runner's consent and a max heart rate they set themselves; the card offers to add one. The technical detail (completion,
 execution, confidence) is folded under "How this is worked out".
+
+Races have their own [race review](run-analysis.md) instead of a rating. The words never offer a reason (heat, hills, tired legs)
+that the run’s own data doesn’t show.

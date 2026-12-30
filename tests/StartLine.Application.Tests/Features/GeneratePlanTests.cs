@@ -308,7 +308,7 @@ public sealed class GeneratePlanTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(4)]
+    [InlineData(TrainingPlanGenerator.LatestVersion + 1)]
     public void An_unknown_generator_version_is_rejected(int version) =>
         Validator().Validate(CustomRace() with { Version = version }).Errors.ShouldHaveSingleItem().PropertyName.ShouldBe("Version");
 

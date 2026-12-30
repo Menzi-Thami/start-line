@@ -9,8 +9,9 @@ public sealed record WeeklyReviewFacts(PlanWeek Target, PlanWeek Reviewed, Recov
 /// <summary>What the coach needs to know to choose the week's distance and long run. Without it, both stay as written.</summary>
 /// <param name="MostKm">The biggest week this race usually needs from this runner: distance never steps up past it.</param>
 /// <param name="RanKm">What they ran last week, and the week before: null when any of it is unknown.</param>
+/// <param name="RacePaceNext">The long run after this one has the plan's race-pace blocks, so this one stays easy.</param>
 public sealed record ProgressFacts(DistanceCategory Category, DateOnly RaceDate, double MostKm, EnduranceStatus Durability, double? RanKm = null, double? RanKmBefore = null,
-    Experience Experience = Experience.Regular);
+    Experience Experience = Experience.Regular, bool RacePaceNext = false);
 
 /// <summary>The one part of training a strong runner's week steps up in. Never two at once.</summary>
 public enum StepUp { None, Distance, LongRun, Workout }
@@ -109,7 +110,7 @@ public static class WeeklyReview
         var lastWasQuality = evidence.Any(e => WeeklyAssessments.IsLong(e.ActualType) && e.ActualType != SessionType.LongRun);
         var possible = new List<StepUp>(3);
         if (km is not null) possible.Add(StepUp.Distance);
-        if (!volumeGrows && LongRunChoice.MayStepUp(LongRunOf(target), info.Durability, lastWasQuality)) possible.Add(StepUp.LongRun);
+        if (!volumeGrows && !info.RacePaceNext && LongRunChoice.MayStepUp(LongRunOf(target), info.Durability, lastWasQuality)) possible.Add(StepUp.LongRun);
         if (!volumeGrows) possible.Insert(Durability.Matters(info.Category) ? possible.Count : 0, StepUp.Workout);
 
         var last = previous.LastOrDefault(c => c.WeekStart < candidate.WeekStart && !StrongWeeks.IsLighterWeek(c));

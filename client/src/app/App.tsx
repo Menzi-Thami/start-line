@@ -1382,7 +1382,8 @@ export function App() {
                   apply: async (proposalToken, recovery) => {
                     const token = await auth.getToken(); if (!token) throw new Error('Sign in again to update your training.')
                     const result = await api.me.applyCoaching(token, savedOnScreen, proposalToken, recovery)
-                    setPlan({ ...plan, plan: result.proposed.plan })
+                    if (result.upgradeFrom != null) showSaved(result.proposed)
+                    else setPlan({ ...plan, plan: result.proposed.plan })
                     setCoachNotes({ planId: savedOnScreen, notes: result.proposed.coaching ?? [] })
                   },
                   decline: async (proposalToken, recovery) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to answer the review.'); await api.me.declineCoaching(token, savedOnScreen, proposalToken, recovery) },

@@ -54,7 +54,7 @@ test.describe('network failure recovery', () => {
     await expect(page.getByRole('heading', { name: raceName, exact: true })).toBeVisible()
     expect(requests).toHaveLength(2)
     expect(requests[1]).toEqual(requests[0])
-    expect(requests[1]).toMatchObject({ raceName, raceDate, distanceKm: 15.75, version: 3 })
+    expect(requests[1]).toMatchObject({ raceName, raceDate, distanceKm: 15.75, version: 4 })
     expect(requests[1].raceSlug).toBeNull()
     let query = new URL(page.url()).searchParams
     expect(query.get('km')).toBe('15.75')
@@ -73,7 +73,7 @@ test.describe('network failure recovery', () => {
     await expect(page.getByRole('heading', { name: raceName, exact: true })).toBeVisible()
     query = new URL(page.url()).searchParams
     expect(query.get('km')).toBe('15.76')
-    expect(requests.at(-1)).toMatchObject({ raceName, raceDate, distanceKm: 15.76, version: 3 })
+    expect(requests.at(-1)).toMatchObject({ raceName, raceDate, distanceKm: 15.76, version: 4 })
   })
 
   test('manual entry remains available when the catalogue fails and can return to catalogue browsing @phone', async ({ page }) => {

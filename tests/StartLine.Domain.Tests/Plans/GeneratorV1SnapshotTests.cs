@@ -51,7 +51,8 @@ public sealed class GeneratorV1SnapshotTests
         runWalk.ShouldSerialize = (_, value) => value is not null;
     }
 
-    private static readonly Dictionary<string, PlanParameters> Cases = new()
+    // Also the start of the version 2 and 3 snapshots (GeneratorFrozenSnapshotTests).
+    internal static readonly Dictionary<string, PlanParameters> Cases = new()
     {
         ["5k-new-3-days"] = new(Distance.FiveK, TimeSpan.FromMinutes(32), new DateOnly(2027, 1, 10), Today, ThreeDays, DayOfWeek.Sunday, null, Experience.New),
         ["5k-regular-5-days"] = new(Distance.FiveK, TimeSpan.FromMinutes(22), new DateOnly(2027, 1, 10), Today, FiveDays, DayOfWeek.Sunday, 30),

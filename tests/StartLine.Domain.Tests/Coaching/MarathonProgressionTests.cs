@@ -9,6 +9,38 @@ namespace StartLine.Domain.Tests.Coaching;
 public class MarathonProgressionTests
 {
     [Fact]
+    public void Choosing_sub_340_retargets_only_future_unprotected_marathon_work()
+    {
+        var today = new DateOnly(2027, 1, 4);
+        var target = TimeSpan.FromMinutes(239);
+        var raceDate = today.AddDays(56);
+        PrivateSession Run(int days, SessionType type, double km, PaceZone zone) =>
+            new(Guid.NewGuid(), today.AddDays(days), type, "Run", 4, zone,
+                [new PrivateStep(StepKind.Run, km, null, zone, 340, 345, "steady", 1, [])]);
+        var past = Run(-1, SessionType.RacePace, 6, PaceZone.Race);
+        var easy = Run(2, SessionType.Easy, 8, PaceZone.Easy);
+        var workout = Run(6, SessionType.LongRunRacePace, 22, PaceZone.Race);
+        var moved = Run(10, SessionType.RacePace, 8, PaceZone.Race);
+        var race = Run(56, SessionType.Race, 42.195, PaceZone.Race);
+        var plan = new PrivatePrescription(1, [past, easy, workout, moved, race], [new PrivatePace(PaceZone.Race, 340, 345)]);
+        var inputs = new SavedPlanInputs(null, "Marathon", 42.195, raceDate, target, [DayOfWeek.Sunday],
+            DayOfWeek.Sunday, 45, default, [], today.AddDays(-7));
+        var saved = SavedPlan.CreatePrivate(Guid.NewGuid(), "Marathon", inputs, plan);
+        saved.SetRaceAim(TimeSpan.FromMinutes(220));
+        var blocked = new HashSet<DateOnly> { moved.Date };
+        saved.TrainForRaceAim(target, today, blocked);
+        saved.Inputs.GoalTime.ShouldBe(TimeSpan.FromSeconds(13199));
+        var updated = saved.Prescription.ShouldNotBeNull();
+        updated.Sessions[0].ShouldBe(past);
+        updated.Sessions[1].ShouldBe(easy);
+        updated.Sessions[2].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
+        updated.Sessions[2].DistanceKm.ShouldBe(22);
+        updated.Sessions[3].ShouldBe(moved);
+        updated.Sessions[4].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
+        Should.Throw<DomainException>(() => saved.TrainForRaceAim(target, today, blocked));
+    }
+
+    [Fact]
     public void Marathon_build_needs_two_good_weeks_and_uses_one_change_at_a_time()
     {
         var monday = new DateOnly(2027, 1, 4);

@@ -322,8 +322,8 @@ export const api = {
     /** Where the runner stands now, from the runs held today. Never kept: a synced run lapses after 7 days. */
     outlook: (token: string, id: string) => request<PerformanceOutlook>(`/api/v1/me/plans/${encodeURIComponent(id)}/outlook`, { cache: 'no-store' }, token),
     /** Saves the finish the runner dreams of with their plan; null clears it. Training stays the same. */
-    setRaceAim: (token: string, id: string, aim: string | null) =>
-      request<{ aim: string | null }>(`/api/v1/me/plans/${encodeURIComponent(id)}/race-aim`, { method: 'PUT', body: JSON.stringify({ aim }) }, token),
+    setRaceAim: (token: string, id: string, aim: string | null, trainFrom?: string) =>
+      request<{ aim: string | null }>(`/api/v1/me/plans/${encodeURIComponent(id)}/race-aim`, { method: 'PUT', body: JSON.stringify({ aim, trainFrom }) }, token),
     /** Planned sessions a held Strava run completes, worked out on each read and never stored. */
     stravaCompletions: (token: string, id: string) => request<SyncedCompletion[]>(`/api/v1/me/plans/${encodeURIComponent(id)}/strava-completions`, { cache: 'no-store' }, token),
     /** The runner's daily readiness check-ins, newest first (today and up to 13 days before). */

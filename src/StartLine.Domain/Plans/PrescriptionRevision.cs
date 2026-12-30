@@ -106,7 +106,7 @@ public static partial class PrescriptionRevision
             {
                 Paces = [.. plan.Paces.Select(p => p.Zone == PaceZone.Race ? new PrivatePace(PaceZone.Race, pace, pace + 5) : p)],
                 Sessions = [.. plan.Sessions.Select(s => s.Date > today && !blocked.Contains(s.Date)
-                    && s.Type is SessionType.Race or SessionType.LongRunRacePace && !s.IsTimeTrial
+                    && s.Type is SessionType.Race or SessionType.LongRunRacePace or SessionType.RacePace && !s.IsTimeTrial
                     ? s with { Steps = [.. s.Steps.Select(AtGoal)] } : s)],
             };
         }

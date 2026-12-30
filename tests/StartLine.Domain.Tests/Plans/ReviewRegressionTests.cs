@@ -67,3 +67,8 @@ public sealed class ReviewRegressionV4Tests : ReviewRegressionTests
 {
     protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }
+
+public sealed class ReviewRegressionV5Tests : ReviewRegressionTests
+{
+    protected override int Version => TrainingPlanGenerator.LevelsVersion;
+}

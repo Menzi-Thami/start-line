@@ -93,7 +93,13 @@ public static partial class TrainingPlanGenerator
         var originalPeakKm = original.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak).Max(w => w.PlannedKm);
         var peakKm = building == 0 ? restartKm : Math.Max(restartKm, Math.Min(originalPeakKm, ReachableKm(restartKm, building, shape)));
         var volumes = Ramp(restartKm, peakKm, building, shape);
-        var longRuns = LongRunTrack(p, profile, workoutsFor(restart), shape, volumes, i => IsCutback(i, building, shape));
+        // Version 5's long run restarts from the last full one, by the same share as the week.
+        var lastLongKm = LastFullLongRunKm(original, replanWeek);
+        var restartLongKm = lastLongKm * (replan.Setback == Setback.Behind ? Math.Min(1, restartKm / BaselineKm(original, replanWeek)) : RestartShare(replan.Setback));
+        var levelWeeks = HasLevels(p) ? new LevelWeeks(p, profile, workoutsFor, layout, restartKm, restartLongKm, lastLongKm) : null;
+        var longRuns = HasLevels(p)
+            ? LevelLongRunTrack(p, profile, workoutsFor(restart), volumes, i => IsCutback(i, building, shape), restartLongKm)
+            : LongRunTrack(p, profile, workoutsFor(restart), shape, volumes, i => IsCutback(i, building, shape));
         var taperFactors = TaperFactors(original.Weeks.Count(w => w.Phase == TrainingPhase.Taper));
         var easyOnly = EasyOnlyWeeks(replan.Setback);
         var racePaceSteps = RacePaceSteps(p, profile, [.. ahead.Take(building).Select(w => (w.StartDate, w.Phase))], i => i < easyOnly || IsCutback(i, building, shape));
@@ -105,13 +111,20 @@ public static partial class TrainingPlanGenerator
             var week = ahead[i];
             var (index, length) = PhasePosition(original, week);
             var context = week.Phase == TrainingPhase.Taper
-                ? new WeekContext(week.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * taperFactors[index], TrainingPhase.Taper, index, 0,
+                ? new WeekContext(week.StartDate, TaperFrom() * taperFactors[index], TrainingPhase.Taper, index, 0,
                     IsCutback: false, IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true)
                 : new WeekContext(week.StartDate, volumes[i], week.Phase, index, length <= 1 ? 1 : index / (double)(length - 1),
                     IsCutback(i, building, shape), IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true, LongRunKm: longRuns?[i],
                     RacePaceStep: racePaceSteps[i]);
             // The coach's calls still apply on top of the rebuild, and every rebuilt week is held to the 10% limit. A
             // version 2 rebuild that still can't fit lets the long run's track give way to the week as a last resort.
+            if (levelWeeks is not null)
+            {
+                var (built, runs) = levelWeeks.Build(context);
+                weeks.Add(new PlanWeek(week.Number, week.StartDate, week.Phase, built.IsCutback, runs, IsReplanned: true));
+                continue;
+            }
+
             var call = CallFor(p, week.StartDate);
             context = mileage.Apply(context, call, ref lastFullWeekKm);
             context = Coached(context, call, lastFullWeekKm);
@@ -128,7 +141,7 @@ public static partial class TrainingPlanGenerator
 
         var raceWeek = ahead[^1];
         weeks.Add(new PlanWeek(raceWeek.Number, raceWeek.StartDate, TrainingPhase.RaceWeek, false,
-            RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * profile.RaceWeekFactor), IsReplanned: true));
+            RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, TaperFrom() * profile.RaceWeekFactor), IsReplanned: true));
 
         // The other warnings describe the plan as first built, not the rebuild.
         var warnings = original.Warnings.Where(w => w.Code == "back-to-back").ToList();
@@ -150,6 +163,15 @@ public static partial class TrainingPlanGenerator
         }
 
         return original with { Weeks = weeks, Warnings = warnings, Replan = replan, SuggestedGoal = suggested };
+
+        double TaperFrom() => levelWeeks?.TaperFrom(peakKm) ?? mileage.TaperFrom(peakKm, lastFullWeekKm);
+    }
+
+    /// <summary>The longer long run of the two weeks before the replan week, as one may be a cutback.</summary>
+    private static double LastFullLongRunKm(TrainingPlan original, DateOnly replanWeek)
+    {
+        var before = original.Weeks.Where(w => w.StartDate < replanWeek).TakeLast(2).ToList();
+        return before.Count > 0 ? before.Max(LongestIn) : LongestIn(original.Weeks[0]);
     }
 
     /// <summary>What the runner had built up to: the bigger of the two weeks before the replan week, as one may be a cutback.</summary>

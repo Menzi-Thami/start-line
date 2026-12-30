@@ -22,8 +22,11 @@ public static partial class TrainingPlanGenerator
     /// <summary>On top of version 3: a marathon's long runs carry race-pace blocks sized to the runner. Other distances are the same.</summary>
     public const int RacePaceLongRunsVersion = 4;
 
+    /// <summary>The runner chooses Easy, Medium or Hard, and the long run and everyday runs grow on tracks of their own.</summary>
+    public const int LevelsVersion = 5;
+
     /// <summary>The version every new plan is built with. Rules check the version that brought them, never this.</summary>
-    public const int LatestVersion = RacePaceLongRunsVersion;
+    public const int LatestVersion = LevelsVersion;
 
     // Version 3: the long run a half or a marathon should reach at its peak, as the classic plans agree (Pfitzinger,
     // Higdon, Hansons): about 16 km and 26 km. Still never past the time cap or half the week.

@@ -104,7 +104,7 @@ public static class RemainingWeek
                 // An exact change keeps the run what it was: a long run stays a long run, with its run/walk, at its new distance.
                 if (revision is { EasyFastestSecondsPerKm: { } keptFast, EasySlowestSecondsPerKm: { } keptSlow })
                     paces[SessionAdjuster.ZoneOf(kept)] = new(Pace.FromSecondsPerKilometre(keptFast), Pace.FromSecondsPerKilometre(keptSlow));
-                var builder = new WorkoutBuilder(plan.Category, paces, plan.RaceDistance, runWalk: session.RunWalk is not null);
+                var builder = new WorkoutBuilder(plan.Category, paces, plan.RaceDistance, runWalk: session.RunWalk is not null, recoveryMaxKm: Math.Max(WorkoutBuilder.UsualRecoveryMaxKm, session.DistanceKm));
                 return new[]
                 {
                     kept switch

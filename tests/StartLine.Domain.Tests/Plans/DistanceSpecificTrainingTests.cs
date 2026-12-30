@@ -130,3 +130,8 @@ public sealed class DistanceSpecificTrainingV4Tests : DistanceSpecificTrainingTe
 {
     protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }
+
+public sealed class DistanceSpecificTrainingV5Tests : DistanceSpecificTrainingTests
+{
+    protected override int Version => TrainingPlanGenerator.LevelsVersion;
+}

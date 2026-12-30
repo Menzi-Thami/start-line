@@ -30,17 +30,14 @@ public static partial class TrainingPlanGenerator
         var profile = PlanProfile.For(parameters.RaceDistance);
         var shape = PlanShape.For(parameters, profile);
         var paces = TrainingPaces.FromGoal(parameters.RaceDistance, parameters.GoalTime);
-        var workouts = new WorkoutBuilder(profile.Category, paces, parameters.RaceDistance, RunWalkRules.IsOn(parameters, profile.Category));
+        var workouts = new WorkoutBuilder(profile.Category, paces, parameters.RaceDistance, RunWalkRules.IsOn(parameters, profile.Category), LevelRecoveryMaxKm(parameters));
         var layout = WeekLayout.For(parameters.RunDays, parameters.LongRunDay);
 
         // A replan rebuilds on top of the plan as first built, so that plan is always generated first. Both use the
         // plan's own version, so a replan never changes the plan's shape.
         var workoutsFor = WorkoutsByWeek(parameters, profile, workouts);
         var original = Fresh(parameters, profile, shape, paces, workoutsFor, layout);
-        var plan = parameters.Replan is { } replan
-            ? Replanned(parameters, replan, original, profile, shape, workoutsFor, layout)
-            : original;
-        return WithFitness(parameters, profile, plan);
+        return WithFitness(parameters, profile, WithChanges(parameters, original, profile, shape, workoutsFor, layout));
     }
 
     private static TrainingPlan Fresh(
@@ -105,7 +102,9 @@ public static partial class TrainingPlanGenerator
         var phases = AllocatePhases(trainingWeeks, parameters.Experience);
         shape = shape with { Cutbacks = CutbacksAround(parameters, startDate, trainingWeeks, shape) };
         var volumes = PlanVolumes(parameters, profile, shape, phases, warnings);
-        var longRuns = LongRunTrack(parameters, profile, workoutsFor(startDate), shape, volumes, i => IsCutback(i, trainingWeeks, shape));
+        var longRuns = HasLevels(parameters)
+            ? LevelLongRunTrack(parameters, profile, workoutsFor(startDate), volumes, i => IsCutback(i, trainingWeeks, shape))
+            : LongRunTrack(parameters, profile, workoutsFor(startDate), shape, volumes, i => IsCutback(i, trainingWeeks, shape));
         var racePaceSteps = RacePaceSteps(parameters, profile, [.. phases.Select((phase, i) => (startDate.AddDays(7 * i), phase.Phase))], i => IsCutback(i, trainingWeeks, shape));
 
         var weeks = new List<PlanWeek>(weekCount);
@@ -113,9 +112,16 @@ public static partial class TrainingPlanGenerator
         // is now. A version 1 plan is only fitted from the coach's first call on, and not at all before it.
         var lastFullWeekKm = shape.LimitsRealGrowth && trainingWeeks > 0 ? volumes[0] : double.MaxValue;
         var mileage = new CoachedMileage(UsualPeakKm(parameters, profile));
+        var levelWeeks = HasLevels(parameters) ? new LevelWeeks(parameters, profile, workoutsFor, layout, lastFullWeekKm) : null;
         PlanWeek Built(int number, WeekContext week, bool limitsRealGrowth = false)
         {
             List<PlannedSession> sessions;
+            if (levelWeeks is not null)
+            {
+                (week, sessions) = levelWeeks.Build(week);
+                return new PlanWeek(number, week.Start, week.Phase, week.IsCutback, sessions);
+            }
+
             if (limitsRealGrowth)
             {
                 // A target the runs can't add up to (the long and easy runs have caps) starts at the limit, not above it.
@@ -167,7 +173,7 @@ public static partial class TrainingPlanGenerator
                 shape.LimitsRealGrowth));
         }
 
-        var peakKm = mileage.TaperFrom(volumes.Max(), lastFullWeekKm);
+        var peakKm = levelWeeks?.TaperFrom(volumes.Max()) ?? mileage.TaperFrom(volumes.Max(), lastFullWeekKm);
         var taperFactors = TaperFactors(taperWeeks - 1);
         for (var t = 0; t < taperFactors.Length; t++)
         {
@@ -177,6 +183,8 @@ public static partial class TrainingPlanGenerator
 
         weeks.Add(new PlanWeek(weekCount, raceWeekStart, TrainingPhase.RaceWeek, false,
             RaceWeek(parameters, profile, workoutsFor(raceWeekStart), layout, raceWeekStart, peakKm * profile.RaceWeekFactor)));
+
+        warnings.AddRange(LevelWarnings(parameters, profile, workoutsFor(startDate), weeks, warnings.Any(w => w.Code == "low-volume")));
 
         // A start mid-week: the first week keeps only the runs from that day on, and the plan starts that day. (A start
         // moved later by the cap on plan length starts on its Monday instead.)
@@ -204,9 +212,9 @@ public static partial class TrainingPlanGenerator
                 var weekStart = foundationStart.AddDays(index * 7);
                 var builder = workoutsFor(weekStart);
                 var longKm = WorkoutBuilder.Round(Math.Max(MinLongRunKm,
-                    Math.Min(LongRunCapKm(parameters, profile, builder), baselineKm * 0.35)));
-                var easyKm = WorkoutBuilder.Round(Math.Clamp(
-                    (baselineKm - longKm) / (parameters.RunsPerWeek - 1), MinRunKm, MaxEasyRunKm));
+                    Math.Min(LongRunCapKm(parameters, profile, builder), longRuns is { Length: > 0 } && HasLevels(parameters) ? Math.Min(longRuns[0], baselineKm / 2) : baselineKm * 0.35)));
+                var easyKm = WorkoutBuilder.Round(Math.Clamp((baselineKm - longKm) / (parameters.RunsPerWeek - 1), MinRunKm,
+                    HasLevels(parameters) ? Math.Max(DistanceRulesFor(parameters.Level).EasyMaxKm, UsualRunKm(parameters) ?? 0) : MaxEasyRunKm));
                 var sessions = layout.Days.Select(day =>
                 {
                     var date = weekStart.AddDays(day.DayIndex);
@@ -249,6 +257,8 @@ public static partial class TrainingPlanGenerator
     /// <param name="KeepsFirstHardSession">Fitting to volume gives up the second hard session, never the first.</param>
     /// <param name="LongRunFitsWeek">The long run's track gives way to the week: at most half its target.</param>
     /// <param name="LongRun">The coach's format for the long run. Null: the one its phase gives it.</param>
+    /// <param name="EverydayKm">A daily runner's usual run, which this week's runs don't go under (generator v5).</param>
+    /// <param name="HardTurn">How many weeks of this phase have had just one midweek hard session so far, so its kinds take turns (generator v5).</param>
     /// <param name="RacePaceStep">How far up the race-pace ladder the long run is (generator v4). Null: not a race-pace week.</param>
     private sealed record WeekContext(
         DateOnly Start,
@@ -265,7 +275,9 @@ public static partial class TrainingPlanGenerator
         bool KeepsFirstHardSession = false,
         bool LongRunFitsWeek = false,
         LongRunFormat? LongRun = null,
-        int? RacePaceStep = null)
+        int? RacePaceStep = null,
+        double? EverydayKm = null,
+        int HardTurn = 0)
     {
         /// <summary>Lighter than usual: a cutback or a return week. Either way, no hard sessions.</summary>
         public bool IsEasier => IsCutback || EasyOnly;
@@ -334,6 +346,8 @@ public static partial class TrainingPlanGenerator
             throw new DomainException("Unknown plan version.");
         }
 
+        ValidateLevels(p);
+
         if (p.Replan is { } replan)
         {
             ValidateReplan(p, replan);
@@ -389,7 +403,13 @@ public static partial class TrainingPlanGenerator
         List<PlanWarning> warnings)
     {
         var usualPeak = UsualPeakKm(p, profile);
+        var mostKm = MostWeekKm(p, profile);
         var startKm = p.CurrentWeeklyKm is > 0 ? p.CurrentWeeklyKm.Value : usualPeak * (p.Experience == Experience.New ? 0.45 : 0.6);
+        if (HasLevels(p) && p.CurrentWeeklyKm is not > 0)
+        {
+            startKm = Math.Min(startKm, mostKm * 0.6);
+        }
+
         startKm = Math.Max(startKm, p.RunsPerWeek * MinRunKm);
 
         var reachable = ReachableKm(startKm, phases.Length, shape);
@@ -399,8 +419,14 @@ public static partial class TrainingPlanGenerator
                 "Building safely from your current weekly distance won't reach the volume this race usually needs " +
                 "in the time available. More weeks or a more conservative goal would help."));
         }
+        else if (StaysLow(p, profile, startKm))
+        {
+            warnings.Add(new("low-volume",
+                $"An Easy plan builds to about {Whole(mostKm)} km a week, less than this race usually needs for your goal time. " +
+                "It can still get you round. Choose Medium if the time matters."));
+        }
 
-        return Ramp(startKm, Math.Max(startKm, Math.Min(usualPeak, reachable)), phases.Length, shape);
+        return Ramp(startKm, Math.Max(startKm, Math.Min(mostKm, reachable)), phases.Length, shape);
     }
 
     /// <summary>The peak week this race usually needs, for this many runs a week and this much experience.</summary>
@@ -705,7 +731,8 @@ public static partial class TrainingPlanGenerator
     /// an all-day effort.
     /// </summary>
     private static double LongRunCapKm(PlanParameters p, PlanProfile profile, WorkoutBuilder workouts) =>
-        Math.Max(MinLongRunKm, Math.Min(DistanceCapKm(p, profile), workouts.KmIn(PaceZone.LongRun, profile.LongRunCapTime)));
+        HasLevels(p) ? LevelLongRunCapKm(p, profile, workouts)
+            : Math.Max(MinLongRunKm, Math.Min(DistanceCapKm(p, profile), workouts.KmIn(PaceZone.LongRun, profile.LongRunCapTime)));
 
     // Version 3: an experienced marathoner may go to about 35 km, as Pfitzinger's plans do; still under the time cap and
     // half the week, so it only happens on real volume. Everyone else keeps the distance's usual cap.

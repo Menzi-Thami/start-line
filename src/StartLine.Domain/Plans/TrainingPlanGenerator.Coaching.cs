@@ -57,7 +57,7 @@ public static partial class TrainingPlanGenerator
 
             if (!built.TryGetValue(time, out var workouts))
             {
-                workouts = new WorkoutBuilder(profile.Category, PacesFor(p, time), p.RaceDistance, RunWalkRules.IsOn(p, profile.Category));
+                workouts = new WorkoutBuilder(profile.Category, PacesFor(p, time), p.RaceDistance, RunWalkRules.IsOn(p, profile.Category), LevelRecoveryMaxKm(p));
                 built[time] = workouts;
             }
 
@@ -169,14 +169,17 @@ public static partial class TrainingPlanGenerator
     private static List<PlannedSession> FittedWeek(
         PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, WeekLayout layout, ref WeekContext context, double lastFullWeekKm, bool hold = false)
     {
-        var sessions = TrainingWeek(p, profile, workouts, layout, context);
+        var sessions = AnyWeek(p, profile, workouts, layout, context);
         var limitKm = TenPercentLimitKm(p, lastFullWeekKm, hold);
         for (var tries = 0; tries < 80 && Kilometres(sessions) > limitKm; tries++)
         {
             context = context with { TargetKm = context.TargetKm - 0.25 };
-            sessions = TrainingWeek(p, profile, workouts, layout, context);
+            sessions = AnyWeek(p, profile, workouts, layout, context);
         }
 
         return sessions;
     }
+
+    private static List<PlannedSession> AnyWeek(PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, WeekLayout layout, WeekContext week) =>
+        HasLevels(p) ? LevelWeek(p, profile, workouts, layout, week) : TrainingWeek(p, profile, workouts, layout, week);
 }

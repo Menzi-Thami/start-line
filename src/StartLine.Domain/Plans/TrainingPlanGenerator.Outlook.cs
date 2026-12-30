@@ -61,7 +61,7 @@ public static partial class TrainingPlanGenerator
                 $"You have {daysOff} {(daysOff == 1 ? "day" : "days")} off planned, so this looks at the training either side of {(daysOff == 1 ? "it" : "them")}."));
         }
 
-        reasons.Add(BuildReason(profile, peakKm, writtenPeakKm, usualPeakKm, adjusted, lowVolume));
+        reasons.Add(BuildReason(profile, peakKm, writtenPeakKm, usualPeakKm, adjusted, lowVolume, choseLess: StaysLow(p, profile, p.CurrentWeeklyKm ?? 0)));
 
         GoalVerdict verdict;
         TimeSpan? suggested = null;
@@ -286,10 +286,17 @@ public static partial class TrainingPlanGenerator
         return (GoalVerdict.AtRisk, realistic > p.GoalTime ? realistic : null);
     }
 
-    private static OutlookReason BuildReason(PlanProfile profile, double peakKm, double writtenPeakKm, double usualPeakKm, bool adjusted, bool lowVolume)
+    private static OutlookReason BuildReason(PlanProfile profile, double peakKm, double writtenPeakKm, double usualPeakKm, bool adjusted, bool lowVolume, bool choseLess)
     {
         var race = Label(profile.Category);
         var share = Percent(usualPeakKm <= 0 ? 1 : peakKm / usualPeakKm);
+        if (lowVolume && choseLess)
+        {
+            return new("build-thin",
+                $"Your Easy plan builds to {Km(peakKm)} a week, less than the {Km(usualPeakKm)} {WithArticle(race)} usually needs. " +
+                "It can still get you round; choose Medium if the time matters.");
+        }
+
         if (lowVolume)
         {
             return new("build-thin",

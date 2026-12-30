@@ -57,6 +57,22 @@ public enum Experience
     Experienced,
 }
 
+/// <summary>How much a plan asks of the runner (generator v5).</summary>
+public enum TrainingLevel
+{
+    Easy,
+    Medium,
+    Hard,
+}
+
+/// <summary>
+/// The runner made their plan easier or harder (generator v5): it's built at the new level from this Monday on, starting from
+/// the last full week before it. Both distances are the plan's own, never what was recorded.
+/// </summary>
+/// <param name="FromKm">The planned distance of the last full week before the change.</param>
+/// <param name="FromLongRunKm">That week's planned long run.</param>
+public sealed record PlanSwitch(DateOnly From, double FromKm, double FromLongRunKm);
+
 /// <param name="Steps">
 /// How to run it, step by step (warm-up, the work and its recoveries, cool-down), each with its pace for that week. Built
 /// from the same numbers as <see cref="Detail"/>, which stays as the summary.
@@ -138,6 +154,9 @@ public sealed record TrainingPlan(
 /// Mondays of weeks that are recovery weeks whatever the pattern says, because the runner is away. The count to the next one
 /// starts again after them. Version 3 plans and later only.
 /// </param>
+/// <param name="Level">How far the plan's distances grow. Version 5 plans and later only.</param>
+/// <param name="Workouts">How hard the hard sessions are, when it isn't the same as <paramref name="Level"/>. Version 5 plans and later only.</param>
+/// <param name="Switch">Where the plan became easier or harder. Version 5 plans and later only.</param>
 public sealed record PlanParameters(
     Distance RaceDistance,
     TimeSpan GoalTime,
@@ -154,7 +173,10 @@ public sealed record PlanParameters(
     DateOnly? StartOn = null,
     RunWalkMode RunWalk = RunWalkMode.Auto,
     TimeSpan? ReplanGoal = null,
-    IReadOnlyCollection<DateOnly>? RecoveryWeeks = null)
+    IReadOnlyCollection<DateOnly>? RecoveryWeeks = null,
+    TrainingLevel Level = TrainingLevel.Medium,
+    TrainingLevel? Workouts = null,
+    PlanSwitch? Switch = null)
 {
     public int RunsPerWeek => RunDays.Where(Enum.IsDefined).Distinct().Count();
 }

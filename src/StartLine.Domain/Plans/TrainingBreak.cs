@@ -326,7 +326,7 @@ public static class TrainingBreaks
         return [.. runs.Select(r => IsQuality(r.Now.Type) && keepHard ? r : (r.Written, Shorter(plan, r.Now, r.Now.DistanceKm * ratio, keepHard: false)))];
     }
 
-    private static WorkoutBuilder Workouts(TrainingPlan plan, PlannedSession s) => new(plan.Category, plan.Paces, plan.RaceDistance, runWalk: s.RunWalk is not null);
+    private static WorkoutBuilder Workouts(TrainingPlan plan, PlannedSession s) => new(plan.Category, plan.Paces, plan.RaceDistance, runWalk: s.RunWalk is not null, recoveryMaxKm: Math.Max(WorkoutBuilder.UsualRecoveryMaxKm, s.DistanceKm));
 
     private static double Rounded(double km, double most) => Math.Min(most, Math.Max(Math.Min(ShortestRunKm, most), Math.Floor(km * 2) / 2));
 

@@ -762,7 +762,7 @@ public sealed class EngineV5Tests
         ShouldHold(
             from race in Races.Skip(1).Take(4)
             from level in Levels
-            from runner in new[] { (3, 25.0), (4, 35.0), (5, 45.0), (7, 70.0) }
+            from runner in new[] { (3, 25.0), (4, 35.0), (5, 25.0), (5, 45.0), (7, 70.0) }
             let p = Runner(race.Km, race.Minutes, 14, runner.Item1, runner.Item2, level)
             let written = TrainingPlanGenerator.Generate(p)
             from day in new[] { 27, 40, 59 }
@@ -802,9 +802,64 @@ public sealed class EngineV5Tests
         var plan = TrainingPlanGenerator.WarnedAfterBreaks(written, laid);
 
         plan.Warnings.ShouldNotContain(w => w.Code == "long-run-time-limit" || w.Code == "level-not-reached" || w.Code == "long-run-share");
-        plan.Warnings.Single(w => w.Code == "break-cuts-build").Message.ShouldContain($"a biggest week of about {Math.Round(laid.Weeks.Where(IsBuilding).Max(w => w.PlannedKm))} km");
+        plan.Warnings.Single(w => w.Code == "break-cuts-build").Message.ShouldContain($"a biggest week of about {Math.Round(laid.Weeks.Where(w => IsBuilding(w) && w.StartDate >= Today.AddDays(80)).Max(w => w.PlannedKm))} km");
         TrainingPlanGenerator.WarnedAfterBreaks(written, written).ShouldBeSameAs(written);
     }
+
+    [Fact]
+    public void A_day_off_soon_after_a_break_costs_little_of_the_weeks_after_it() =>
+        ShouldHold(
+            from race in Races.Skip(1).Take(3)
+            from level in Levels
+            from runner in new[] { (3, 25.0), (5, 45.0), (7, 70.0) }
+            let written = TrainingPlanGenerator.Generate(Runner(race.Km, race.Minutes, 14, runner.Item1, runner.Item2, level))
+            from first in new[] { 5, 11, 21 }
+            from later in new[] { 8, 11, 16, 23 }
+            let gone = Today.AddDays(27)
+            let one = Off(gone, first)
+            let again = Off(one.Back.AddDays(later), 1)
+            where written.Weeks[0].StartDate.AddDays(7) <= gone && again.Back < written.Weeks.Last(IsBuilding).StartDate.AddDays(-14)
+            let without = TrainingBreaks.Apply(written, [one], growsFromReal: true)
+            let with = TrainingBreaks.Apply(written, [one, again], growsFromReal: true)
+            let most = without.Weeks.Where(IsBuilding).TakeLast(3).Max(w => w.PlannedKm)
+            let left = with.Weeks.Where(IsBuilding).TakeLast(3).Max(w => w.PlannedKm)
+            where left < most * 0.85
+            select $"{race.Km} km {level} {runner}, {first} days off, then one {later} days later: {left} km, {most} without it");
+
+    [Fact]
+    public void An_easier_week_after_a_break_is_easier_than_the_ones_since() =>
+        ShouldHold(
+            from race in Races.Skip(1).Take(4)
+            from level in Levels
+            from runner in new[] { (4, 30.0), (5, 25.0), (5, 45.0), (7, 70.0) }
+            from days in new[] { 5, 12, 21 }
+            let gone = Today.AddDays(24)
+            let written = TrainingPlanGenerator.Generate(Runner(race.Km, race.Minutes, 18, runner.Item1, runner.Item2, level))
+            where written.Weeks[0].StartDate.AddDays(7) <= gone
+            let plan = Away(written, gone, days, BreakReason.Holiday)
+            from week in plan.Weeks.Where(w => w.IsCutback && w.StartDate >= gone.AddDays(days))
+            let since = plan.Weeks.Where(w => w.StartDate >= gone.AddDays(days) && w.StartDate < week.StartDate).ToList()
+            // Three kilometres is as short as a run gets.
+            where since.Count > 0 && week.PlannedKm > since.Max(w => w.PlannedKm) * 0.9 && week.PlannedKm > runner.Item1 * 4 + 3
+            select $"{race.Km} km {level} {runner}, {days} days off: week {week.Number} is {week.PlannedKm}, {since.Max(w => w.PlannedKm)} before");
+
+    [Fact]
+    public void What_a_break_costs_is_told_from_the_weeks_after_it()
+    {
+        var written = TrainingPlanGenerator.Generate(Runner(42.195, 255, 18, 5, 45, TrainingLevel.Medium));
+        var back = Today.AddDays(93);
+        var laid = TrainingBreaks.Apply(written, [Off(back.AddDays(-11), 11)], growsFromReal: true);
+        var after = laid.Weeks.Where(w => IsBuilding(w) && w.StartDate >= back).ToList();
+        after.ShouldNotBeEmpty();
+        TrainingPlanGenerator.WarnedAfterBreaks(written, laid).Warnings.Single(w => w.Code == "break-cuts-build").Message
+            .ShouldContain($"a biggest week of about {Math.Round(after.Max(w => w.PlannedKm))} km");
+
+        var taper = written.Weeks.First(w => w.Phase == TrainingPhase.Taper).StartDate;
+        var late = TrainingBreaks.Apply(written, [Off(taper.AddDays(-21), 21)], growsFromReal: true);
+        TrainingPlanGenerator.WarnedAfterBreaks(written, late).Warnings.Single(w => w.Code == "break-cuts-build").Message.ShouldStartWith("There isn’t time to build again");
+    }
+
+    private static TrainingBreak Off(DateOnly from, int days) => new(Guid.NewGuid(), from, from.AddDays(days), BreakReason.Holiday, BreakActivity.Rest);
 
     private static TrainingPlan Away(TrainingPlan plan, DateOnly from, int days, BreakReason reason) =>
         TrainingBreaks.Apply(plan, [new TrainingBreak(new Guid(1, 0, 0, new byte[8]), from, from.AddDays(days), reason, BreakActivity.Rest)], growsFromReal: true);

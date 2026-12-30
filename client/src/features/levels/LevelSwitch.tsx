@@ -40,6 +40,8 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const [now, setNow] = useState<PlanLevel | null>(null)
   const [level, setLevel] = useState<TrainingLevel | null>(null)
   const [workouts, setWorkouts] = useState<TrainingLevel | null>(null)
+  // Workouts the runner picked here stay when they try another level; ones that came with the plan don't.
+  const [pickedWorkouts, setPickedWorkouts] = useState(false)
   const [workoutsOpen, setWorkoutsOpen] = useState(false)
   const [preview, setPreview] = useState<{ change: LevelRequest; result: LevelPreview } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -48,6 +50,9 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const working = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const choiceRef = useRef<HTMLDivElement>(null)
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+  const retryRef = useRef<HTMLButtonElement>(null)
+  // Set when what had the focus goes away: the next thing to act on or read takes it.
   const returning = useRef(false)
   // The page hands over fresh actions each time it draws; asking how hard the plan is belongs to opening this, not to that.
   const get = useRef(actions.get)
@@ -68,9 +73,14 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const token = preview?.result.token
   useEffect(() => {
     if (token) headingRef.current?.focus()
-    else if (returning.current) choiceRef.current?.querySelector<HTMLInputElement>('.level-card input:checked')?.focus()
-    returning.current = false
   }, [token])
+  useEffect(() => {
+    if (!returning.current || preview) return
+    const next = noticeRef.current ?? retryRef.current ?? choiceRef.current?.querySelector<HTMLInputElement>('.level-card input:checked')
+    if (!next) return
+    next.focus()
+    returning.current = false
+  }, [preview, now, error])
   const backToChoice = () => { returning.current = true; setPreview(null) }
 
   const run = useCallback(async (work: () => Promise<void>) => {
@@ -93,7 +103,7 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
   const workoutsOnCard = (of: TrainingLevel) => of === now?.level ? now.workouts : null
   const pickLevel = (picked: TrainingLevel) => {
     setLevel(picked)
-    setWorkouts(workoutsOnCard(picked))
+    if (!pickedWorkouts) setWorkouts(workoutsOnCard(picked))
     if (now?.workouts) setWorkoutsOpen(true)
   }
   const use = ({ change, result }: { change: LevelRequest; result: LevelPreview }) => run(async () => {
@@ -105,8 +115,9 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
       if (!held) throw e
       if (held.level !== change.level || workoutsFor(change.level, held.workouts) !== change.workouts) {
         // Without a fresh reading of the level the cards would be for the old plan, so the runner is asked to try again.
-        const found = await actions.get().catch((failure: unknown) => { setPreview(null); setNow(null); throw failure })
+        const found = await actions.get().catch((failure: unknown) => { backToChoice(); setNow(null); throw failure })
         setNow(found)
+        if (!found.canChange) { backToChoice(); throw e }
         if (found.workouts) setWorkoutsOpen(true)
         // The plan moved on since they looked: say so, and show what the change gives now. If it can't, back to the choice.
         if ((e as ApiError).status === 409) {
@@ -124,11 +135,18 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
     return (
       <div className="level-switch">
         {problem || <p className="field-help" role="status">Checking your plan…</p>}
-        {error && <div className="submit-row"><button type="button" className="button button-quiet" onClick={() => { setError(null); setAttempt((n) => n + 1) }}>Try again</button></div>}
+        {error && <div className="submit-row"><button ref={retryRef} type="button" className="button button-quiet" onClick={() => { returning.current = true; setError(null); setAttempt((n) => n + 1) }}>Try again</button></div>}
       </div>
     )
   }
-  if (!now.canChange) return <div className="level-switch"><p role="status">{now.whyNot ?? 'This plan can’t be made easier or harder now.'}</p></div>
+  if (!now.canChange) {
+    return (
+      <div className="level-switch">
+        {error && <p ref={noticeRef} tabIndex={-1} className="field-error" role="alert">{error} Your change wasn’t saved.</p>}
+        <p role="status">{now.whyNot ?? 'This plan can’t be made easier or harder now.'}</p>
+      </div>
+    )
+  }
 
   if (preview) {
     const { change, result } = preview
@@ -173,7 +191,7 @@ export function LevelSwitch({ plan, units, actions, onDone }: Props) {
             {HOW_HARD[now.workouts] > HOW_HARD[now.level] && ` To make only the workouts easier, keep ${now.level} and choose ${now.level} here.`}
           </p>
         )}
-        <WorkoutsChoice value={workouts} onChange={setWorkouts} />
+        <WorkoutsChoice value={workouts} onChange={(picked) => { setPickedWorkouts(true); setWorkouts(picked) }} />
         {change && change.workouts !== workoutsOnCard(change.level) && <p className="field-help" role="status">The figures above don’t include this choice. ‘Show what changes’ gives you the ones that do.</p>}
       </details>
       {problem}

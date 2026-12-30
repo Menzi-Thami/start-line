@@ -683,29 +683,50 @@ public static partial class TrainingPlanGenerator
     // A plan that loses this much of its longest run or biggest week to time away says so.
     private const double LostToABreakShare = 0.85;
 
-    /// <summary>The plan with breaks laid over it, saying only what's still true of its weeks.</summary>
+    /// <summary>
+    /// The plan with breaks laid over it, saying only what's still true of its weeks. What the break cost is judged on the weeks
+    /// from the day they're back (and from a change of level), as nobody builds again to what they ran before it.
+    /// </summary>
     /// <param name="written">The plan before the breaks.</param>
     public static TrainingPlan WarnedAfterBreaks(TrainingPlan written, TrainingPlan plan)
     {
         ArgumentNullException.ThrowIfNull(written);
         ArgumentNullException.ThrowIfNull(plan);
-        static (double WeekKm, double LongestKm) Most(TrainingPlan of) =>
-            (of.Weeks.Where(IsBuilding).Select(w => w.PlannedKm).DefaultIfEmpty().Max(), of.Weeks.Where(IsBuilding).Select(LongestIn).DefaultIfEmpty().Max());
-        var (asked, left) = (Most(written), Most(plan));
-        if (left.WeekKm >= asked.WeekKm - NearlyThereKm && left.LongestKm >= asked.LongestKm - NearlyThereKm)
+        static (double WeekKm, double LongestKm) Most(TrainingPlan of, DateOnly from)
         {
-            return plan;
+            var weeks = of.Weeks.Where(w => IsBuilding(w) && w.StartDate >= from).ToList();
+            return (weeks.Select(w => w.PlannedKm).DefaultIfEmpty().Max(), weeks.Select(LongestIn).DefaultIfEmpty().Max());
         }
 
-        var warnings = plan.Warnings.Where(w => w.Code is not ("level-not-reached" or "long-run-time-limit" or "long-run-share")).ToList();
-        if (left.LongestKm < asked.LongestKm * LostToABreakShare || left.WeekKm < asked.WeekKm * LostToABreakShare)
+        static bool IsLess((double WeekKm, double LongestKm) left, (double WeekKm, double LongestKm) asked) =>
+            left.WeekKm < asked.WeekKm - NearlyThereKm || left.LongestKm < asked.LongestKm - NearlyThereKm;
+        var (all, allLeft) = (Most(written, DateOnly.MinValue), Most(plan, DateOnly.MinValue));
+        var warnings = plan.Warnings.Where(w => !IsLess(allLeft, all) || w.Code is not ("level-not-reached" or "long-run-time-limit" or "long-run-share"))
+            .Select(w => w.Code == "low-volume" ? w with { Message = w.Message.Replace($"about {Whole(all.WeekKm)} km a week", $"about {Whole(allLeft.WeekKm)} km a week", StringComparison.Ordinal) } : w).ToList();
+
+        if (plan.Breaks is { Count: > 0 } breaks)
         {
-            warnings.Add(new("break-cuts-build",
-                $"After your time away there’s room to build to a longest run of about {Whole(left.LongestKm)} km and a biggest week of about {Whole(left.WeekKm)} km, " +
-                $"instead of {Whole(asked.LongestKm)} km and {Whole(asked.WeekKm)} km. A more conservative goal would help."));
+            var last = breaks[^1];
+            DateOnly Since(DateOnly day) => written.ChangedLevel is { } change && change.From > day ? change.From : day;
+            var (asked, left) = (Most(written, Since(last.Back)), Most(plan, Since(last.Back)));
+            // No whole week left before the taper: what counts is the build the break took.
+            var isOver = asked.WeekKm <= 0;
+            if (isOver)
+            {
+                (asked, left) = (Most(written, Since(MondayOf(last.From))), Most(plan, Since(MondayOf(last.From))));
+            }
+
+            if (IsLess(left, asked) && (left.LongestKm < asked.LongestKm * LostToABreakShare || left.WeekKm < asked.WeekKm * LostToABreakShare))
+            {
+                warnings.RemoveAll(w => w.Code == "low-volume");
+                warnings.Add(new("break-cuts-build", isOver
+                    ? "There isn’t time to build again between your time away and the taper. A more conservative goal would help."
+                    : $"After your time away there’s room to build to a longest run of about {Whole(left.LongestKm)} km and a biggest week of about {Whole(left.WeekKm)} km, " +
+                      $"instead of {Whole(asked.LongestKm)} km and {Whole(asked.WeekKm)} km. A more conservative goal would help."));
+            }
         }
 
-        return plan with { Warnings = warnings };
+        return warnings.SequenceEqual(plan.Warnings) ? plan : plan with { Warnings = warnings };
     }
 
     private static double LongestIn(PlanWeek week) => week.Sessions.Where(s => WeeklyAssessments.IsLong(s.Type)).Select(s => s.DistanceKm).DefaultIfEmpty().Max();

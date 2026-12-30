@@ -170,9 +170,11 @@ describe('Change my plan: easier or harder', () => {
     await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t reach Taperday.')
     expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await screen.findByRole('group', { name: 'How hard should your plan be?' })
     expect(card('Hard')).toBeChecked()
+    expect(card('Hard')).toHaveFocus()
   })
 
   it('takes the workouts of the card that’s picked, and says how to change them', async () => {
@@ -192,6 +194,27 @@ describe('Change my plan: easier or harder', () => {
     expect(screen.queryByText(/don’t include this choice/)).toBeNull()
     await pick(user, 'Easy')
     expect(levels.preview).toHaveBeenCalledExactlyOnceWith({ level: 'Easy', workouts: null })
+  })
+
+  it('keeps workouts the runner picked when they try another level', async () => {
+    const { levels, user } = await open()
+    await user.click(await screen.findByText('Workout difficulty', { selector: 'summary' }))
+    await user.click(within(screen.getByRole('group', { name: 'Workout difficulty' })).getByRole('radio', { name: 'Easy' }))
+    await pick(user, 'Hard')
+    expect(levels.preview).toHaveBeenCalledExactlyOnceWith({ level: 'Hard', workouts: 'Easy' })
+  })
+
+  it.each([['a conflict', 409], ['no answer', 0]])('says the change wasn’t saved, in focus, when %s ends with a plan that can’t change', async (_, status) => {
+    const { levels, user } = await open()
+    await pick(user, 'Easy')
+    levels.apply.mockRejectedValueOnce(new ApiError('That didn’t work.', status))
+    levels.get.mockResolvedValue({ ...mediumPlan, canChange: false, whyNot: 'Get back to normal training first, then change this.' })
+    await user.click(await screen.findByRole('button', { name: 'Use this plan' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('That didn’t work. Your change wasn’t saved.')
+    expect(alert).toHaveFocus()
+    expect(screen.getByText('Get back to normal training first, then change this.')).toBeVisible()
+    expect(levels.preview).toHaveBeenCalledOnce()
   })
 
   it('says when the cards don’t have the workouts that were picked', async () => {

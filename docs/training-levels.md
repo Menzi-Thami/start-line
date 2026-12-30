@@ -59,6 +59,8 @@ The app says so when they do (`LevelChoiceDto.SameAs`).
 - **After time away** each week grows by at most 10% over the biggest really in the plan, and the long run by its usual step over
   the longest. It keeps growing until the taper; versions 1 to 4 hold it near its old length. A plan that loses much of its
   build says so with its own numbers (`break-cuts-build`).
+  Another break on the way back carries on from there, so one more day off doesn't start it again, and an easier week is easier
+  than the weeks since the break, not than the ones first written.
 - **Ultras** get a medium-long run the day before the long run, never on three runs a week.
 - **When it doesn't fit**, the plan says so in a warning (`level-not-reached`, `long-run-time-limit`, `long-run-share`,
   `hard-for-new-runner`, `hard-for-you`) and gives the safe plan rather than the level's numbers.

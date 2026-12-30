@@ -14,7 +14,7 @@ public static partial class TrainingPlanGenerator
     public const int MaxYearsAhead = 2;
 
     private const double MaxWeeklyIncrease = 1.10;
-    private const double CutbackFactor = 0.8;
+    internal const double CutbackFactor = 0.8;
     private const double MinRunKm = 3;
     private const double MinLongRunKm = 5;
     private const double MaxEasyRunKm = 16;

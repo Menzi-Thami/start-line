@@ -51,7 +51,7 @@ export function TrainingOutlookBanner({ planId, raceAim = null, raceAimVerdict =
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
@@ -76,7 +76,15 @@ export function TrainingOutlookBanner({ planId, raceAim = null, raceAimVerdict =
 }
 
 /** The finish the runner dreams of, saved with their plan so every device shows it. Training follows its own target. */
-export function RaceAim({ planId, aim: saved, verdict, target }: { planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
+// Match PrivateTrainingOutlook.CompareGoal while the newly saved aim is ahead of the parent snapshot.
+function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook | null): GoalVerdict {
+  if (!seconds || !estimate || estimate.lowerSeconds == null || estimate.centralSeconds == null || estimate.upperSeconds == null) return 'NotAssessed'
+  if (seconds < estimate.lowerSeconds) return 'AtRisk'
+  if (seconds < estimate.centralSeconds) return 'Stretch'
+  return seconds <= estimate.upperSeconds ? 'OnTrack' : 'AheadOfGoal'
+}
+
+export function RaceAim({ planId, aim: saved, verdict, target, estimate }: { estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
   const [aim, setAim] = useState(saved)
   const [lastSaved, setLastSaved] = useState(saved)
@@ -84,6 +92,7 @@ export function RaceAim({ planId, aim: saved, verdict, target }: { planId: strin
   const [busy, setBusy] = useState(false)
   if (saved !== lastSaved) { setLastSaved(saved); setAim(saved) }
   const seconds = aim ? parseTimeSpan(aim) : null
+  const label = AIM_READ[aim === saved ? verdict : editedVerdict(seconds, estimate)]
   const text = seconds ? formatDuration(seconds) : ''
 
   async function save(form: HTMLFormElement) {
@@ -102,7 +111,7 @@ export function RaceAim({ planId, aim: saved, verdict, target }: { planId: strin
   }
 
   return <>
-    {text && <p>Race goal <strong>Sub {text}</strong>{aim === saved && AIM_READ[verdict] ? ` · ${AIM_READ[verdict]}` : ''}</p>}
+    {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
     <p>Training target <strong>{target}</strong></p>
     <details>
       <summary>{text ? 'Edit race goal' : 'Set race goal'}</summary>

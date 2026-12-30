@@ -159,7 +159,9 @@ public static class PrivateObservedTraining
             return "Recording is outside the supported measured race-result bounds.";
         var elapsed = run.ElapsedTime.TotalSeconds;
         var pause = Math.Max(0, elapsed - run.MovingTime.TotalSeconds);
-        if (pause > MaximumPauseSeconds || pause / elapsed > MaximumPauseShare)
+        // Declared ultras include aid stops in the result. Scale the allowance with elapsed time.
+        var declaredUltra = run.ProviderRace && run.DistanceKm > PrivateTrainingOutlook.MaximumRaceKm;
+        if ((!declaredUltra && pause > MaximumPauseSeconds) || pause / elapsed > MaximumPauseShare)
             return "Substantial pauses make this unsuitable as a continuous race-time benchmark. It still contributes to training coverage.";
         if (run.PlannedSession is { } p && (p.Shape != WorkShape.Steady || p.SessionType is SessionType.Intervals or SessionType.CruiseIntervals
             or SessionType.Tempo or SessionType.Fartlek or SessionType.Hills or SessionType.EasyWithStrides or SessionType.LongRunFastFinish or SessionType.LongRunRacePace))

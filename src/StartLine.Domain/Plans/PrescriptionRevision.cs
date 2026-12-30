@@ -99,6 +99,10 @@ public static partial class PrescriptionRevision
         PrivateStep AtGoal(PrivateStep step) => step.Kind == StepKind.Repeat
             ? step with { Steps = [.. step.Steps.Select(AtGoal)] }
             : step.Zone == PaceZone.Race ? step with { FastestSecondsPerKm = pace, SlowestSecondsPerKm = pace + 5, Effort = "marathon pace" } : step;
+        static bool HasRacePace(IReadOnlyList<PrivateStep> steps) => steps.Any(s => s.Kind == StepKind.Repeat ? HasRacePace(s.Steps) : s.Zone == PaceZone.Race);
+        // Words that quote the old race pace move with it, or the title would say one pace and the steps another.
+        string? Requoted(string? text, IReadOnlyList<PrivateStep> steps) =>
+            PrivateCoachPilotRevisionRules.ReplaceQuotedPaces(text, steps, zone => zone == PaceZone.Race, _ => ((int)pace, (int)pace + 5));
         if (change.Kind == CoachChangeKind.MarathonGoal)
         {
             if (blocked.Contains(race.Date)) throw new DomainException("The race has been edited.");
@@ -106,8 +110,10 @@ public static partial class PrescriptionRevision
             {
                 Paces = [.. plan.Paces.Select(p => p.Zone == PaceZone.Race ? new PrivatePace(PaceZone.Race, pace, pace + 5) : p)],
                 Sessions = [.. plan.Sessions.Select(s => s.Date > today && !blocked.Contains(s.Date)
-                    && s.Type is SessionType.Race or SessionType.LongRunRacePace or SessionType.RacePace && !s.IsTimeTrial
-                    ? s with { Steps = [.. s.Steps.Select(AtGoal)] } : s)],
+                    && s.Type != SessionType.Strength && !s.IsTimeTrial && HasRacePace(s.Steps)
+                    ? s.Type == SessionType.Race ? s with { Steps = [.. s.Steps.Select(AtGoal)] }
+                        : s with { Steps = [.. s.Steps.Select(AtGoal)], Title = Requoted(s.Title, s.Steps)!, Notes = Requoted(s.Notes, s.Steps) }
+                    : s)],
             };
         }
         var run = plan.Sessions.SingleOrDefault(s => s.Id == change.SessionId);

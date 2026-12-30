@@ -62,10 +62,14 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
             return request.AcceptToken is null ? new(plan.GoalTime) : throw Changed();
         }
 
+        // The rule every other goal follows, so the plan can still be edited afterwards.
+        if (aim is not null && !GoalTimeRules.IsPlausible(plan.Race.DistanceKm, goal))
+            throw new ValidationException(new Dictionary<string, string[]> { ["chosenAim"] = [GoalTimeRules.Message] });
+
         // The days a change of level kept ahead stay, unless there was no full week for the change to start from.
         var release = saved.Inputs.LevelFrom is null;
         var past = await PlanHistory.PastAsync(db, builder, saved, calls, today, cancellationToken, release);
-        var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today, past);
+        var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today, past, saved.Breaks);
         var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { saved.Id, saved.Version, today, calls, aim, goal, proposed }))));
         if (request.AcceptToken is { } accepted)
         {

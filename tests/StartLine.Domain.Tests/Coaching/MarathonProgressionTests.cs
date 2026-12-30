@@ -21,8 +21,10 @@ public class MarathonProgressionTests
         var easy = Run(2, SessionType.Easy, 8, PaceZone.Easy);
         var workout = Run(6, SessionType.LongRunRacePace, 22, PaceZone.Race);
         var moved = Run(10, SessionType.RacePace, 8, PaceZone.Race);
-        var race = Run(56, SessionType.Race, 42.195, PaceZone.Race);
-        var plan = new PrivatePrescription(1, [past, easy, workout, moved, race], [new PrivatePace(PaceZone.Race, 340, 345)]);
+        var race = Run(56, SessionType.Race, 42.195, PaceZone.Race) with { Title = "Race at 5:40–5:45" };
+        var finish = Run(13, SessionType.LongRunFastFinish, 4, PaceZone.Race) with { Title = "Finish at 5:40-5:45", Notes = "Easy at 6:20–6:40 first" };
+        var trial = Run(20, SessionType.Tempo, 10, PaceZone.Race) with { Title = "10 km time trial" };
+        var plan = new PrivatePrescription(1, [past, easy, workout, moved, race, finish, trial], [new PrivatePace(PaceZone.Race, 340, 345)]);
         var inputs = new SavedPlanInputs(null, "Marathon", 42.195, raceDate, target, [DayOfWeek.Sunday],
             DayOfWeek.Sunday, 45, default, [], today.AddDays(-7));
         var saved = SavedPlan.CreatePrivate(Guid.NewGuid(), "Marathon", inputs, plan);
@@ -37,6 +39,11 @@ public class MarathonProgressionTests
         updated.Sessions[2].DistanceKm.ShouldBe(22);
         updated.Sessions[3].ShouldBe(moved);
         updated.Sessions[4].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
+        updated.Sessions[4].Title.ShouldBe(race.Title);
+        updated.Sessions[5].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
+        updated.Sessions[5].Title.ShouldBe("Finish at 5:12–5:17");
+        updated.Sessions[5].Notes.ShouldBe(finish.Notes);
+        updated.Sessions[6].ShouldBe(trial);
         Should.Throw<DomainException>(() => saved.TrainForRaceAim(target, today, blocked));
     }
 

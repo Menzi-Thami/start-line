@@ -7778,6 +7778,8 @@ export interface components {
             /** Format: date-time */
             expiresAt: null | string;
             raceAimVerdict?: components["schemas"]["GoalVerdict"];
+            /** Format: int32 */
+            suggestedFinishSeconds?: null | number;
         };
         PersonalBestDto: {
             name: string;

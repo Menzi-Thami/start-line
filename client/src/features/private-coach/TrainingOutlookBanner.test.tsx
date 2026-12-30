@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
@@ -20,6 +20,23 @@ const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTraini
 })
 
 describe('the private training outlook', () => {
+  it('lets a marathon runner train for the saved aim and refreshes the prescription', async () => {
+    const user = userEvent.setup()
+    let refreshed = false
+    let sent: unknown
+    server.use(http.put('*/api/v1/me/plans/first/race-aim', async ({ request }) => {
+      sent = await request.json()
+      return HttpResponse.json({ aim: '03:40:00' })
+    }))
+    render(<Signed><TrainingOutlookBanner planId="first" marathon raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })}
+      onTrain={async () => { refreshed = true }} /></Signed>)
+    await user.click(screen.getByText('Edit race goal'))
+    expect(screen.getByText(/5:12–5:17/)).toBeVisible()
+    await user.click(screen.getByText('Train for this goal'))
+    await waitFor(() => expect(refreshed).toBe(true))
+    expect(sent).toEqual({ aim: '03:40:00', trainFrom: '03:59:00' })
+  })
+
   it('saves the ambition with the plan, separate from the training target', async () => {
     const user = userEvent.setup()
     const sent: unknown[] = []

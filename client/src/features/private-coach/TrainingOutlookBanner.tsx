@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api } from '../../lib/api-client'
-import { formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
+import { type Units, formatDistance, formatPace, formatPaceRange, formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
 import { count } from '../../lib/plural'
 import type { GoalReview, GoalVerdict, PrivateTrainingOutlook, PrivateTrainingSnapshot } from '../../lib/types'
 import { PoweredByStrava } from '../sync/StravaBrand'
@@ -35,7 +35,7 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-type StandardPlan = { today: string; applied: () => void }
+type StandardPlan = { units?: Units; today: string; applied: () => void }
 
 export function TrainingOutlookBanner({ standard, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; onTrain?: () => Promise<void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
@@ -106,6 +106,7 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
   const [review, setReview] = useState<GoalReview | null>(null)
   const preview = review?.suggestedGoal && parseTimeSpan(review.suggestedGoal) === draft - 1 ? review : null
   const suggested = estimate?.centralSeconds ? Math.floor(estimate.centralSeconds) + 1 : null
+  const units = standard?.units ?? 'km'
   const ambitious = !!estimate?.lowerSeconds && draft - 1 < estimate.lowerSeconds
   const canTrain = !!standard || marathon && onTrain && draft > 7200 && draft <= 25200 && draft - 1 !== trainingSeconds
   const pace = Math.floor((draft - 1) / 42.195)
@@ -134,6 +135,7 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
       }
       form.closest('details')?.removeAttribute('open')
     } catch (reason) {
+      setReview(null)
       setProblem(reason instanceof Error ? reason.message : 'Your race goal could not be saved.')
     } finally { setBusy(false) }
   }
@@ -164,11 +166,13 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
           <button className="link-button" type="button" disabled={busy} onClick={() => { setReview(null); setProblem(null); setDraft(suggested) }}>Use suggested time from your runs · {formatDuration(suggested - 1)}</button>}
         {standard ? preview?.proposed && <>
           <p>Training target {target} → {formatDuration(draft - 1)}</p>
-          <p>Goal pace {formatDuration(Math.round(preview.proposed.goalPaceSecondsPerKm))}/km</p>
-          <ul>{preview.proposed.paces.map(p => <li key={p.zone}>{p.zone} · {formatDuration(Math.round(p.fastestSecondsPerKm))}–{formatDuration(Math.round(p.slowestSecondsPerKm))}/km</li>)}</ul>
+          <p>Goal pace {preview.current && <>{formatPace(preview.current.goalPaceSecondsPerKm, units)} → </>}{formatPace(preview.proposed.goalPaceSecondsPerKm, units)}</p>
+          <ul>{preview.proposed.paces.map(p => <li key={p.zone}>{p.zone} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
           <details><summary>Review remaining weeks</summary>
-            <ul>{preview.proposed.weeks.filter(w => new Date(w.startDate).getTime() + 604800000 > Date.parse(standard.today)).map(w =>
-              <li key={w.startDate}>Week {w.number} · {w.phase} · {w.plannedKm.toFixed(1)} km</li>)}</ul>
+            <ul>{preview.proposed.weeks.filter(w => new Date(w.startDate).getTime() + 604800000 > Date.parse(standard.today)).map(w => {
+              const previous = preview.current?.weeks.find(old => old.startDate === w.startDate)
+              return <li key={w.startDate}>Week {w.number} · {w.phase} · {previous && previous.plannedKm !== w.plannedKm && <>{formatDistance(previous.plannedKm, units)} → </>}{formatDistance(w.plannedKm, units)}</li>
+            })}</ul>
           </details>
         </> : canTrain ? <>
           <p>Training target <strong>{target} → {formatDuration(draft - 1)}</strong></p>

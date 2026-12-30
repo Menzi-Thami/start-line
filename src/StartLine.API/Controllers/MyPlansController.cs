@@ -104,7 +104,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     [ProducesResponseType<GoalReviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ApplyGoalRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ApplyGoalTimeRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Token is null && request.ChosenAim is null) return BadRequest();
@@ -119,7 +119,6 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> DeclineGoal(Guid id, [FromBody] ApplyGoalRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Token is null || request.ChosenAim is not null) return BadRequest();
         return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token, Decline: true), cancellationToken));
     }
 
@@ -331,7 +330,7 @@ public sealed record ReplanRequest(DateOnly ReplanFrom, Setback Setback, double?
 
 public sealed record ApplyCoachingRequest([Required, StringLength(64, MinimumLength = 64)] string Token, RecoveryReadiness Recovery = RecoveryReadiness.NotReported, bool IncludeUpgrade = false);
 
-public sealed record ApplyGoalRequest([StringLength(64, MinimumLength = 64)] string? Token = null, TimeSpan? ChosenAim = null);
+public sealed record ApplyGoalRequest([Required, StringLength(64, MinimumLength = 64)] string Token);
 
 /// <param name="Reported">The same mode as the preview the runner saw.</param>
 public sealed record ApplyRemainingWeekRequest([Required, StringLength(64, MinimumLength = 64)] string Token, bool Reported = false);
@@ -343,3 +342,5 @@ public sealed record ApplyLifeChangeRequest([Required] LifeChange Change, [Requi
 public sealed record RestoreSessionsRequest([Required] IReadOnlyList<DateOnly> Dates);
 
 public sealed record ApplySessionAdjustmentRequest([Required] SessionAdjustmentRequest Request, [Required, StringLength(64, MinimumLength = 64)] string Token);
+
+public sealed record ApplyGoalTimeRequest([StringLength(64, MinimumLength = 64)] string? Token = null, TimeSpan? ChosenAim = null);

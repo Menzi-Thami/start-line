@@ -2484,9 +2484,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ApplyGoalRequest"];
-                    "text/json": components["schemas"]["ApplyGoalRequest"];
-                    "application/*+json": components["schemas"]["ApplyGoalRequest"];
+                    "application/json": components["schemas"]["ApplyGoalTimeRequest"];
+                    "text/json": components["schemas"]["ApplyGoalTimeRequest"];
+                    "application/*+json": components["schemas"]["ApplyGoalTimeRequest"];
                 };
             };
             responses: {
@@ -6617,6 +6617,9 @@ export interface components {
             includeUpgrade: boolean;
         };
         ApplyGoalRequest: {
+            token: string;
+        };
+        ApplyGoalTimeRequest: {
             token?: null | string;
             chosenAim?: null | string;
         };

@@ -9,6 +9,17 @@ namespace StartLine.Domain.Tests.Coaching;
 
 public sealed class PrivateObservedTrainingTests
 {
+    [Fact]
+    public void A_declared_fifty_six_km_race_is_a_reference_for_that_distance_only()
+    {
+        var race = Run(km: 56, pace: 400, race: true);
+        var observed = PrivateObservedTraining.Assess(56, Today, Now, [race], [], [], []);
+        observed.Results.ShouldHaveSingleItem().ElapsedSeconds.ShouldBe(22400);
+        PrivateTrainingOutlook.AssessObservations(56, 22000, Today, observed.Results).CentralSeconds.ShouldBe(22400);
+        Assess([race]).Results.ShouldBeEmpty();
+        PrivateObservedTraining.Assess(56, Today, Now, [Run(km: 10, race: true)], [], [], []).Results.ShouldBeEmpty();
+    }
+
     private static readonly DateOnly Today = new(2026, 10, 18);
     private static readonly DateTimeOffset Now = new(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);
     private static Activity Run(int daysAgo = 1, double km = 5, double pace = 300, bool race = false,

@@ -136,9 +136,10 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
             if (kept != inputs) builder.Build(SavedPlanMapping.ToQuery(kept));
             var today = CoachCalls.LocalToday(runner, time);
             var calls = await CoachCalls.ForAsync(db, active.Id, cancellationToken);
-            await PlanHistory.RememberAsync(db, builder, active, calls, today, cancellationToken);
-            // The weeks have moved from under the change of level, so the days it kept ahead follow the new answers too.
-            if (active.Inputs.LevelFrom is not null && kept.LevelFrom is null) await PlanHistory.ReleaseAsync(db, active, today, today, cancellationToken);
+            // Without a week for a change of level to start from, or once the weeks have moved from under it, the days it kept
+            // ahead follow the new answers too. Otherwise they stay as promised, and the edit starts with the change.
+            var release = kept.LevelFrom is null && !PlanAnswers.AreSame(kept, active.Inputs);
+            await PlanHistory.RememberAsync(db, builder, active, calls, today, cancellationToken, release);
             active.Update(kept);
             active.Rename(name);
             PlanHolidays(active);
@@ -194,47 +195,50 @@ internal static class LevelEdits
         IEnumerable<DateOnly> Mondays(SavedPlanInputs inputs) => builder.BuildPlan(SavedPlanMapping.ToQuery(inputs)).Weeks.Select(w => w.StartDate);
     }
 
-    private static ConflictException Refused() => new("level_unchanged", "Use Change my plan to make it easier or harder.");
+    private static ConflictException Refused() => new("level_unchanged",
+        "Saving over your plan for this race can’t make it easier or harder. Open your saved plan and use Change my plan to see what you can change.");
 }
 
 /// <summary>A fingerprint of a plan's answers, so an edit made from an old copy can't quietly undo a newer one.</summary>
 internal static class PlanAnswers
 {
-    public static string StampOf(SavedPlan plan) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plan.Inputs))))[..16];
+    public static string StampOf(SavedPlan plan) => StampOf(plan.Inputs);
+
+    /// <summary>Whether two sets of answers ask for the same plan. Days are read back in week order, whatever order they were sent in.</summary>
+    public static bool AreSame(SavedPlanInputs one, SavedPlanInputs other) => StampOf(InOrder(one)) == StampOf(InOrder(other));
+
+    private static SavedPlanInputs InOrder(SavedPlanInputs answers) => answers with { RunDays = [.. answers.RunDays.Order()], StrengthDays = [.. answers.StrengthDays.Order()] };
+
+    private static string StampOf(SavedPlanInputs answers) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(answers))))[..16];
 }
 
 internal static class PlanHistory
 {
     /// <summary>Freezes what each logged run was prescribed before the schedule changes. Actual answers and links stay intact.</summary>
-    public static async Task RememberAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken)
+    /// <param name="release">Lets the days still ahead that an earlier change of level kept follow the plan again.</param>
+    /// <param name="keepUntil">Keep the days ahead as well, up to this one: a change of level leaves its own week alone.</param>
+    public static async Task RememberAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken,
+        bool release = false, DateOnly? keepUntil = null)
     {
         await RememberDistancesAsync(db, builder, plan, calls, cancellationToken);
-        if (await PastAsync(db, builder, plan, calls, today, cancellationToken) is { } past) plan.RememberPast(past);
+        if (await PastAsync(db, builder, plan, calls, today, cancellationToken, release, keepUntil) is { } past) plan.RememberPast(past);
     }
 
     /// <summary>What the plan would keep if it changed now: every day gone by, and today once something is logged for it.</summary>
-    public static async Task<PastTraining?> PastAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken)
+    public static async Task<PastTraining?> PastAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken,
+        bool release = false, DateOnly? keepUntil = null)
     {
         // A private prescription already stores its own sessions.
-        return plan.Prescription is not null ? null : Past(builder, plan, calls, await UntilAsync(db, plan, today, cancellationToken));
+        if (plan.Prescription is not null) return null;
+        var past = Past(builder, plan, calls, await UntilAsync(db, plan, today, cancellationToken), keepUntil);
+        return release ? past.Released() : past;
     }
 
-    /// <summary>What the plan would keep of every day before <paramref name="until"/> if it changed now.</summary>
-    public static PastTraining Past(PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly until) =>
-        PastTraining.Remember(builder.BuildPlan(plan, calls, original: true), plan.Past, until,
-            week => builder.BuildPlan(plan, calls, paceDate: week.AddDays(6), original: true).Paces);
-
-    /// <summary>
-    /// Lets the days from <paramref name="from"/> on follow the plan again, when a change of level earlier this week kept them
-    /// as they were. Never a day gone by, nor today once something is logged for it.
-    /// </summary>
-    public static async Task ReleaseAsync(IApplicationDbContext db, SavedPlan plan, DateOnly from, DateOnly today, CancellationToken cancellationToken)
-    {
-        if (plan.Past is not { } past || past.Until <= today) return;
-        var until = await UntilAsync(db, plan, today, cancellationToken);
-        plan.ReleasePast(from > until ? from : until);
-    }
+    /// <summary>What the plan would keep if it changed now: every day before <paramref name="today"/>, and the days from then to <paramref name="keepUntil"/>.</summary>
+    public static PastTraining Past(PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, DateOnly? keepUntil = null) =>
+        PastTraining.Remember(builder.BuildPlan(plan, calls, original: true), plan.Past, keepUntil ?? today,
+            week => builder.BuildPlan(plan, calls, paceDate: week.AddDays(6), original: true).Paces, keptFrom: keepUntil is null ? null : today);
 
     private static async Task<DateOnly> UntilAsync(IApplicationDbContext db, SavedPlan plan, DateOnly today, CancellationToken cancellationToken)
     {
@@ -390,8 +394,8 @@ internal sealed class ReplanMyPlanHandler(IApplicationDbContext db, CurrentRunne
         if (saved.Status == SavedPlanStatus.Active)
         {
             var today = CoachCalls.LocalToday(runner!, time);
-            await PlanHistory.RememberAsync(db, builder, saved, calls, today, cancellationToken);
-            if (request is { ReplanFrom: { } restart, Setback: not null }) await PlanHistory.ReleaseAsync(db, saved, restart, today, cancellationToken);
+            var changes = request.Setback is not null || saved.Inputs.Replan is not null;
+            await PlanHistory.RememberAsync(db, builder, saved, calls, today, cancellationToken, release: changes && saved.Inputs.LevelFrom is null);
         }
 
         saved.Replan(request is { ReplanFrom: { } from, Setback: { } setback } ? new PlanReplan(from, setback, request.RecentWeeklyKm) : null);

@@ -69,7 +69,6 @@ internal sealed class PlanBreakHandler(IApplicationDbContext db, CurrentRunner c
             await PlanHistory.RememberAsync(db, builder, saved, calls, today, cancellationToken);
         }
 
-        await PlanHistory.ReleaseAsync(db, saved, earlier?.From < asked.From ? earlier.From : asked.From, today, cancellationToken);
         var changes = saved.Adjustments.Count;
         var raceMoved = earlier?.RaceMoved;
         if (asked.MoveRace)

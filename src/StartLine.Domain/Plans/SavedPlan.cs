@@ -149,16 +149,6 @@ public sealed class SavedPlan
     public void RememberPast(PastTraining past) => Past = past;
 
     /// <summary>
-    /// Lets the days from <paramref name="from"/> on follow the plan again. A change of level remembers its whole week, days
-    /// still to come included; a break or a rebuild later that week has to reach them.
-    /// </summary>
-    public void ReleasePast(DateOnly from)
-    {
-        if (Past is not { } past || past.Until <= from) return;
-        Past = new(from, [.. past.Weeks.Where(w => w.StartDate < from).Select(w => w with { Sessions = [.. w.Sessions.Where(s => s.Date < from)] })]);
-    }
-
-    /// <summary>
     /// The finish the runner dreams of, kept beside the goal the plan trains for (<see cref="SavedPlanInputs.GoalTime"/>).
     /// It never changes a pace or a session. Null when they haven't set one.
     /// </summary>
@@ -449,6 +439,8 @@ public sealed class SavedPlan
         if (Prescription is not null)
             throw new DomainException("A private prescription cannot be regenerated. Import and review a replacement to change its running schedule.");
         if (inputs.GoalTime != Inputs.GoalTime) DeclinedGoal = null;
+        // A rebuild reaches the days a change of level kept earlier this week, and undoing it brings them back.
+        if (inputs.Replan != Inputs.Replan && Past is { KeptFrom: not null }) Past = Past with { RebuiltFrom = inputs.ReplanFrom };
         Inputs = inputs;
     }
 

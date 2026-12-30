@@ -25,9 +25,9 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
     {
         breaks ??= HolidaysOf(request);
         var (written, parameters, race) = Generate(request, coaching, paceDate, breaks);
-        var plan = WithBreaks(written, parameters, breaks);
+        var plan = WithBreaks(past?.LayKept(written) ?? written, parameters, breaks);
         var outlook = TrainingPlanGenerator.AssessGoal(parameters, plan, timeProvider.Today(), RecentResultOf(request), written);
-        var dto = TrainingPlanDto.From(TrainingBreaks.Forget(RemainingWeek.Apply(past?.Apply(plan, keepEarlier: breaks.Count > 0) ?? plan, adjustments), breaks), race.Summary, outlook) with { Adjustments = adjustments };
+        var dto = TrainingPlanDto.From(TrainingBreaks.Forget(RemainingWeek.Apply(past?.Apply(plan, keepEarlier: breaks.Count > 0, breaks) ?? plan, adjustments), breaks), race.Summary, outlook) with { Adjustments = adjustments };
         return race.Caveats.Count == 0 ? dto : dto with { Warnings = [.. race.Caveats, .. dto.Warnings] };
     }
 
@@ -51,8 +51,8 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         if (saved.Prescription is not { } prescription)
         {
             var (generated, parameters, _) = Generate(SavedPlanMapping.ToQuery(saved), coaching, paceDate, saved.Breaks);
-            var written = WithBreaks(generated, parameters, saved.Breaks);
-            return TrainingBreaks.Forget(RemainingWeek.Apply(saved.Past?.Apply(written, keepEarlier: saved.Breaks.Count > 0) ?? written, changes), saved.Breaks);
+            var written = WithBreaks(saved.Past?.LayKept(generated) ?? generated, parameters, saved.Breaks);
+            return TrainingBreaks.Forget(RemainingWeek.Apply(saved.Past?.Apply(written, keepEarlier: saved.Breaks.Count > 0, saved.Breaks) ?? written, changes), saved.Breaks);
         }
 
         // A prescription is authoritative. Generic coaching and replan must never rewrite its steps or pace bands.

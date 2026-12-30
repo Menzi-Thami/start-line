@@ -859,6 +859,45 @@ public sealed class EngineV5Tests
         TrainingPlanGenerator.WarnedAfterBreaks(written, late).Warnings.Single(w => w.Code == "break-cuts-build").Message.ShouldStartWith("There isn’t time to build again");
     }
 
+    [Fact]
+    public void A_day_off_just_before_the_taper_does_not_make_the_taper_bigger() =>
+        ShouldHold(
+            from race in Races.Skip(1).Take(3)
+            from level in Levels
+            from runner in new[] { (4, 35.0), (5, 45.0), (7, 70.0) }
+            from days in new[] { 7, 12, 21 }
+            let written = TrainingPlanGenerator.Generate(Runner(race.Km, race.Minutes, 16, runner.Item1, runner.Item2, level))
+            let gone = Off(Today.AddDays(27), days)
+            let taper = written.Weeks.First(w => !IsBuilding(w)).StartDate
+            let laid = TrainingBreaks.Apply(written, [gone, Off(taper.AddDays(-5), 1)], growsFromReal: true)
+            let most = laid.Weeks.Where(w => IsBuilding(w) && w.StartDate.AddDays(7) > gone.Back).Max(w => w.PlannedKm)
+            let first = laid.Weeks.First(w => !IsBuilding(w)).PlannedKm
+            where first > most
+            select $"{race.Km} km {level} {runner}, {days} days off: the taper starts at {first}, after {most} at most");
+
+    [Fact]
+    public void Weeks_go_on_growing_when_runs_are_at_their_shortest()
+    {
+        var written = TrainingPlanGenerator.Generate(Runner(42.195, 300, 20, 3, 25, TrainingLevel.Easy));
+        var first = Off(written.StartDate.AddDays(24), 27);
+        var laid = TrainingBreaks.Apply(written, [first, Off(first.Back.AddDays(9), 2)], growsFromReal: true);
+        var full = laid.Weeks.Where(w => IsBuilding(w) && !w.IsCutback && w.StartDate >= first.Back.AddDays(11)).ToList();
+        full.Count.ShouldBeGreaterThan(3);
+        for (var i = 2; i < full.Count; i++) full[i].PlannedKm.ShouldBeGreaterThan(full[i - 2].PlannedKm);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void An_injury_in_the_first_week_still_gets_a_gentle_way_back(int day)
+    {
+        var written = TrainingPlanGenerator.Generate(Runner(42.195, 255, 16, 4, 35, TrainingLevel.Medium));
+        var rest = new TrainingBreak(Guid.NewGuid(), written.StartDate.AddDays(day), written.StartDate.AddDays(day + 28), BreakReason.Injury, BreakActivity.Rest);
+        var laid = TrainingBreaks.Apply(written, [rest], growsFromReal: true);
+        laid.Weeks.First(w => w.StartDate >= rest.Back).PlannedKm.ShouldBeLessThan(35 * 0.85);
+    }
+
     private static TrainingBreak Off(DateOnly from, int days) => new(Guid.NewGuid(), from, from.AddDays(days), BreakReason.Holiday, BreakActivity.Rest);
 
     private static TrainingPlan Away(TrainingPlan plan, DateOnly from, int days, BreakReason reason) =>

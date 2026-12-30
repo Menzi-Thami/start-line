@@ -30,7 +30,7 @@ describe('the private training outlook', () => {
         goalPaceSecondsPerKm: 405, paces: [], weeks: [{ number: 2, startDate: '2030-04-15', plannedKm: 32, phase: 'Build' }],
       } })
     }))
-    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} outlook={outlook()} /></Signed>)
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} suggestedSeconds={outlook().centralSeconds} outlook={outlook()} /></Signed>)
     await user.click(screen.getByText('Set race goal'))
     expect(screen.getByText(/faster than your estimated range/)).toBeVisible()
     await user.click(screen.getByText(/Use suggested time/))
@@ -43,6 +43,45 @@ describe('the private training outlook', () => {
     await user.click(screen.getByText('Train for this goal'))
     await waitFor(() => expect(applied).toBe(true))
     expect(sent).toEqual([{ chosenAim: '01:07:31' }, { chosenAim: '01:07:31', token: 'review' }])
+  })
+
+  it('offers no time to take when the estimate may rest on synced runs', async () => {
+    const user = userEvent.setup()
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => {} }} suggestedSeconds={null} outlook={outlook()} /></Signed>)
+    await user.click(screen.getByText('Set race goal'))
+    expect(screen.getByText(/faster than your estimated range/)).toBeVisible()
+    expect(screen.queryByText(/Use suggested time/)).toBeNull()
+  })
+
+  it.each([
+    ['the change was saved', 4050, true],
+    ['nothing changed', 3600, false],
+  ])('looks at the plan when the answer is lost and %s', async (_, goalSeconds, moved) => {
+    const user = userEvent.setup()
+    let applied = false
+    server.use(
+      http.post('*/api/v1/me/plans/first/goal/apply', async ({ request }) => (await request.json() as { token?: string }).token
+        ? HttpResponse.error()
+        : HttpResponse.json({ token: 'review', suggestedGoal: '01:07:30', proposed: { goalPaceSecondsPerKm: 405, paces: [{ zone: 'LongRun', fastestSecondsPerKm: 400, slowestSecondsPerKm: 420 }], weeks: [] } })),
+      http.get('*/api/v1/me/plans/first/outlook', () => HttpResponse.json({ outlook: outlook({ goalSeconds }) })))
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} suggestedSeconds={4050} outlook={outlook({ goalSeconds: 3600 })} /></Signed>)
+    await user.click(screen.getByText('Set race goal'))
+    await user.click(screen.getByText(/Use suggested time/))
+    await user.click(screen.getByText('Preview training'))
+    expect(await screen.findByText(/^Long run ·/)).toBeVisible()
+    await user.click(screen.getByText('Train for this goal'))
+    if (moved) await waitFor(() => expect(applied).toBe(true))
+    else expect(await screen.findByRole('alert')).toBeVisible()
+    expect(applied).toBe(moved)
+  })
+
+  it('says why a time is refused', async () => {
+    const user = userEvent.setup()
+    server.use(http.post('*/api/v1/me/plans/first/goal/apply', () => HttpResponse.json({ title: 'One or more fields are invalid.', errors: { chosenAim: ['That time is faster than the world record.'] } }, { status: 400 })))
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => {} }} outlook={outlook()} /></Signed>)
+    await user.click(screen.getByText('Set race goal'))
+    await user.click(screen.getByText('Preview training'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That time is faster than the world record.')
   })
 
   it('lets a marathon runner train for the saved aim and refreshes the prescription', async () => {

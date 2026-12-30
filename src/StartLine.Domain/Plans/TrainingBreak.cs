@@ -149,6 +149,7 @@ public static class TrainingBreaks
         if (breaks is not { Count: > 0 }) return plan;
         var ordered = breaks.OrderBy(b => b.From).ToList();
         var returns = new Return?[ordered.Count];
+        var since = (Km: 0.0, WrittenKm: 0.0);
         for (var i = 0; i < ordered.Count; i++)
         {
             var rest = ordered[i];
@@ -168,7 +169,8 @@ public static class TrainingBreaks
             var from = returns[i] = ReturnTo(asPlanned, rest, first, For(rest, ordered), earlier < 0 ? null : ordered[earlier], earlier < 0 ? null : returns[earlier]);
             if (from is null) continue;
             var back = ComeBack(plan, rest, from.Way, from.Before, until, scale, growsFromReal: true);
-            plan = scale ? GrowFromReal(plan, back, rest, from.Before, until) : back;
+            if (scale) (plan, since) = GrowFromReal(plan, back, rest, from.Before, until, since);
+            else (plan, since) = (back, default);
             // A rebuild starts the plan itself from less, so there's no way back left to finish.
             if (!scale) returns[i] = null;
         }
@@ -300,7 +302,7 @@ public static class TrainingBreaks
     /// </summary>
     private static Return? ReturnTo(TrainingPlan asPlanned, TrainingBreak rest, TrainingBreak first, WayBack way, TrainingBreak? earlier, Return? last)
     {
-        if (Before(asPlanned, first.From) is not { } recent) return null;
+        if ((Before(asPlanned, first.From) ?? FirstWeeks(asPlanned, first, rest)) is not { } recent) return null;
         // A few days off cost nothing by themselves, whatever the reason.
         if (way.Kind == BreakReturn.Resume) way = way with { StartShare = 1, WeeklyStep = 0 };
         if (last is not null)
@@ -321,6 +323,14 @@ public static class TrainingBreaks
         }
 
         return new(recent, way, rest.Back, rest.FitnessShare);
+    }
+
+    /// <summary>Away for a week or more of the plan's first: what its first weeks asked for stands in for what they did before it.</summary>
+    private static (double WeekKm, double LongestKm)? FirstWeeks(TrainingPlan asPlanned, TrainingBreak first, TrainingBreak rest)
+    {
+        if (rest.Back.DayNumber - Math.Max(first.From.DayNumber, asPlanned.StartDate.DayNumber) < 7) return null;
+        var weeks = asPlanned.Weeks.Take(2).Select(w => w.Sessions.Where(IsRun).Select(s => s.DistanceKm).DefaultIfEmpty().ToList()).ToList();
+        return weeks.Max(w => w.Sum()) is > 0 and var weekKm ? (weekKm, weeks.Max(w => w.Max())) : null;
     }
 
     // How many weeks back Before looks.
@@ -366,7 +376,9 @@ public static class TrainingBreaks
     /// by its normal step, so neither jumps to what was written nor stays where the break left it. The taper comes down from
     /// the weeks since the break by as much as it was written to.
     /// </summary>
-    private static TrainingPlan GrowFromReal(TrainingPlan written, TrainingPlan plan, TrainingBreak rest, (double WeekKm, double LongestKm) before, DateOnly until)
+    /// <param name="earlier">The biggest whole week since the breaks before this one, and as it was written. The taper goes by it when no whole week follows this one.</param>
+    private static (TrainingPlan Plan, (double Km, double WrittenKm) Since) GrowFromReal(TrainingPlan written, TrainingPlan plan, TrainingBreak rest,
+        (double WeekKm, double LongestKm) before, DateOnly until, (double Km, double WrittenKm) earlier)
     {
         var (reachedKm, longestKm) = (before.WeekKm * rest.FitnessShare, before.LongestKm * rest.FitnessShare);
         var (sinceKm, writtenSinceKm, longSinceKm) = (0.0, 0.0, 0.0);
@@ -378,24 +390,34 @@ public static class TrainingBreaks
             var askedKm = written.Weeks[i].Sessions.Where(IsRun).Sum(s => s.DistanceKm);
             var isBuilding = week.Phase is not (TrainingPhase.Taper or TrainingPhase.RaceWeek);
             // An easier week is easier than the ones they've had since, not than the ones that were written.
-            var isLighter = week.IsCutback && sinceKm > 0;
-            var mostKm = isLighter ? sinceKm * TrainingPlanGenerator.CutbackFactor
-                : isBuilding || writtenSinceKm <= 0 ? reachedKm * (1 + GrowthPastBefore) : askedKm * Math.Min(1, sinceKm / writtenSinceKm);
+            var fullKm = sinceKm > 0 ? sinceKm : earlier.Km;
+            var isLighter = week.IsCutback && fullKm > 0;
+            var mostKm = isLighter ? fullKm * TrainingPlanGenerator.CutbackFactor
+                : isBuilding ? reachedKm * (1 + GrowthPastBefore)
+                : writtenSinceKm > 0 ? askedKm * Math.Min(1, sinceKm / writtenSinceKm)
+                : Math.Min(reachedKm * (1 + GrowthPastBefore), earlier.WrittenKm > 0 ? askedKm * Math.Min(1, earlier.Km / earlier.WrittenKm) : double.MaxValue);
+            // What they ran earlier in the week of the break is part of that week, though the days left always keep their share of it.
+            if (week.StartDate < rest.From)
+            {
+                var ranKm = week.Sessions.Where(s => IsRun(s) && s.Date < rest.From).Sum(s => s.DistanceKm);
+                mostKm = Math.Max(mostKm - ranKm, mostKm * (week.StartDate.AddDays(7).DayNumber - rest.Back.DayNumber) / 7);
+            }
+
             var runs = Fit(plan, [.. week.Sessions.Where(s => IsRun(s) && s.Date >= rest.Back && s.Date < until).Select(s => (s, s))],
                 mostKm, isLighter && longSinceKm > 0 ? longSinceKm * TrainingPlanGenerator.CutbackFactor : TrainingPlanGenerator.LongestNextKm(longestKm), easyFirst: true);
             // The runs before the break count towards its week, so only a week after it is judged on its own.
-            if (week.StartDate >= rest.Back) runs = HalfTheWeek(plan, runs);
+            if (week.StartDate >= rest.Back) runs = HalfTheWeek(plan, runs, mostKm);
             var now = runs.ToDictionary<(PlannedSession Written, PlannedSession Now), PlannedSession, PlannedSession>(r => r.Written, r => r.Now, ReferenceEqualityComparer.Instance);
             weeks[i] = week = week with { Sessions = [.. week.Sessions.Select(s => now.TryGetValue(s, out var changed) ? changed : s)] };
             // A week they were partly away for says nothing about what they can run.
-            if (!isBuilding || week.StartDate < rest.Back) continue;
+            if (!isBuilding || week.StartDate < rest.Back || week.StartDate.AddDays(7) > until) continue;
             var km = runs.Sum(r => r.Now.DistanceKm);
             (reachedKm, sinceKm, writtenSinceKm) = (Math.Max(reachedKm, km), Math.Max(sinceKm, km), Math.Max(writtenSinceKm, askedKm));
             var longKm = runs.Where(r => IsLong(r.Now.Type)).Select(r => r.Now.DistanceKm).DefaultIfEmpty().Max();
             (longestKm, longSinceKm) = (Math.Max(longestKm, longKm), Math.Max(longSinceKm, longKm));
         }
 
-        return plan with { Weeks = weeks };
+        return (plan with { Weeks = weeks }, (Math.Max(earlier.Km, sinceKm), Math.Max(earlier.WrittenKm, writtenSinceKm)));
     }
 
     private static double Share(WayBack way, int week)
@@ -446,13 +468,22 @@ public static class TrainingBreaks
         return runs;
     }
 
-    /// <summary>Holds the long run to half of what the seven days add up to.</summary>
-    private static List<(PlannedSession Written, PlannedSession Now)> HalfTheWeek(TrainingPlan plan, List<(PlannedSession Written, PlannedSession Now)> runs)
+    /// <summary>Holds the long run to half of what the seven days add up to. Easy runs take back what room that leaves, so the week can go on growing.</summary>
+    private static List<(PlannedSession Written, PlannedSession Now)> HalfTheWeek(TrainingPlan plan, List<(PlannedSession Written, PlannedSession Now)> runs, double limitKm)
     {
         var at = runs.FindIndex(r => IsLong(r.Now.Type) && r.Now.Type != SessionType.MediumLongRun);
         var othersKm = at < 0 ? 0 : runs.Sum(r => r.Now.DistanceKm) - runs[at].Now.DistanceKm;
         if (at >= 0 && othersKm > 0 && runs[at].Now.DistanceKm > othersKm)
         {
+            // Half a kilometre at a time to the shortest easy run, matched by the long run.
+            while (othersKm < runs[at].Now.DistanceKm && 2 * othersKm + 1 <= limitKm + 0.05
+                && runs.Where(r => !IsQuality(r.Now.Type) && !IsLong(r.Now.Type) && r.Now.DistanceKm + 0.5 <= r.Written.DistanceKm)
+                    .OrderBy(r => r.Now.DistanceKm).FirstOrDefault() is { Written: { } easy, Now: { } now })
+            {
+                runs[runs.FindIndex(r => ReferenceEquals(r.Written, easy))] = (easy, Shorter(plan, easy, now.DistanceKm + 0.5, keepHard: false));
+                othersKm += 0.5;
+            }
+
             runs[at] = (runs[at].Written, Shorter(plan, runs[at].Now, othersKm, keepHard: true));
         }
 

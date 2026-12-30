@@ -115,12 +115,12 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && current && plan && adjustments?.breaks && <BreakCard plan={plan} today={today} units={units} actions={adjustments.breaks} />}
         {!pending && !afterTraining && current && !resting && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && !resting && current && plan && !plan.isPrivate &&
-          <PerformanceOutlookCard today={today} onApplied={() => { retry(); props.onRetryCurrentPlan?.() }} key={current.id} planId={current.id} refreshKey={completionsKey(checkIns.entries, available)} units={units} />}
+          <PerformanceOutlookCard today={plan.race.date > today ? today : undefined} onApplied={() => { retry(); props.onRetryCurrentPlan?.() }} key={current.id} planId={current.id} refreshKey={completionsKey(checkIns.entries, available)} units={units} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
         {!pending && !afterTraining && current && personalCoach && <CoachStatusPanel />}
         {showWeek && plan && !away && !plan.isPrivate && planId && adjustments && checkIns.ready && !personalCoach && (
-          <WeeklyCard key={planId + today + checkIns.entries?.map(entry => entry.updatedAt).join(',')} plan={plan} planId={planId} today={today} units={units} actions={adjustments} onGoalChanged={() => { retry(); props.onRetryCurrentPlan?.() }} />
+          <WeeklyCard key={planId + today + plan.goalTime + checkIns.entries?.map(entry => entry.updatedAt).join(',')} plan={plan} planId={planId} today={today} units={units} actions={adjustments} onGoalChanged={() => { retry(); props.onRetryCurrentPlan?.() }} />
         )}
         {showWeek && <HomeWeek plan={plan!} week={week!} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && plan && coach && <NotificationTick plan={plan} today={today} coach={coach} />}

@@ -92,6 +92,37 @@ public sealed class GoalReviewTests
         }
     }
 
+    [Theory]
+    [InlineData("00:55:00")]
+    [InlineData("06:00:00")]
+    public async Task A_time_nobody_could_run_or_need_is_refused_like_everywhere_else(string chosenAim)
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, plan) = await HalfMarathoner(factory);
+        var response = await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/goal/apply"), new { chosenAim });
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").GetProperty("chosenAim")[0].GetString().ShouldNotBeNull().ShouldContain("faster than the world record");
+    }
+
+    [Fact]
+    public async Task The_preview_of_a_chosen_time_keeps_the_runners_time_away()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, plan) = await HalfMarathoner(factory);
+        var time = new { from = "2026-12-14", back = "2026-12-26", reason = "Holiday", activity = "Rest" };
+        var away = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/breaks/preview"), time));
+        (await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/breaks"), new Dictionary<string, object?> { ["break"] = time, ["token"] = away.GetProperty("token").GetString() })).EnsureSuccessStatusCode();
+        var url = Url($"/api/v1/me/plans/{plan}/goal/apply");
+        const string chosenAim = "01:55:00";
+        var preview = await Json(await client.PostAsJsonAsync(url, new { chosenAim }));
+        await Json(await client.PostAsJsonAsync(url, new { chosenAim, token = preview.GetProperty("token").GetString() }));
+        var after = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")));
+        static List<(string?, string?, double)> Runs(JsonElement of) =>
+            [.. Sessions(of).Select(s => (s.GetProperty("date").GetString(), s.GetProperty("type").GetString(), s.GetProperty("distanceKm").GetDouble()))];
+        Runs(preview.GetProperty("proposed")).ShouldBe(Runs(after.GetProperty("plan")));
+        Runs(after.GetProperty("plan")).ShouldNotContain(r => string.CompareOrdinal(r.Item1, "2026-12-14") >= 0 && string.CompareOrdinal(r.Item1, "2026-12-26") < 0 && r.Item3 > 0);
+    }
+
     [Fact]
     public async Task Three_strong_weeks_upgrade_the_goal_and_keep_everything_the_runner_has_done()
     {

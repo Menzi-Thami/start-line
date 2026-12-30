@@ -150,6 +150,7 @@ public sealed class StravaCompletionTests
         var found = await Json(response);
         found.GetProperty("runs").GetInt32().ShouldBe(5);
         found.GetProperty("outlook").GetProperty("status").GetString().ShouldBe("Estimate");
+        found.GetProperty("suggestedFinishSeconds").ValueKind.ShouldBe(JsonValueKind.Null, "a time taken as a goal is kept, so it can't come from a synced run");
         found.GetProperty("outlook").GetProperty("confidence").GetString().ShouldBe("Low");
         found.GetProperty("outlook").GetProperty("goalSeconds").GetInt32().ShouldBe(52 * 60);
         var types = (await Json(await runner.Client.GetAsync(Url("/api/v1/me/activities")))).EnumerateArray()

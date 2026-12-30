@@ -1,9 +1,10 @@
 import { useId, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
-import { api } from '../../lib/api-client'
+import { api, ApiError } from '../../lib/api-client'
 import { type Units, formatDistance, formatPace, formatPaceRange, formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
 import { count } from '../../lib/plural'
 import type { GoalReview, GoalVerdict, PrivateTrainingOutlook, PrivateTrainingSnapshot } from '../../lib/types'
+import { PHASES, ZONES } from '../plan/copy'
 import { PoweredByStrava } from '../sync/StravaBrand'
 import './training-outlook.css'
 
@@ -37,7 +38,7 @@ function resultDate(value: string | null | undefined): string | null {
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
 type StandardPlan = { units?: Units; today: string; applied: () => void }
 
-export function TrainingOutlookBanner({ standard, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; onTrain?: () => Promise<void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ standard, suggestedSeconds, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; suggestedSeconds?: number | null; onTrain?: () => Promise<void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -53,7 +54,7 @@ export function TrainingOutlookBanner({ standard, onTrain, marathon = false, pro
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim standard={standard} onTrain={onTrain} marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim standard={standard} suggestedSeconds={standard ? suggestedSeconds : hasEstimate && !outlook.projectionOnly && training?.stravaRuns === 0 ? outlook.centralSeconds : null} onTrain={onTrain} marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
@@ -86,7 +87,7 @@ function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook 
   return seconds <= estimate.upperSeconds ? 'OnTrack' : 'AheadOfGoal'
 }
 
-export function RaceAim({ standard, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; onTrain?: () => Promise<void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
+export function RaceAim({ standard, suggestedSeconds, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; suggestedSeconds?: number | null; onTrain?: () => Promise<void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
   const [draft, setDraft] = useState(() => bounded((saved && parseTimeSpan(saved)) || trainingSeconds))
   const [aim, setAim] = useState(saved)
@@ -105,7 +106,8 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
 
   const [review, setReview] = useState<GoalReview | null>(null)
   const preview = review?.suggestedGoal && parseTimeSpan(review.suggestedGoal) === draft - 1 ? review : null
-  const suggested = estimate?.centralSeconds ? Math.floor(estimate.centralSeconds) + 1 : null
+  // A time that's taken is kept with the plan, so it's never one worked out from a synced run (docs/strava-sync.md).
+  const suggested = suggestedSeconds ? Math.floor(suggestedSeconds) + 1 : null
   const units = standard?.units ?? 'km'
   const ambitious = !!estimate?.lowerSeconds && draft - 1 < estimate.lowerSeconds
   const canTrain = !!standard || marathon && onTrain && draft > 7200 && draft <= 25200 && draft - 1 !== trainingSeconds
@@ -117,8 +119,15 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
       const token = await auth.getToken()
       if (!token) throw new Error('Sign in again to save your race goal.')
       if (standard && train && value != null) {
-        const result = await api.me.chosenGoal(token, planId, toTimeSpan(value), preview?.token ?? undefined)
-        if (preview?.token) {
+        const result = await api.me.chosenGoal(token, planId, toTimeSpan(value), preview?.token ?? undefined).catch(async (failure: unknown) => {
+          // Without a clear answer the plan may have changed all the same, so look before saying it didn't.
+          if (!preview?.token || !(failure instanceof ApiError) || failure.status !== 0 && failure.status !== 409 && failure.status < 500) throw failure
+          const held = await api.me.outlook(token, planId).catch(() => null)
+          if (!held) throw new Error(`${failure.message} Reload to see which goal your plan has.`)
+          if (held.outlook.goalSeconds === trainingSeconds) throw failure
+          return null
+        })
+        if (!result || preview?.token) {
           form.closest('details')?.removeAttribute('open')
           standard.applied()
         } else {
@@ -136,7 +145,7 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
       form.closest('details')?.removeAttribute('open')
     } catch (reason) {
       setReview(null)
-      setProblem(reason instanceof Error ? reason.message : 'Your race goal could not be saved.')
+      setProblem((reason instanceof ApiError && reason.fieldErrors.chosenAim?.[0]) || (reason instanceof Error ? reason.message : 'Your race goal could not be saved.'))
     } finally { setBusy(false) }
   }
 
@@ -167,11 +176,11 @@ export function RaceAim({ standard, onTrain, marathon, progression, trainingSeco
         {standard ? preview?.proposed && <>
           <p>Training target {target} → {formatDuration(draft - 1)}</p>
           <p>Goal pace {preview.current && <>{formatPace(preview.current.goalPaceSecondsPerKm, units)} → </>}{formatPace(preview.proposed.goalPaceSecondsPerKm, units)}</p>
-          <ul>{preview.proposed.paces.map(p => <li key={p.zone}>{p.zone} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
+          <ul>{preview.proposed.paces.map(p => <li key={p.zone}>{ZONES[p.zone].name} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
           <details><summary>Review remaining weeks</summary>
             <ul>{preview.proposed.weeks.filter(w => new Date(w.startDate).getTime() + 604800000 > Date.parse(standard.today)).map(w => {
               const previous = preview.current?.weeks.find(old => old.startDate === w.startDate)
-              return <li key={w.startDate}>Week {w.number} · {w.phase} · {previous && previous.plannedKm !== w.plannedKm && <>{formatDistance(previous.plannedKm, units)} → </>}{formatDistance(w.plannedKm, units)}</li>
+              return <li key={w.startDate}>Week {w.number} · {PHASES[w.phase]} · {previous && previous.plannedKm !== w.plannedKm && <>{formatDistance(previous.plannedKm, units)} → </>}{formatDistance(w.plannedKm, units)}</li>
             })}</ul>
           </details>
         </> : canTrain ? <>

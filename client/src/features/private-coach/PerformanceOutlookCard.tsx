@@ -35,7 +35,7 @@ export function PerformanceOutlookCard({ planId, refreshKey, units, today, onApp
 
   if (!data?.outlook) return null
   return <>
-    <TrainingOutlookBanner standard={today ? { today, units, applied: () => { setData(null); setRefresh(n => n + 1); onApplied?.() } } : undefined} planId={planId} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} />
+    <TrainingOutlookBanner standard={today ? { today, units, applied: () => { setData(null); setRefresh(n => n + 1); onApplied?.() } } : undefined} planId={planId} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} suggestedSeconds={data.suggestedFinishSeconds} outlook={data.outlook} />
     {data.runs > 0 && <p className="field-help">
       From {count(data.runs, 'recent run')} · Longest {formatDistance(data.longestRunKm, units)}{data.typicalWeeklyKm ? ` · Typical week ${formatDistance(data.typicalWeeklyKm, units)}` : ''}
     </p>}

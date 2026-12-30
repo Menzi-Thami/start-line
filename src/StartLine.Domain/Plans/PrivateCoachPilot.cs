@@ -137,19 +137,25 @@ public static partial class PrivateCoachPilotRevisionRules
     }
 
     // Only replace quoted bands that match an edited quality step. Other numbers and race/easy bands stay intact.
-    private static string? ShiftQuotedPaces(string? text, IReadOnlyList<PrivateStep> steps, int shift)
+    private static string? ShiftQuotedPaces(string? text, IReadOnlyList<PrivateStep> steps, int shift) =>
+        ReplaceQuotedPaces(text, steps, zone => zone is PaceZone.Tempo or PaceZone.Interval, band => (band.Fast - shift, band.Slow - shift));
+
+    /// <summary>Rewrites each quoted pace band that belongs to one of these steps in the given zones. Other numbers stay.</summary>
+    internal static string? ReplaceQuotedPaces(string? text, IReadOnlyList<PrivateStep> steps, Func<PaceZone?, bool> inZone, Func<(int Fast, int Slow), (int Fast, int Slow)> replacement)
     {
         if (text is null) return null;
         IEnumerable<PrivateStep> Leaves(IEnumerable<PrivateStep> source) => source.SelectMany(s =>
             s.Kind == StepKind.Repeat ? Leaves(s.Steps) : [s]);
-        var bands = Leaves(steps).Where(s => s.Zone is PaceZone.Tempo or PaceZone.Interval
+        var bands = Leaves(steps).Where(s => inZone(s.Zone)
             && s.FastestSecondsPerKm is not null && s.SlowestSecondsPerKm is not null)
             .Select(s => (Fast: (int)Math.Round(s.FastestSecondsPerKm!.Value), Slow: (int)Math.Round(s.SlowestSecondsPerKm!.Value))).ToHashSet();
         return QuotedPaceBand().Replace(text, match =>
         {
             var fast = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
             var slow = int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture);
-            return bands.Contains((fast, slow)) ? $"{PersonalCoach.Clock(fast - shift)}–{PersonalCoach.Clock(slow - shift)}" : match.Value;
+            if (!bands.Contains((fast, slow))) return match.Value;
+            var now = replacement((fast, slow));
+            return $"{PersonalCoach.Clock(now.Fast)}–{PersonalCoach.Clock(now.Slow)}";
         });
     }
 

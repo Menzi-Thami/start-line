@@ -35,7 +35,7 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-export function TrainingOutlookBanner({ planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -51,7 +51,7 @@ export function TrainingOutlookBanner({ planId, raceAim = null, raceAimVerdict =
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
@@ -84,26 +84,32 @@ function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook 
   return seconds <= estimate.upperSeconds ? 'OnTrack' : 'AheadOfGoal'
 }
 
-export function RaceAim({ planId, aim: saved, verdict, target, estimate }: { estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
+export function RaceAim({ marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
+  const [draft, setDraft] = useState(() => bounded((saved && parseTimeSpan(saved)) || trainingSeconds))
   const [aim, setAim] = useState(saved)
   const [lastSaved, setLastSaved] = useState(saved)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  if (saved !== lastSaved) { setLastSaved(saved); setAim(saved) }
+  if (saved !== lastSaved) { setLastSaved(saved); setAim(saved); setDraft(bounded((saved && parseTimeSpan(saved)) || trainingSeconds)) }
   const seconds = aim ? parseTimeSpan(aim) : null
   const label = AIM_READ[aim === saved ? verdict : editedVerdict(seconds, estimate)]
   const text = seconds ? formatDuration(seconds) : ''
 
-  async function save(form: HTMLFormElement) {
-    const value = String(new FormData(form).get('aim') ?? '').trim()
+  const next = seconds && seconds > 7200 && seconds <= trainingSeconds && trainingSeconds <= 25200 ? Math.max(trainingSeconds - 300, seconds - 1) : null
+  const hours = Math.floor(draft / 3600)
+  const minutes = Math.floor(draft / 60) % 60
+  const secs = draft % 60
+
+  async function save(form: HTMLFormElement, value: number | null) {
     setBusy(true)
     setProblem(null)
     try {
       const token = await auth.getToken()
       if (!token) throw new Error('Sign in again to save your race goal.')
-      const [hours = 0, minutes = 0, secs = 0] = value.split(':').map(Number)
-      setAim((await api.me.setRaceAim(token, planId, value ? toTimeSpan(hours * 3600 + minutes * 60 + secs) : null)).aim)
+      const result = await api.me.setRaceAim(token, planId, value == null ? null : toTimeSpan(value))
+      setAim(result.aim)
+      setDraft(bounded((result.aim && parseTimeSpan(result.aim)) || trainingSeconds))
       form.closest('details')?.removeAttribute('open')
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : 'Your race goal could not be saved.')
@@ -113,16 +119,37 @@ export function RaceAim({ planId, aim: saved, verdict, target, estimate }: { est
   return <>
     {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
     <p>Training target <strong>{target}</strong></p>
-    <details>
+    {marathon && seconds != null && <p>Goal pace <strong>{formatDuration(Math.floor((seconds - 1) / 42.195))}/km</strong> or faster</p>}
+    {marathon && next != null && next >= 7200 && progression && <>
+      <p>Next target for review <strong>{formatDuration(next)}</strong></p>
+      <details><summary>How training moves up</summary>
+        <p>After two strong weeks, the coach checks recovery, a timed effort of at least 10 km and a long run of at least 24 km with 30 minutes of marathon work. You approve each change to future race paces. Reviews need at least four weeks before race day.</p>
+      </details>
+    </>}
+    <details onToggle={event => {
+      if (!event.currentTarget.open) { setProblem(null); setDraft(bounded(seconds ?? trainingSeconds)) }
+    }}>
       <summary>{text ? 'Edit race goal' : 'Set race goal'}</summary>
-      <form onSubmit={event => { event.preventDefault(); void save(event.currentTarget) }}>
-        <label>Finish under (h:mm:ss)
-          <input key={text} name="aim" defaultValue={text && text.split(':').length < 3 ? `0:${text}` : text} placeholder="3:45:00" pattern="(?!0+:00:00)[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]" />
-        </label>
-        <p>Saved with this plan. Leave blank to clear. Training paces stay unchanged.</p>
-        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save race goal'}</button>
+      <form onSubmit={event => { event.preventDefault(); void save(event.currentTarget, draft) }}>
+        <div className="aim-picker">
+          <label>Hours<select className="input" disabled={busy} value={hours} onChange={e => setDraft(bounded(Number(e.target.value) * 3600 + minutes * 60 + secs))}>{options(0, 30)}</select></label>
+          <label>Minutes<select className="input" disabled={busy || hours === 30} value={minutes} onChange={e => setDraft(hours * 3600 + Number(e.target.value) * 60 + secs)}>{options(hours === 0 ? 10 : 0, hours === 30 ? 0 : 59)}</select></label>
+          <label>Seconds<select className="input" disabled={busy || hours === 30} value={secs} onChange={e => setDraft(hours * 3600 + minutes * 60 + Number(e.target.value))}>{options(0, hours === 30 ? 0 : 59)}</select></label>
+        </div>
+        <p aria-live="polite">Finish under {formatDuration(draft)}</p>
+        <p>{marathon && progression ? 'Your coach reviews this goal before suggesting faster workouts.' : 'This compares your goal with your outlook. Your workouts stay the same.'}</p>
+        <button className="button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save race goal'}</button>
+        {text && <button className="link-button" type="button" disabled={busy} onClick={event => { if (event.currentTarget.form) void save(event.currentTarget.form, null) }}>Clear race goal</button>}
         {problem && <p role="alert">{problem}</p>}
       </form>
     </details>
   </>
+}
+
+function bounded(value: number) {
+  return Number.isFinite(value) ? Math.min(108000, Math.max(600, Math.round(value))) : 3600
+}
+
+function options(first: number, last: number) {
+  return Array.from({ length: last - first + 1 }, (_, i) => <option key={first + i} value={first + i}>{String(first + i).padStart(2, '0')}</option>)
 }

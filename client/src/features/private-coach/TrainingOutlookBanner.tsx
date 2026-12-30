@@ -53,10 +53,11 @@ export function TrainingOutlookBanner({ planId, outlook, training, onManageEvide
     </p>}
     {training && training.runs > 0 && <p className="training-outlook-evidence">{training.runs} runs · Longest {training.longestRunKm} km · {training.completeWeeks ? `Typical week ${training.typicalWeeklyKm} km` : 'Building weekly history'}</p>}
     {training && training.stravaRuns > 0 && <PoweredByStrava />}
+    {!training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
     <details className="training-outlook-why">
       <summary>Why this outlook</summary>
     {training && <p className="training-outlook-evidence">Reviewed {count(training.runs, 'available run')} · {training.stravaRuns} from Strava · {training.qualityRuns} with assessed work. Training changes need your approval.</p>}
-    {!hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
+    {training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
 
 
       {outlook.summary && <p>{outlook.summary}</p>}

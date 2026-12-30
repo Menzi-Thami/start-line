@@ -73,6 +73,10 @@ export function MoveRunDialog({ from, to, plan, units, actions, onClose }: Props
       try {
         const result = await preview(initial)
         if (!cancelled()) setProposal({ change: initial, result })
+        if (!to && !cancelled()) {
+          const swaps = await preview(makeSwap(from)).catch(() => null)
+          if (!cancelled()) setSwapTargets(swaps?.moveTargets ?? [])
+        }
       } catch (reason) {
         // A drop can land on a day the domain cannot use (past, race day, or a run that can't swap).
         // Ask the server for the free days and the runs this one can trade with.

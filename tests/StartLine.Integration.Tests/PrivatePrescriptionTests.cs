@@ -88,12 +88,15 @@ public class PrivatePrescriptionTests
 
         var preview = await Preview(client, payload);
         var id = await Active(client, preview);
-        var change = new { situation = "MoveRun", date, moveTo = "2026-10-10" };
+        var first = new { situation = "MoveRun", date, moveTo = "2026-10-09" };
+        var friday = await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/preview"), first));
+        await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/apply"), new { change = first, token = friday.GetProperty("token").GetString() }));
+        var change = new { situation = "MoveRun", date = first.moveTo, moveTo = "2026-10-10" };
         var move = await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/preview"), change));
         static JsonElement Benchmark(JsonElement plan) => plan.GetProperty("weeks").EnumerateArray()
             .SelectMany(w => w.GetProperty("sessions").EnumerateArray()).Single(s => s.GetProperty("title").GetString() == "Synthetic effort benchmark");
         var before = (await Json(await client.GetAsync(Url($"{Plans}/{id}")))).GetProperty("plan");
-        Benchmark(before).GetProperty("date").GetString().ShouldBe(date);
+        Benchmark(before).GetProperty("date").GetString().ShouldBe(first.moveTo);
         Benchmark(move.GetProperty("proposed")).GetProperty("date").GetString().ShouldBe(change.moveTo);
         await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/apply"), new { change, token = move.GetProperty("token").GetString() }));
         var after = (await Json(await client.GetAsync(Url($"{Plans}/{id}")))).GetProperty("plan");

@@ -34,7 +34,15 @@ internal sealed class LifeHappensHandler(IApplicationDbContext db, CurrentRunner
         var runner = await current.FindAsync(cancellationToken) ?? throw new NotFoundException("Runner", "me");
         if (saved.Status != SavedPlanStatus.Active) throw new ConflictException("plan_archived", "Only your current plan can change.");
         var today = CoachCalls.LocalToday(runner, time);
-        if (saved.Prescription is not null && saved.Adjustments.Any(r => r.Date >= today)
+        // A second move of the same workout replaces the destination. Its original rest must
+        // be the only other upcoming change, so swaps and unrelated edits cannot be combined.
+        var existingMove = request.Change.Situation == LifeSituation.MoveRun
+            ? saved.Adjustments.FirstOrDefault(r => r.Date == request.Change.Date && r.MovedFrom is not null)
+            : null;
+        var retarget = existingMove?.MovedFrom is { } origin && origin >= today
+            && saved.Adjustments.All(r => r.Date < today || r == existingMove
+                || (r.Date == origin && r.MovedFrom is null && r.EasyKm is null));
+        if (saved.Prescription is not null && !retarget && saved.Adjustments.Any(r => r.Date >= today)
             && (saved.Adjustments.Any(r => r.MovedFrom is not null && r.Date >= today)
                 || request.Change.Situation is LifeSituation.MoveRun or LifeSituation.MoveLongRun or LifeSituation.SwapRuns))
             throw new ConflictException("private_move_restore_required", "Restore upcoming run changes before moving or changing moved runs. Combining these adjustments is not supported for private prescriptions.");

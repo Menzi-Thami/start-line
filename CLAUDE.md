@@ -129,13 +129,17 @@ Version 2 (`PlanShape`, `TrainingPlanGenerator.Shapes.cs`): front-loaded volume 
 levelling off about three-fifths through the build, a stepped long-run track for half, marathon and ultra, a cutback
 every 3rd week for new runners, and the 10% limit held on each week's real distance. Version 3 (`SizedVersion`) sizes hard
 sessions to the week and gives halves and marathons a long-run floor.
-**New plans are version 4** (`RacePaceLongRunsVersion`, `TrainingPlanGenerator.RacePaceLongRuns.cs`): a marathon's long runs
-carry race-pace blocks sized to the runner; every other distance is the same as version 3. The rule, the ladders and the
+Version 4 (`RacePaceLongRunsVersion`, `TrainingPlanGenerator.RacePaceLongRuns.cs`) gives a marathon's long runs
+race-pace blocks sized to the runner; every other distance is the same as version 3. The rule, the ladders and the
 reasons are in [docs/race-pace-long-runs.md](docs/race-pace-long-runs.md).
-Every generator rule test runs for every version (the `…V2Tests`, `…V3Tests` and `…V4Tests` subclasses), and versions 2 and 3
-are frozen byte for byte by `GeneratorFrozenSnapshotTests`. A shape change after this needs version 5, never an edit to an
+**New plans are version 5** (`LevelsVersion`, `TrainingPlanGenerator.Levels.cs`): the runner chooses Easy, Medium or Hard, and can
+change it later after seeing the new weeks. The lengths, the limits and the reasons are in
+[docs/training-levels.md](docs/training-levels.md).
+Every generator rule test runs for every version (the `…V2Tests`, `…V3Tests`, `…V4Tests` and `…V5Tests` subclasses), and versions 2 to 5
+are frozen byte for byte by `GeneratorFrozenSnapshotTests`. A shape change after this needs version 6, never an edit to an
 older one. A rule checks the constant of the version that brought it (`SizedVersion`), never `LatestVersion`, which moves.
-A runner on an older version is offered the latest in their weekly review, and only where it changes their training.
+A runner on version 1 to 3 is offered version 4 in their weekly review, and only where it changes their training. Version 5 is never
+offered that way: it needs a level, which only the runner can choose.
 
 Run types (easy, tempo, intervals…) and race evidence come from the recording, never from a label: `RunDetection`, worked out
 on read and never stored. Rules and limits: [docs/run-detection.md](docs/run-detection.md).

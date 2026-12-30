@@ -10,8 +10,8 @@ using StartLine.Domain.Running;
 namespace StartLine.Domain.Tests.Plans;
 
 /// <summary>
-/// Versions 2 and 3, frozen when version 4 arrived. Saved plans and links on them must keep generating exactly as they did,
-/// so each case is a hash of a whole plan, steps and run/walk included, taken before version 4 existed. If one fails, an old
+/// Versions 2 to 4, frozen as the next one arrived. Saved plans and links on them must keep generating exactly as they did,
+/// so each case is a hash of a whole plan, steps and run/walk included, taken before the version after it existed. If one fails, an old
 /// version's behaviour changed: put it back rather than updating the hash. (Version 1 has <see cref="GeneratorV1SnapshotTests"/>.)
 /// </summary>
 public sealed class GeneratorFrozenSnapshotTests
@@ -75,12 +75,31 @@ public sealed class GeneratorFrozenSnapshotTests
         ["v3-marathon-start-mid-week"] = "BB9AA49B55FD86FEC797F542C1A6628BBDCE5EBA3FCB7868EC04C38C6863E832",
         ["v3-marathon-weeks-away"] = "1D6999A54F554AF645A52003858C69CC5FBEBAFCE535DDCE24A65B50018C51A5",
         ["v3-ultra-two-oceans"] = "69486F50C63740C64159870533A90849813BC0C3DCC78B5A1C95DBB4E9EAFF03",
+        ["v4-10k-experienced-6-days"] = "35E72FA0E2807E1C6835FC74A6CB2C517931596366EBCD049BDAC0F4968A4F31",
+        ["v4-10k-new-4-days-strength"] = "7962B713DA6866E15BB262AE2FCDA8F12724BE02AE9073A3A099C5CCFB390F08",
+        ["v4-10k-replan-injury"] = "FD653B4DF566177EA569733748CDF24031677212903FF5755D50D57FBF228AF9",
+        ["v4-5k-new-3-days"] = "DA13610A1ACDBA96BC1E3A397A3BCFE5362F846C66ABF75251DB6C903963482A",
+        ["v4-5k-regular-5-days"] = "CFE43A147CCD08F58328C87032FF2E92B9D69C6FA49A219FA7A388C7BE324603",
+        ["v4-half-new-4-days"] = "4A5EC6706666A1C4076983AFC52339F797F6F6ECBEDB8739ECC730E431595021",
+        ["v4-half-regular-5-days"] = "40C3C1C352A43A66F4CB6F32DDD84CD72923219DA1C2ADB2D2D668779F4AF698",
+        ["v4-half-replan-behind"] = "674CC304E344961870869ED5E2A945553BAA0EFCC3F580681DF300963DC4F8BA",
+        ["v4-long-ultra-comrades-far-off"] = "62CE295A36C5FE1629DA60BEEA0B2E7D5EF46600828063D24E13FFEBE92F2AF3",
+        ["v4-marathon-coached"] = "139E1FD215FFC51BC8F52438085965B53D2BB8BA4B34085EBE29383B77604D2B",
+        ["v4-marathon-experienced-6-days-short"] = "1E3BC586753392136245FB9CCA26A040D767A6DEEF3909BF6979EFEE3E7E53AE",
+        ["v4-marathon-new-3-days"] = "1979A293FDECAFBCAB01F35B216B9318133275387AD408BEC944762306E7A49B",
+        ["v4-marathon-regular-5-days"] = "13835B6A20AB09493B5C2A766B2F0AEC5655688451FE86B1B09CA5502E87D4F7",
+        ["v4-marathon-replan-illness"] = "1BA398C3A8BA235C9FD43C323ADA2305B4302F2CA03ED398AC33657D4027FE7D",
+        ["v4-marathon-run-walk"] = "5341DDE2F5C882B30D5DE00D1E8A114D73F9E07445F74D0580DCD6D8AA343ACD",
+        ["v4-marathon-slow-runner-time-cap"] = "B0CA5C83669D38A6D370562617D1A634CF80FE8F9528495DBC8EACCDC6AA5BCF",
+        ["v4-marathon-start-mid-week"] = "7FB54D043E3CF9E6076B964F4A825A8F50AC5DAE34304E4F22B01A558FB85C9B",
+        ["v4-marathon-weeks-away"] = "73477C4974C3045AEB54DCE0DFA998CF75AF8129DD441D5B4C7E25622B41D849",
+        ["v4-ultra-two-oceans"] = "69486F50C63740C64159870533A90849813BC0C3DCC78B5A1C95DBB4E9EAFF03",
     };
 
     public static TheoryData<int, string> FrozenPlans()
     {
         var data = new TheoryData<int, string>();
-        foreach (var version in new[] { 2, 3 })
+        foreach (var version in new[] { 2, 3, 4 })
         {
             foreach (var name in Cases.Keys)
             {
@@ -93,7 +112,7 @@ public sealed class GeneratorFrozenSnapshotTests
 
     [Theory]
     [MemberData(nameof(FrozenPlans))]
-    public void Version_2_and_3_plans_are_unchanged_byte_for_byte(int version, string name)
+    public void Version_2_to_4_plans_are_unchanged_byte_for_byte(int version, string name)
     {
         var plan = TrainingPlanGenerator.Generate(Cases[name] with { GeneratorVersion = version });
 

@@ -81,6 +81,30 @@ public sealed class WeeklyCoachTests
     }
 
     [Fact]
+    public void Losing_the_long_run_cannot_turn_one_skip_into_a_missed_week()
+    {
+        var week = Week(s => s.Type == SessionType.Intervals ? new RunEvidence(s, new CheckInAnswers(CheckInStatus.Skipped, null)) : null);
+        week[^1] = new RunEvidence(LastWeek[^1], null, RecordedKm: 12);
+        Decide(week).ChangesThePlan.ShouldBeFalse();
+        // One skipped 9 km run. Losing the long run and one easy run would leave only 15 of 24 km visible.
+        week[^1] = new RunEvidence(LastWeek[^1], null);
+        week[^2] = new RunEvidence(LastWeek[^2], null);
+        var after = Decide(week);
+        after.Reasons.ShouldNotContain(CoachReason.MissedVolume);
+        after.ChangesThePlan.ShouldBeFalse();
+        week[0] = new RunEvidence(LastWeek[0], new CheckInAnswers(CheckInStatus.Done, 7, PainLevel.ChangedRunning, BodyArea.Calf));
+        Decide(week).Verdict.ShouldBe(CoachVerdict.Hurting);
+    }
+
+    [Fact]
+    public void Incomplete_volume_cannot_trigger_a_step_up()
+    {
+        var week = Week(s => ExpectedEffort.IsHard(s.Type) ? Felt(s, 3) : null);
+        week[^1] = new RunEvidence(LastWeek[^1], null);
+        Decide(week).Verdict.ShouldNotBe(CoachVerdict.Thriving);
+    }
+
+    [Fact]
     public void Coach_holds_volume_after_a_week_under_70_percent()
     {
         var call = Decide(Week(s => s.Type == SessionType.LongRun ? new RunEvidence(s, new CheckInAnswers(CheckInStatus.Skipped, null)) : null));

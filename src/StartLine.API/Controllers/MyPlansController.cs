@@ -121,6 +121,48 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
         return Ok(await dispatcher.Send(new ReviewGoalCommand(id, request.Token, Decline: true), cancellationToken));
     }
 
+    /// <summary>
+    /// How hard the plan is, whether that can change now, and the level that suits what the runner does. The suggestion can come
+    /// from synced runs, so it's worked out on each read and never stored.
+    /// </summary>
+    [HttpGet("{id:guid}/level")]
+    [ProducesResponseType<PlanLevelDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Level(Guid id, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new GetPlanLevelQuery(id), cancellationToken));
+    }
+
+    /// <summary>Shows the rest of the plan easier or harder, from next Monday. Nothing is saved.</summary>
+    [HttpPost("{id:guid}/level/preview")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [RequestSizeLimit(16 * 1024)]
+    [ProducesResponseType<LevelPreviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> PreviewLevel(Guid id, [FromBody] LevelRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new PreviewLevelCommand(id, request.Level, request.Workouts), cancellationToken));
+    }
+
+    /// <summary>Takes exactly the previewed level: the same race, goal, days and history; 409 when the plan changed since.</summary>
+    [HttpPost("{id:guid}/level/apply")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [RequestSizeLimit(16 * 1024)]
+    [ProducesResponseType<SavedPlanDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ApplyLevel(Guid id, [FromBody] ApplyLevelRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new ChangeLevelCommand(id, request.Level, request.Workouts, request.Token), cancellationToken));
+    }
+
     /// <summary>How the runner has progressed over the last 4, 8 or 12 weeks against the same span before, worked out on each read.</summary>
     [HttpGet("{id:guid}/progress")]
     [ProducesResponseType<ProgressStoryDto>(StatusCodes.Status200OK)]
@@ -328,6 +370,11 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
 public sealed record ReplanRequest(DateOnly ReplanFrom, Setback Setback, double? RecentWeeklyKm);
 
 public sealed record ApplyCoachingRequest([Required, StringLength(64, MinimumLength = 64)] string Token, RecoveryReadiness Recovery = RecoveryReadiness.NotReported, bool IncludeUpgrade = false);
+
+/// <param name="Workouts">How hard the hard sessions are, only when it isn't the same as the level.</param>
+public sealed record LevelRequest([Required] TrainingLevel? Level, TrainingLevel? Workouts = null);
+
+public sealed record ApplyLevelRequest([Required] TrainingLevel? Level, [Required, StringLength(64, MinimumLength = 64)] string Token, TrainingLevel? Workouts = null);
 
 public sealed record ApplyGoalRequest([Required, StringLength(64, MinimumLength = 64)] string Token);
 

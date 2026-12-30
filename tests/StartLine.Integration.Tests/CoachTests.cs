@@ -89,7 +89,7 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
         VersionOf((await Review("recovery=Tired&includeUpgrade=true")).GetProperty("proposed")).ShouldBe(version);
         var preview = await Review(ready);
         preview.GetProperty("upgradeFrom").GetInt32().ShouldBe(version);
-        VersionOf(preview.GetProperty("proposed")).ShouldBe(TrainingPlanGenerator.LatestVersion);
+        VersionOf(preview.GetProperty("proposed")).ShouldBe(TrainingPlanGenerator.RacePaceLongRunsVersion);
         var token = preview.GetProperty("token").GetString();
         var apply = Url($"{path}/coach/apply");
         (await client.PostAsJsonAsync(apply, new { token, recovery = "Ready" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -99,7 +99,7 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
         VersionOf(await Json(await client.GetAsync(Url(path)))).ShouldBe(version);
         (await client.PostAsJsonAsync(apply, answer)).EnsureSuccessStatusCode();
         var saved = await Json(await client.GetAsync(Url(path)));
-        VersionOf(saved).ShouldBe(TrainingPlanGenerator.LatestVersion);
+        VersionOf(saved).ShouldBe(TrainingPlanGenerator.RacePaceLongRunsVersion);
         static IEnumerable<string> Sessions(JsonElement p) => p.GetProperty("weeks")[0].GetProperty("sessions").EnumerateArray()
             .Select(s => string.Join("/", s.GetProperty("date"), s.GetProperty("type"), s.GetProperty("distanceKm")));
         Sessions(saved.GetProperty("plan")).ToArray().ShouldBe(Sessions(original).ToArray());
@@ -150,7 +150,7 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
         // Accepting moves the weeks ahead, and never the one already run.
         (await client.PostAsJsonAsync(Url($"{path}/coach/apply"), answer)).EnsureSuccessStatusCode();
         var saved = await Json(await client.GetAsync(Url(path)));
-        VersionOf(saved).ShouldBe(TrainingPlanGenerator.LatestVersion);
+        VersionOf(saved).ShouldBe(TrainingPlanGenerator.RacePaceLongRunsVersion);
         Sessions(Weeks(saved.GetProperty("plan"))[0]).ShouldBe(Sessions(Weeks(original)[0]));
         AllSessions(saved.GetProperty("plan")).ShouldBe(AllSessions(proposed));
     }
@@ -181,7 +181,9 @@ public sealed class CoachTests : IClassFixture<CoachClockFactory>
     }
 
     [Theory]
-    [InlineData(TrainingPlanGenerator.LatestVersion)]
+    // Version 5 has levels, and the review never chooses one for a runner, nor takes one away.
+    [InlineData(TrainingPlanGenerator.LevelsVersion)]
+    [InlineData(TrainingPlanGenerator.RacePaceLongRunsVersion)]
     // Version 4 changed marathons only, so a version 3 10K has nothing new to be offered.
     [InlineData(TrainingPlanGenerator.SizedVersion)]
     public async Task A_plan_the_latest_engine_wouldnt_change_stays_on_the_normal_weekly_review(int engine)

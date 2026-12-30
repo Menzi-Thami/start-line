@@ -32,7 +32,15 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
     }
 
     /// <summary>The plan itself, for features that need more than the public shape of it (such as each session's structure).</summary>
-    public TrainingPlan BuildPlan(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null) => RemainingWeek.Apply(Generate(request, coaching, paceDate).Plan, adjustments);
+    public TrainingPlan BuildPlan(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null,
+        IReadOnlyList<TrainingBreak>? breaks = null)
+    {
+        var (plan, parameters, _) = Generate(request, coaching, paceDate, breaks);
+        return RemainingWeek.Apply(WithBreaks(plan, parameters, breaks), adjustments);
+    }
+
+    /// <summary>What the generator is asked for, for rules that judge the answers rather than the plan.</summary>
+    public PlanParameters ParametersOf(GeneratePlanQuery request) => ParametersOf(request, ResolveRace(request), null, null);
 
     /// <summary>The canonical resolver for every persisted plan. Callers must first scope ownership.</summary>
     public TrainingPlan BuildPlan(SavedPlan saved, IReadOnlyList<CoachDecision>? coaching = null,
@@ -170,23 +178,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching, DateOnly? paceDate, IReadOnlyList<TrainingBreak>? breaks = null)
     {
         var race = ResolveRace(request);
-        var parameters = new PlanParameters(
-            race.Distance,
-            request.GoalTime,
-            race.Date,
-            request.PlanFrom ?? timeProvider.Today(),
-            request.RunDays,
-            request.LongRunDay,
-            request.CurrentWeeklyKm,
-            request.Experience,
-            request.StrengthDays,
-            request is { ReplanFrom: { } from, Setback: { } setback } ? new PlanReplan(from, setback, request.RecentWeeklyKm) : null,
-            coaching,
-            request.Version ?? TrainingPlanGenerator.OriginalVersion,
-            request.StartOn,
-            request.RunWalk ?? RunWalkMode.Auto,
-            request.ReplanGoal,
-            RecoveryWeeks(breaks));
+        var parameters = ParametersOf(request, race, coaching, breaks);
         var plan = TrainingPlanGenerator.Generate(parameters);
         var active = (coaching ?? []).Where(c => c.WeekStart <= (paceDate ?? timeProvider.Today())).ToList();
         if (active.Count < (coaching?.Count ?? 0))
@@ -202,6 +194,28 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         }
         return (plan, parameters, race);
     }
+
+    private PlanParameters ParametersOf(
+        GeneratePlanQuery request, (Distance Distance, DateOnly Date, RaceSummaryDto, IReadOnlyList<PlanWarningDto>) race, IReadOnlyList<CoachDecision>? coaching, IReadOnlyList<TrainingBreak>? breaks) => new(
+            race.Distance,
+            request.GoalTime,
+            race.Date,
+            request.PlanFrom ?? timeProvider.Today(),
+            request.RunDays,
+            request.LongRunDay,
+            request.CurrentWeeklyKm,
+            request.Experience,
+            request.StrengthDays,
+            request is { ReplanFrom: { } from, Setback: { } setback } ? new PlanReplan(from, setback, request.RecentWeeklyKm) : null,
+            coaching,
+            request.Version ?? TrainingPlanGenerator.OriginalVersion,
+            request.StartOn,
+            request.RunWalk ?? RunWalkMode.Auto,
+            request.ReplanGoal,
+            RecoveryWeeks(breaks),
+            Level: request.Level ?? TrainingLevel.Medium,
+            Workouts: request.Workouts,
+            Switch: (request.LevelFrom, request.LevelFromKm, request.LevelFromLongKm) is ({ } monday, { } weekKm, { } longKm) ? new PlanSwitch(monday, weekKm, longKm) : null);
 
     private (Distance Distance, DateOnly Date, RaceSummaryDto Summary, IReadOnlyList<PlanWarningDto> Caveats) ResolveRace(GeneratePlanQuery request)
     {

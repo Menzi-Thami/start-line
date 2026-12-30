@@ -51,7 +51,7 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
     }
 
     /// <summary>A plan for a 10K that was run last Sunday, written straight to the test database.</summary>
-    private async Task<Guid> PastPlan(Guid runnerId, SavedPlanStatus status = SavedPlanStatus.Active)
+    private async Task<Guid> PastPlan(Guid runnerId, SavedPlanStatus status = SavedPlanStatus.Active, TrainingLevel? level = null, TrainingLevel? workouts = null)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
@@ -65,9 +65,10 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
             await db.SaveChangesAsync();
         }
 
-        var plan = SavedPlan.Create(runnerId, "Spring 10K", new SavedPlanInputs(
+        var inputs = new SavedPlanInputs(
             null, "Spring 10K", 10, PastRace, TimeSpan.FromMinutes(52), [DayOfWeek.Tuesday, DayOfWeek.Thursday, DayOfWeek.Saturday, DayOfWeek.Sunday],
-            DayOfWeek.Sunday, 25, Experience.Regular, [], PastPlanFrom, GeneratorVersion: 2));
+            DayOfWeek.Sunday, 25, Experience.Regular, [], PastPlanFrom, GeneratorVersion: 2);
+        var plan = SavedPlan.Create(runnerId, "Spring 10K", level is { } chosen ? inputs.WithLevel(chosen, workouts) : inputs);
         if (status == SavedPlanStatus.Archived)
         {
             plan.Archive();
@@ -674,6 +675,8 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
         defaults.GetProperty("runDays").GetArrayLength().ShouldBe(4);
         // Every run ticked, no distance given: the plan's own distance never stands in for what was run.
         defaults.GetProperty("currentWeeklyKm").ValueKind.ShouldBe(JsonValueKind.Null);
+        // A plan from before levels has none to carry over.
+        defaults.GetProperty("level").ValueKind.ShouldBe(JsonValueKind.Null);
 
         // Three quarters of what was asked for, typed in: the next plan starts from that.
         var asked = await RunThreeQuarters(client, plan);
@@ -683,6 +686,19 @@ public sealed class JourneyTests(JourneyFactory factory) : IClassFixture<Journey
         var (other, _) = await Runner();
         (await Json(await other.GetAsync(goalsUrl))).GetProperty("finishTime").ValueKind.ShouldBe(JsonValueKind.Null);
         (await factory.CreateClient().GetAsync(goalsUrl)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task The_next_plan_can_start_at_the_level_of_the_last_one()
+    {
+        var (client, runnerId) = await Runner();
+        var plan = await PastPlan(runnerId, level: TrainingLevel.Hard, workouts: TrainingLevel.Medium);
+        await Json(await PutResult(client, plan, new { outcome = "Finished", finishTime = "00:50:40", timeKind = "OfficialChip" }));
+
+        var defaults = (await Json(await client.GetAsync(Url("/api/v1/me/journey/next-goals")))).GetProperty("defaults");
+
+        defaults.GetProperty("level").GetString().ShouldBe("Hard");
+        defaults.GetProperty("workouts").GetString().ShouldBe("Medium");
     }
 
     [Fact]

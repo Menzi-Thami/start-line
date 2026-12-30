@@ -30,6 +30,9 @@ namespace StartLine.Application.Features.Plans;
 /// <see cref="ReplanGoal"/> is the goal the runner had when they rebuilt the plan: the slower goal a rebuild suggests is
 /// measured from it, so agreeing to one never leads to another.
 /// <see cref="Holidays"/> are the runner's known time away: recovery weeks are placed around them, and no training falls in them.
+/// <see cref="Level"/> is how much a version 5 plan asks of the runner (none is Medium), and <see cref="Workouts"/> how hard its
+/// hard sessions are when that differs. <see cref="LevelFrom"/>, <see cref="LevelFromKm"/> and <see cref="LevelFromLongKm"/> are the
+/// Monday the level last changed and the planned week and long run before it, all three or none.
 /// </summary>
 public sealed record GeneratePlanQuery(
     string? RaceSlug,
@@ -53,7 +56,12 @@ public sealed record GeneratePlanQuery(
     DateOnly? StartOn = null,
     RunWalkMode? RunWalk = null,
     TimeSpan? ReplanGoal = null,
-    IReadOnlyList<PlannedHoliday>? Holidays = null) : IRequest<TrainingPlanDto>;
+    IReadOnlyList<PlannedHoliday>? Holidays = null,
+    TrainingLevel? Level = null,
+    TrainingLevel? Workouts = null,
+    DateOnly? LevelFrom = null,
+    double? LevelFromKm = null,
+    double? LevelFromLongKm = null) : IRequest<TrainingPlanDto>;
 
 /// <summary>Time away the runner already knows about when they build a plan. Training starts again on <paramref name="Back"/>.</summary>
 public sealed record PlannedHoliday(DateOnly From, DateOnly Back, BreakActivity Activity = BreakActivity.Rest);
@@ -146,6 +154,8 @@ internal sealed class GeneratePlanValidator : AbstractValidator<GeneratePlanQuer
             .When(q => q.Version is not null)
             .WithMessage("This plan link comes from a newer version of Taperday. Reload the page to open it.");
 
+        RuleForLevels();
+
         // A recent result is a distance, a time and a day, always together.
         RuleFor(q => q.RecentResultKm).NotNull()
             .When(q => q.RecentResultTime is not null || q.RecentResultDate is not null)
@@ -182,6 +192,38 @@ internal sealed class GeneratePlanValidator : AbstractValidator<GeneratePlanQuer
             var q = context.InstanceToValidate;
             if (HolidayProblem(q, From(q), RaceDateFor(q, catalogue)) is { } problem) context.AddFailure(problem);
         }).When(q => q.Holidays is { Count: > 0 });
+    }
+
+    public const double MaxLevelFromLongKm = 60;
+
+    private void RuleForLevels()
+    {
+        const string choose = "Choose Easy, Medium or Hard.";
+        const string anchor = "A change of level needs its Monday, and the week and long run before it.";
+        const string tooOld = "Only plans from version 5 have a level.";
+        static bool HasLevels(GeneratePlanQuery q) => q.Version >= TrainingPlanGenerator.LevelsVersion;
+        static bool HasAnchor(GeneratePlanQuery q) => q.LevelFrom is not null || q.LevelFromKm is not null || q.LevelFromLongKm is not null;
+
+        RuleFor(q => q.Level).IsInEnum().WithMessage(choose);
+        RuleFor(q => q.Workouts).IsInEnum().WithMessage(choose);
+        RuleFor(q => q.Level).Null().Unless(HasLevels).WithMessage(tooOld);
+        RuleFor(q => q.Workouts).Null().Unless(HasLevels).WithMessage(tooOld);
+        RuleFor(q => q.LevelFrom).Null().Unless(HasLevels).WithMessage(tooOld);
+        RuleFor(q => q.LevelFromKm).Null().Unless(HasLevels).WithMessage(tooOld);
+        RuleFor(q => q.LevelFromLongKm).Null().Unless(HasLevels).WithMessage(tooOld);
+        When(q => HasLevels(q) && HasAnchor(q), () =>
+        {
+            RuleFor(q => q.LevelFrom).Cascade(CascadeMode.Stop)
+                .NotNull().WithMessage(anchor)
+                .Must(d => d!.Value.DayOfWeek == DayOfWeek.Monday).WithMessage("A change of level starts on a Monday.");
+            RuleFor(q => q.LevelFromKm).Cascade(CascadeMode.Stop)
+                .NotNull().WithMessage(anchor)
+                .InclusiveBetween(1, 300);
+            RuleFor(q => q.LevelFromLongKm).Cascade(CascadeMode.Stop)
+                .NotNull().WithMessage(anchor)
+                .InclusiveBetween(1, MaxLevelFromLongKm)
+                .Must((q, km) => q.LevelFromKm is not { } weekKm || km <= weekKm).WithMessage("A long run can't be longer than its week.");
+        });
     }
 
     public const int MaxHolidays = 6;

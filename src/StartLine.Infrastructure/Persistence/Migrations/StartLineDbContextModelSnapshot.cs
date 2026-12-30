@@ -1194,6 +1194,23 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                                 .HasColumnType("bigint")
                                 .HasColumnName("GoalSeconds");
 
+                            b1.Property<string>("Level")
+                                .HasMaxLength(8)
+                                .HasColumnType("nvarchar(8)")
+                                .HasColumnName("Level");
+
+                            b1.Property<DateOnly?>("LevelFrom")
+                                .HasColumnType("date")
+                                .HasColumnName("LevelFrom");
+
+                            b1.Property<double?>("LevelFromKm")
+                                .HasColumnType("float")
+                                .HasColumnName("LevelFromKm");
+
+                            b1.Property<double?>("LevelFromLongKm")
+                                .HasColumnType("float")
+                                .HasColumnName("LevelFromLongKm");
+
                             b1.Property<string>("LongRunDay")
                                 .IsRequired()
                                 .HasMaxLength(16)
@@ -1263,6 +1280,11 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                             b1.Property<int>("StrengthDays")
                                 .HasColumnType("int")
                                 .HasColumnName("StrengthDays");
+
+                            b1.Property<string>("Workouts")
+                                .HasMaxLength(8)
+                                .HasColumnType("nvarchar(8)")
+                                .HasColumnName("Workouts");
                         });
 
                     b.HasKey("Id");

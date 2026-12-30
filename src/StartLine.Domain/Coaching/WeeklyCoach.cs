@@ -175,7 +175,10 @@ public static class WeeklyCoach
             struggles.Add(CoachReason.FeltHarderThanPlanned);
         }
 
-        if (plannedKm > 0 && ranKm < plannedKm * MissedVolumeShare)
+        // Losing a recording changes the denominator. A partial week cannot establish a mileage shortfall.
+        // Explicit skips are known zeroes. Effort, pain and drift remain independent signals.
+        var completeVolume = volumeKnown.Count == runs.Count;
+        if (completeVolume && plannedKm > 0 && ranKm < plannedKm * MissedVolumeShare)
         {
             struggles.Add(CoachReason.MissedVolume);
         }
@@ -201,7 +204,7 @@ public static class WeeklyCoach
         }
 
         var hard = known.Where(e => ExpectedEffort.IsHard(e.Session.Type)).ToList();
-        var ranItAll = plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
+        var ranItAll = completeVolume && plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
         if (ranItAll && hard.Count > 0 && hard.All(e => e.CompletedAsPlanned && (FeltEasier(e) || e.Pace == PaceVerdict.Faster)))
         {
             var reasons = new List<CoachReason>

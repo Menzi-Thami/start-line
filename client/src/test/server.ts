@@ -69,6 +69,7 @@ export const handlers = [
   // A saved plan's check-ins; none by default.
   http.get('*/api/v1/me/plans/:id/check-ins', () => HttpResponse.json([])),
   // Sessions a held Strava run completes; none by default.
+  http.get('*/api/v1/me/plans/:id/outlook', () => new HttpResponse(null, { status: 404 })),
   http.get('*/api/v1/me/plans/:id/strava-completions', () => HttpResponse.json([])),
   http.get('*/api/v1/me/reminders', () => HttpResponse.json(remindersOff)),
   // The runner's personal calendar link, and a new one when it's reset.

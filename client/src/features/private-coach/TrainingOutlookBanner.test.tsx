@@ -1,8 +1,15 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
+import { AuthContext, accountsOff } from '../../app/auth-context'
 import type { PrivateTrainingOutlook } from '../../lib/types'
+import { server } from '../../test/server'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
+
+const signedIn = { ...accountsOff, enabled: true, getToken: async () => 'token' }
+const Signed = ({ children }: { children: ReactNode }) => <AuthContext.Provider value={signedIn}>{children}</AuthContext.Provider>
 
 const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTrainingOutlook => ({
   status: 'Estimate', goalVerdict: 'AtRisk', goalSeconds: 3600,
@@ -13,17 +20,33 @@ const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTraini
 })
 
 describe('the private training outlook', () => {
-  it('keeps the ambition separate from the training target and scoped to the plan', async () => {
+  it('saves the ambition with the plan, separate from the training target', async () => {
     const user = userEvent.setup()
-    const view = render(<TrainingOutlookBanner key="first" planId="first" outlook={outlook()} />)
+    const sent: unknown[] = []
+    server.use(http.put('*/api/v1/me/plans/first/race-aim', async ({ request }) => {
+      const body = await request.json() as { aim: string | null }
+      sent.push(body)
+      return HttpResponse.json(body)
+    }))
+    render(<Signed><TrainingOutlookBanner planId="first" outlook={outlook()} /></Signed>)
     await user.click(screen.getByText('Set race goal'))
     await user.type(screen.getByLabelText(/Finish under/), '3:45:00')
     await user.click(screen.getByText('Save race goal'))
-    expect(screen.getByText('Sub 3:45:00')).toBeVisible()
+    expect(await screen.findByText('Sub 3:45:00')).toBeVisible()
+    expect(sent).toEqual([{ aim: '03:45:00' }])
     expect(screen.getByText('1:00:00')).toBeVisible()
-    view.rerender(<TrainingOutlookBanner key="second" planId="second" outlook={outlook()} />)
-    expect(screen.queryByText('Sub 3:45:00')).toBeNull()
-    localStorage.removeItem('taperday:race-aim:first')
+  })
+
+  it('shows the saved goal on any device and says when a change was not saved', async () => {
+    const user = userEvent.setup()
+    server.use(http.put('*/api/v1/me/plans/first/race-aim', () => new HttpResponse(null, { status: 500 })))
+    render(<Signed><TrainingOutlookBanner planId="first" raceAim="03:45:00" outlook={outlook()} /></Signed>)
+    expect(screen.getByText('Sub 3:45:00')).toBeVisible()
+    await user.click(screen.getByText('Edit race goal'))
+    await user.clear(screen.getByLabelText(/Finish under/))
+    await user.click(screen.getByText('Save race goal'))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByText('Sub 3:45:00')).toBeVisible()
   })
 
   it('keeps the current estimated range distinct from the chosen goal and its verdict', () => {

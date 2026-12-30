@@ -5,6 +5,21 @@ using StartLine.Domain.Running;
 
 namespace StartLine.Application.Features.Activities;
 
+/// <summary>
+/// What the run was, going by the recording and the runner's other recent runs. <see cref="FitsPlan"/> is false only when it
+/// clearly went differently from the session planned that day.
+/// </summary>
+public sealed record DetectedRunDto(DetectedRunType Type, bool FitsPlan, int WorkParts, double WorkKm, double? WorkPaceSecondsPerKm)
+{
+    public static DetectedRunDto From(Activity run, IEnumerable<Activity> runnersRuns)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var detected = RunDetection.Of(run, runnersRuns);
+        return new(detected.Type, run.PlannedSession is not { } planned || detected.Fits(planned.SessionType), detected.WorkParts,
+            ActivitySummaryDto.Round(detected.WorkMetres / 1000, 2), detected.WorkPaceSecondsPerKm);
+    }
+}
+
 /// <summary>One run in a list: enough for the plan view and the dashboard, including the verdict on its pace.</summary>
 public sealed record ActivitySummaryDto(
     Guid Id,
@@ -21,7 +36,8 @@ public sealed record ActivitySummaryDto(
     SourceDto Source,
     Shoes.ShoeRefDto? Shoe = null,
     SessionAssessment? SessionAssessment = null,
-    RunRatingLevel? RatingLevel = null)
+    RunRatingLevel? RatingLevel = null,
+    DetectedRunDto? Detected = null)
 {
     public static ActivitySummaryDto From(Activity a) => From(a, null);
 
@@ -67,7 +83,9 @@ public sealed record ActivityDto(
     Shoes.ShoeRefDto? Shoe = null,
     WorkoutExecution? WorkoutExecution = null,
     SessionAssessment? SessionAssessment = null,
-    RunRating? Rating = null)
+    RunRating? Rating = null,
+    DetectedRunDto? Detected = null,
+    IReadOnlyList<PaceBlock>? PaceBlocks = null)
 {
     /// <param name="bestFromOtherRuns">The runner's fastest time per standard distance across their other runs.</param>
     /// <param name="runnerMaxHeartRate">The max heart rate the runner set, or null: no zones without it.</param>
@@ -108,7 +126,8 @@ public sealed record ActivityDto(
             shoe,
             a.WorkoutExecution,
             assessment,
-            RunRating.Rate(a, assessment, runnerMaxHeartRate, showHeartRate));
+            RunRating.Rate(a, assessment, runnerMaxHeartRate, showHeartRate),
+            PaceBlocks: a.PaceBlocks);
         return showHeartRate
             ? dto
             : dto with

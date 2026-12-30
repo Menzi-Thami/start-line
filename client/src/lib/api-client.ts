@@ -1,5 +1,6 @@
 import { toTimeSpan } from './format'
 import type {
+  PerformanceOutlook,
   PersonalCoach,
   CoachStatus,
   CoachCheck,
@@ -318,6 +319,11 @@ export const api = {
     applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** Declines the reviewed suggestion: nothing changes, and the answer goes into the coaching history. */
     declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
+    /** Where the runner stands now, from the runs held today. Never kept: a synced run lapses after 7 days. */
+    outlook: (token: string, id: string) => request<PerformanceOutlook>(`/api/v1/me/plans/${encodeURIComponent(id)}/outlook`, { cache: 'no-store' }, token),
+    /** Saves the finish the runner dreams of with their plan; null clears it. Training stays the same. */
+    setRaceAim: (token: string, id: string, aim: string | null) =>
+      request<{ aim: string | null }>(`/api/v1/me/plans/${encodeURIComponent(id)}/race-aim`, { method: 'PUT', body: JSON.stringify({ aim }) }, token),
     /** Planned sessions a held Strava run completes, worked out on each read and never stored. */
     stravaCompletions: (token: string, id: string) => request<SyncedCompletion[]>(`/api/v1/me/plans/${encodeURIComponent(id)}/strava-completions`, { cache: 'no-store' }, token),
     /** The runner's daily readiness check-ins, newest first (today and up to 13 days before). */

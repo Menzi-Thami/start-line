@@ -69,7 +69,7 @@ for (const theme of ['light', 'dark']) {
     const banner = page.getByRole('region', { name: 'Your training outlook' })
     await expect(banner).toContainText('About 1:07:30')
     await expect(banner).toContainText('Planning range 1:05:00–1:10:00')
-    await expect(banner).toContainText('Goal 1:00:00')
+    await expect(banner).toContainText('Training target 1:00:00')
     await banner.getByText('Why this outlook').click()
     await expect(banner).toContainText('limited timed evidence')
     for (const width of [320, 390, 820, 1440]) {

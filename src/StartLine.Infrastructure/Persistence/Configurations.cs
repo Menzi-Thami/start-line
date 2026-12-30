@@ -74,6 +74,8 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
         builder.Property(p => p.Version).IsRowVersion();
         PastTrainingJson.Property(builder.Property(p => p.Past));
         PrivatePlanJson.Property(builder.Property(p => p.Breaks).HasDefaultValueSql("N'[]'"));
+        builder.Property(p => p.RaceAim).HasColumnName("RaceAimSeconds")
+            .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         builder.Property(p => p.DeclinedGoal).HasColumnName("DeclinedGoalSeconds")
             .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         PrivatePlanJson.Property(builder.Property(p => p.Prescription));
@@ -164,6 +166,15 @@ internal sealed class ActivityConfiguration : IEntityTypeConfiguration<Activity>
             .HasConversion(
                 value => value == null ? null : JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
                 value => value == null ? null : JsonSerializer.Deserialize<WorkoutExecution>(value, (JsonSerializerOptions?)null));
+
+        builder.Property(a => a.PaceBlocks).HasColumnName("PaceBlocks")
+            .HasConversion(
+                value => value == null ? null : JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+                value => value == null ? null : JsonSerializer.Deserialize<List<PaceBlock>>(value, (JsonSerializerOptions?)null),
+                new ValueComparer<IReadOnlyList<PaceBlock>?>(
+                    (a, b) => a == null ? b == null : b != null && a.SequenceEqual(b),
+                    blocks => blocks == null ? 0 : blocks.Aggregate(0, (hash, b) => HashCode.Combine(hash, b)),
+                    blocks => blocks == null ? null : blocks.ToList()));
 
         builder.ComplexProperty(a => a.PlannedSession, planned =>
         {

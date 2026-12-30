@@ -1,20 +1,17 @@
 using StartLine.Domain.Activities;
 using StartLine.Domain.Plans;
-using StartLine.Domain.Running;
 
 namespace StartLine.Domain.Coaching;
 
 public sealed record PrivateRecordingCandidate(Guid ActivityId, DateOnly Date, double DistanceKm, int ElapsedSeconds,
     ActivitySource Source, DateTimeOffset? CachedUntil, bool RecordedOnGarmin, string? ViewUrl, bool Used, bool TrainingOnly, bool CanConfirm, bool HasFeedback, int? Effort, string Reason);
 public sealed record PrivateTrainingWeek(DateOnly Start, double DistanceKm, int Runs, bool Complete);
-public sealed record TrainingPaceReference(DateOnly Date, double DistanceKm, int ElapsedSeconds, int EquivalentSeconds);
 public sealed record PrivateTrainingSnapshot(DateOnly From, DateOnly Through, int Runs, int StravaRuns, int Uploads,
     double DistanceKm, double LongestRunKm, double TypicalWeeklyKm, int CompleteWeeks, int LongRuns,
     int QualityRuns, int RatedRuns, int HeartRateRuns, double? MedianEasyDriftPercent, string Advice,
     IReadOnlyList<string> Reasons, IReadOnlyList<PrivateTrainingWeek> Weeks,
     IReadOnlyList<PrivateRecordingCandidate> Recordings, DateTimeOffset? ExpiresAt)
 {
-    public TrainingPaceReference? PaceReference { get; init; }
     public string StravaStatus { get; init; } = "Unknown";
 }
 public sealed record PrivateObservedEvidence(PrivateTrainingSnapshot Training, IReadOnlyList<PrivateOutlookObservation> Results);
@@ -50,7 +47,6 @@ public static class PrivateObservedTraining
         var candidates = new List<PrivateRecordingCandidate>();
         var results = new List<PrivateOutlookObservation>();
         var quality = 0; var rated = 0; var comfortable = 0; var hard = 0; var pain = checkIns.Any(c => c.Date >= today.AddDays(-RecentDays) && c.Date <= today && c.Pain != PainLevel.None);
-        TrainingPaceReference? best = null;
         var drifts = new List<double>();
         var signals = new List<string>();
         foreach (var run in runs)
@@ -90,16 +86,6 @@ public static class PrivateObservedTraining
             if (run.PlannedSession?.SessionType is SessionType.Easy or SessionType.LongRun or SessionType.Recovery
                 && run.HeartRateDriftPercent is { } drift && double.IsFinite(drift)) drifts.Add(drift);
 
-            // Separate from benchmark eligibility. Never infer effort or change prescribed paces.
-            if (entry is not { Status: not CheckInStatus.Done } && entry is not { Pain: not PainLevel.None }
-                && !feedback.Any(f => f.ActivityId == run.Id && !f.HardEffort))
-            {
-                var reference = Reference(run, raceKm);
-                if (reference != null && (best == null || reference.EquivalentSeconds < best.EquivalentSeconds
-                    || (reference.EquivalentSeconds == best.EquivalentSeconds && reference.Date > best.Date)))
-                    best = reference;
-            }
-
             if (run.DistanceKm < PrivateTrainingOutlook.MinimumResultKm || run.DistanceKm > PrivateTrainingOutlook.MaximumRaceKm) continue;
             var own = feedback.SingleOrDefault(f => f.ActivityId == run.Id);
             var problem = BenchmarkProblem(run);
@@ -109,16 +95,24 @@ public static class PrivateObservedTraining
             var trainingOnly = own is { HardEffort: false } || entry is { Status: not CheckInStatus.Done }
                 || entry?.Effort is < PrivateTrainingOutlook.MinimumHardEffort;
             var use = problem == null && !trainingOnly && (own?.HardEffort == true || run.ProviderRace || entry?.Effort == 10);
+            // What the recording shows on its own. The runner's word still wins: a run they called easy, unfinished or
+            // painful is never evidence.
+            var detected = use || trainingOnly || entry is { Pain: not PainLevel.None } ? null : RunDetection.Of(run, runs).Effort;
+            if (detected is not null && !PrivateTrainingOutlook.CanProject(detected.DistanceMetres / 1000, raceKm)) detected = null;
             var effortRating = own?.Effort ?? entry?.Effort;
-            var reason = problem ?? (trainingOnly ? "Training only; excluded from race-time evidence."
+            var reason = detected is not null
+                ? FormattableString.Invariant($"Counted automatically: {detected.DistanceMetres / 1000:0.#} km without a break, hard for you and close to your best recent running. You can mark it as training only.")
+                : problem ?? (trainingOnly ? "Training only; excluded from race-time evidence."
                 : own?.HardEffort == true ? "You confirmed this whole recording as a hard elapsed-time effort."
                 : run.ProviderRace ? "Marked as a race in Strava; uses elapsed time, without inventing an effort rating."
                 : entry?.Effort == 10 ? "You rated this continuous recording all out; its elapsed time is used automatically."
                 : "Effort is unknown. Confirm only if this whole recording was a hard continuous effort, excluding warm-up and cool-down.");
             candidates.Add(new(run.Id, run.LocalDate, Math.Round(run.DistanceKm, 2), (int)Math.Round(run.ElapsedTime.TotalSeconds),
-                run.Source, run.CachedUntil, run.RecordedOnGarmin, run.Source == ActivitySource.Strava ? "https://www.strava.com/activities/" + run.ExternalId : null, use, trainingOnly, problem == null && entry is not { Status: not CheckInStatus.Done } && entry?.Effort is not < 8, own != null, effortRating, reason));
+                run.Source, run.CachedUntil, run.RecordedOnGarmin, run.Source == ActivitySource.Strava ? "https://www.strava.com/activities/" + run.ExternalId : null, use || detected is not null, trainingOnly, problem == null && entry is not { Status: not CheckInStatus.Done } && entry?.Effort is not < 8, own != null, effortRating, reason));
             if (use) results.Add(new(run.Id, run.LocalDate, run.DistanceKm, (int)Math.Round(run.ElapsedTime.TotalSeconds),
                 own?.Effort ?? entry?.Effort, run.ProviderRace ? PrivateBenchmarkKind.Race : PrivateBenchmarkKind.Benchmark, run.ProviderRace));
+            else if (detected is not null) results.Add(new(run.Id, run.LocalDate, detected.DistanceMetres / 1000,
+                (int)Math.Round(detected.Elapsed.TotalSeconds), null, PrivateBenchmarkKind.Benchmark, Detected: true));
         }
         var advice = pain || hard >= 2 ? "ReviewRecovery" : hard > 0 ? "HoldIntensity"
             : comfortable >= ComfortableSessions ? "ReviewProgression" : "KeepSteady";
@@ -141,32 +135,7 @@ public static class PrivateObservedTraining
         return new(new(from, today, runs.Count, runs.Count(a => a.Source == ActivitySource.Strava), runs.Count(a => a.Source == ActivitySource.Upload),
             Math.Round(runs.Sum(a => a.DistanceKm), 2), Math.Round(longest, 2), Math.Round(weekly, 2), complete.Count, longRuns, quality,
             rated, runs.Count(a => a.AverageHeartRate != null), drifts.Count == 0 ? null : Math.Round(Median(drifts), 1), advice, reasons, weeks,
-            candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires)
-        { PaceReference = best }, results);
-    }
-
-    private static TrainingPaceReference? Reference(Activity run, double raceKm)
-    {
-        if (!double.IsFinite(raceKm) || raceKm is < 5 or > 42.195 || run.DistanceKm < 5) return null;
-        var pause = run.ElapsedTime.TotalSeconds - run.MovingTime.TotalSeconds;
-        if (pause > MaximumPauseSeconds || pause > MaximumPauseShare * run.ElapsedTime.TotalSeconds
-            || run.Splits.Any(s => s.DistanceMetres >= 500 && s.MovingTime.TotalSeconds * 1000 / s.DistanceMetres < PrivateTrainingOutlook.MinimumSecondsPerKm))
-            return null;
-
-        TrainingPaceReference? best = null;
-        foreach (var effort in run.BestEfforts.Append(new BestEffort(run.DistanceKm * 1000, run.ElapsedTime)))
-        {
-            var km = effort.DistanceMetres / 1000;
-            if (!double.IsFinite(km) || km < 5 || km > Math.Min(run.DistanceKm + .001, raceKm)
-                || raceKm / km > PrivateTrainingOutlook.MaximumDistanceRatio
-                || effort.Elapsed > run.ElapsedTime || effort.PaceSecondsPerKm is < PrivateTrainingOutlook.MinimumSecondsPerKm or > PrivateTrainingOutlook.MaximumSecondsPerKm)
-                continue;
-            var seconds = RaceTimePredictor.Predict(Distance.FromKilometres(km), effort.Elapsed, Distance.FromKilometres(raceKm)).TotalSeconds;
-            if (!double.IsFinite(seconds) || seconds is < 1 or > PrivateTrainingOutlook.MaximumForecastSeconds) continue;
-            if (best == null || Math.Round(seconds) < best.EquivalentSeconds)
-                best = new(run.LocalDate, km, (int)Math.Round(effort.Elapsed.TotalSeconds), (int)Math.Round(seconds));
-        }
-        return best;
+            candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires), results);
     }
 
     public static string? BenchmarkProblem(Activity run)

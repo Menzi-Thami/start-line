@@ -2711,6 +2711,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/plans/{id}/outlook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PerformanceOutlookDto"];
+                        "application/json": components["schemas"]["PerformanceOutlookDto"];
+                        "text/json": components["schemas"]["PerformanceOutlookDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/race-aim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RaceAimDto"];
+                    "text/json": components["schemas"]["RaceAimDto"];
+                    "application/*+json": components["schemas"]["RaceAimDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["RaceAimDto"];
+                        "application/json": components["schemas"]["RaceAimDto"];
+                        "text/json": components["schemas"]["RaceAimDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plans/{id}/strava-completions": {
         parameters: {
             query?: never;
@@ -6421,6 +6538,8 @@ export interface components {
             workoutExecution?: null | components["schemas"]["WorkoutExecution"];
             sessionAssessment?: null | components["schemas"]["SessionAssessment"];
             rating?: null | components["schemas"]["RunRating"];
+            detected?: null | components["schemas"]["DetectedRunDto"];
+            paceBlocks?: null | components["schemas"]["PaceBlock"][];
         };
         /** @enum {unknown} */
         ActivityKind: "Run" | "TrailRun" | "TreadmillRun" | "Other";
@@ -6449,6 +6568,7 @@ export interface components {
             shoe?: null | components["schemas"]["ShoeRefDto"];
             sessionAssessment?: null | components["schemas"]["SessionAssessment"];
             ratingLevel?: null | components["schemas"]["RunRatingLevel"];
+            detected?: null | components["schemas"]["DetectedRunDto"];
         };
         AddedDto: {
             /** Format: int32 */
@@ -6893,6 +7013,18 @@ export interface components {
             /** Format: int32 */
             deleted: number;
         };
+        DetectedRunDto: {
+            type: components["schemas"]["DetectedRunType"];
+            fitsPlan: boolean;
+            /** Format: int32 */
+            workParts: number;
+            /** Format: double */
+            workKm: number;
+            /** Format: double */
+            workPaceSecondsPerKm: null | number;
+        };
+        /** @enum {unknown} */
+        DetectedRunType: "Unclear" | "Easy" | "LongRun" | "Steady" | "Tempo" | "Intervals" | "TimeTrial";
         DeleteMyActivitiesCommand: {
             activityIds: string[];
         };
@@ -7311,6 +7443,31 @@ export interface components {
             until: string;
             weeks: components["schemas"]["PlanWeek"][];
         };
+        PaceBlock: {
+            /** Format: double */
+            startMetres: number;
+            /** Format: double */
+            metres: number;
+            /** Format: double */
+            seconds: number;
+            faster: boolean;
+            /** Format: double */
+            netClimbMetres: null | number;
+        };
+        PerformanceOutlookDto: {
+            raceAim: null | string;
+            outlook: components["schemas"]["PrivateTrainingOutlook"];
+            /** Format: int32 */
+            runs: number;
+            /** Format: int32 */
+            stravaRuns: number;
+            /** Format: double */
+            longestRunKm: number;
+            /** Format: double */
+            typicalWeeklyKm: null | number;
+            /** Format: date-time */
+            expiresAt: null | string;
+        };
         PersonalBestDto: {
             name: string;
             /** Format: double */
@@ -7634,6 +7791,7 @@ export interface components {
             garminWeeks?: null | components["schemas"]["AssistantGarminWeek"][];
             importedTraining?: null | components["schemas"]["PrivateTrainingSnapshot"];
             weeklyCoach?: null | components["schemas"]["WeeklyCoachView"];
+            raceAim?: null | string;
         };
         PrivateCoachPilotPreviewDto: {
             token: string;
@@ -7979,6 +8137,9 @@ export interface components {
         };
         /** @enum {unknown} */
         ProposalSource: "Rules" | "Provider";
+        RaceAimDto: {
+            aim: null | string;
+        };
         RaceDto: {
             slug: string;
             name: string;
@@ -8527,6 +8688,7 @@ export interface components {
             declinedGoal?: null | string;
             past?: null | components["schemas"]["PastTraining"];
             breaks?: null | components["schemas"]["TrainingBreak"][];
+            raceAim?: null | string;
         };
         SavedPlanInputs: {
             raceSlug: null | string;

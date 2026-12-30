@@ -22,8 +22,7 @@ import { TodayFocus } from './TodayFocus'
 import { PersonalCoachCard } from '../personal-coach/PersonalCoachCard'
 import { CoachStatusPanel } from '../personal-coach/CoachStatusPanel'
 import { usePersonalCoach } from '../personal-coach/use-personal-coach'
-import { RaceAim, TrainingReference } from '../private-coach/TrainingOutlookBanner'
-import { PoweredByStrava } from '../sync/StravaBrand'
+import { PerformanceOutlookCard } from '../private-coach/PerformanceOutlookCard'
 import { PrivateCoachPilotPanel } from '../private-coach/PrivateCoachPilotPanel'
 import { useHomePlan, useAvailableRecordings, type HomePlan } from './home-data'
 import { HomeWeek } from './HomeWeek'
@@ -116,8 +115,7 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && current && plan && adjustments?.breaks && <BreakCard plan={plan} today={today} units={units} actions={adjustments.breaks} />}
         {!pending && !afterTraining && current && !resting && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
         {!pending && !afterTraining && !resting && current && plan && !plan.isPrivate &&
-          <RecentTraining key={current.id} planId={current.id} target={plan.goalTime} raceKm={plan.race.distanceKm}
-            runs={available} bests={props.bests ?? []} today={today} />}
+          <PerformanceOutlookCard key={current.id} planId={current.id} refreshKey={completionsKey(checkIns.entries, available)} units={units} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
         {!pending && !afterTraining && current && personalCoach && <CoachStatusPanel />}
@@ -131,30 +129,4 @@ export function Home(props: HomeProps) {
       </div>
     </div>
   </div>
-}
-
-// Summary moving times cannot establish a continuous effort. Only matched elapsed bests can.
-function RecentTraining({ planId, target, raceKm, runs, bests, today }: {
-  planId: string; target: string; raceKm: number; runs: ActivitySummary[]; bests: PersonalBest[]; today: string
-}) {
-  if (!Number.isFinite(raceKm) || raceKm < 5 || raceKm > 42.195) return null
-  const since = Date.parse(today) - 42 * 86400000
-  const recent = runs.filter(run => run.kind !== 'Other' && run.distanceKm >= .2 && Number.isFinite(run.distanceKm)
-    && Date.parse(run.localDate) >= since && run.localDate <= today)
-  if (!recent.length) return null
-  const reference = bests.flatMap(best => {
-    const km = best.distanceMetres / 1000
-    const run = recent.find(item => item.id === best.activityId && item.localDate === best.localDate)
-    if (!run || !Number.isFinite(km) || km < 5 || km > Math.min(raceKm, run.distanceKm + .001)
-      || !Number.isFinite(best.seconds) || best.seconds / km < 120 || best.seconds / km > 1200) return []
-    const equivalentSeconds = Math.round(best.seconds * Math.pow(raceKm / km, 1.06))
-    return equivalentSeconds > 86400 ? [] : [{ date: best.localDate, distanceKm: km, elapsedSeconds: best.seconds, equivalentSeconds }]
-  }).sort((a, b) => a.equivalentSeconds - b.equivalentSeconds)[0]
-  return <section className="training-outlook" aria-label="Recent training">
-    <h2>Your training outlook</h2>
-    {reference && <TrainingReference reference={reference} />}
-    <p className="training-outlook-evidence">Recent runs · {recent.length} recorded · Longest {Math.max(...recent.map(run => run.distanceKm)).toFixed(1)} km</p>
-    <RaceAim planId={planId} target={target} />
-    {recent.some(run => run.source.kind === 'Strava') && <PoweredByStrava />}
-  </section>
 }

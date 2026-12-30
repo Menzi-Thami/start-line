@@ -46,7 +46,7 @@ public sealed record PrivateTrainingOutlook(
     public const double MaximumRelativeMargin = 0.5;
     public const double ObservationMargin = 0.03;
 
-    private const string EvidenceRule = "Elapsed times from declared races or confirmed hard results inform speed; goals, easy-run pace and provider moving-time averages do not establish race fitness.";
+    private const string EvidenceRule = "Elapsed times from races, hard results you confirm and sustained hard efforts found in your recordings inform speed; goals, easy-run pace and provider moving-time averages do not establish race fitness.";
     private const string RangeRule = "This is a heuristic range, not a statistical confidence interval or a promise of race-day performance. Conditions, course and endurance can change the outcome.";
 
     public static PrivateTrainingOutlook Assess(double raceKm, int goalSeconds, DateOnly today,
@@ -68,7 +68,7 @@ public sealed record PrivateTrainingOutlook(
         }
 
         var minimumKm = Math.Ceiling(Math.Max(MinimumResultKm, raceKm / MaximumDistanceRatio) * 10) / 10;
-        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, from a declared race or an effort rated 8–10/10. Synced evidence is checked automatically; confirm an uncertain effort rather than retyping its measurements. Easy runs and individual interval repetitions are not race results.");
+        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, from a declared race or an effort rated 8–10/10. Taperday looks for one in your recordings, so nothing needs marking. Easy runs and individual interval repetitions are not race results.");
         var race = Distance.FromKilometres(raceKm);
         var predictions = new List<Prediction>();
         var rejectedReasons = new HashSet<string>(StringComparer.Ordinal);
@@ -101,7 +101,7 @@ public sealed record PrivateTrainingOutlook(
 
             predictions.Add(new Prediction(result.Date, seconds,
                 Math.Max(raceKm / result.DistanceKm, result.DistanceKm / raceKm),
-                today.DayNumber - result.Date.DayNumber <= RecentDays ? 3 : today.DayNumber - result.Date.DayNumber <= RecentDays * 2 ? 2 : 1));
+                today.DayNumber - result.Date.DayNumber <= RecentDays ? 3 : today.DayNumber - result.Date.DayNumber <= RecentDays * 2 ? 2 : 1, result.Detected));
         }
 
         if (predictions.Count == 0)
@@ -145,7 +145,8 @@ public sealed record PrivateTrainingOutlook(
         var centralSeconds = (int)Math.Round(central, MidpointRounding.AwayFromZero);
         var lowerSeconds = (int)lower;
         var upperSeconds = (int)upper;
-        var moderate = predictions.Select(p => p.Date).Distinct().Count() >= 2
+        var allDetected = predictions.All(p => p.Detected);
+        var moderate = !allDetected && predictions.Select(p => p.Date).Distinct().Count() >= 2
             && averageAge <= RecentDays && largestDistanceRatio <= ModerateDistanceRatio && !conflicting;
         var verdict = CompareGoal(goalSeconds, lowerSeconds, centralSeconds, upperSeconds);
         var reasons = new List<string>
@@ -158,6 +159,10 @@ public sealed record PrivateTrainingOutlook(
         if (predictions.Count == 1)
         {
             reasons.Add("One result gives limited evidence, so confidence is low and the range is wider.");
+        }
+        if (allDetected)
+        {
+            reasons.Add("Taperday found these efforts itself. They show what you can already do, not that you gave everything, so confidence stays low.");
         }
         if (averageAge > RecentDays)
         {
@@ -184,13 +189,17 @@ public sealed record PrivateTrainingOutlook(
         { EvidenceRequirement = requirement, ProjectionOnly = largestDistanceRatio > DistanceMarginScaleRatio };
     }
 
+    /// <summary>Whether a result over this distance can say anything about a race over that one.</summary>
+    public static bool CanProject(double resultKm, double raceKm) => raceKm is >= MinimumRaceKm and <= MaximumRaceKm
+        && resultKm is >= MinimumResultKm and <= MaximumRaceKm && Math.Max(raceKm / resultKm, resultKm / raceKm) <= MaximumDistanceRatio;
+
     private static string? RejectionReason(PrivateOutlookObservation? result, double raceKm, DateOnly today)
     {
         if (result is null || !Enum.IsDefined(result.Kind)
             || !double.IsFinite(result.DistanceKm) || result.DistanceKm < MinimumResultKm
             || result.DistanceKm > MaximumRaceKm || result.ElapsedSeconds <= 0
             || !(result.Effort is >= MinimumHardEffort and <= MaximumEffort
-                || result.Effort is null && result.DeclaredRace && result.Kind == PrivateBenchmarkKind.Race))
+                || result.Effort is null && (result.Detected || result.DeclaredRace && result.Kind == PrivateBenchmarkKind.Race)))
         {
             return "Invalid, easy or unmeasured results were ignored; a hard elapsed-time measurement is required.";
         }
@@ -225,5 +234,5 @@ public sealed record PrivateTrainingOutlook(
             "No current race-time estimate yet.", reasons)
         { EvidenceRequirement = requirement };
 
-    private sealed record Prediction(DateOnly Date, double Seconds, double DistanceRatio, int Weight);
+    private sealed record Prediction(DateOnly Date, double Seconds, double DistanceRatio, int Weight, bool Detected);
 }

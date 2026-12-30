@@ -110,7 +110,7 @@ internal sealed class ListMyActivitiesHandler(IApplicationDbContext db, CurrentR
         var ambiguousDays = activities.GroupBy(a => a.LocalDate).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         return [.. activities.Select(a =>
         {
-            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent);
+            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent) with { Detected = DetectedRunDto.From(a, activities) };
             return ambiguousDays.Contains(a.LocalDate)
                 ? summary with { SessionAssessment = SessionAssessment.Assess(a, allowWindows: false), RatingLevel = RunRatingLevel.NotRated } : summary;
         })];
@@ -138,7 +138,13 @@ internal sealed class GetMyActivityHandler(IApplicationDbContext db, CurrentRunn
 
         var bests = await personalBests.ForRunnerAsync(runner!.Id, cancellationToken);
         var worn = await Shoes.ShoeViews.WornInAsync(db, runner.Id, [activity.Id], cancellationToken);
-        var result = ActivityDto.From(activity, bests.FromRunsOtherThan(activity.Id), runner.MaxHeartRate, runner.HeartRateConsent, worn.GetValueOrDefault(activity.Id));
+        var from = activity.LocalDate.AddDays(-RunDetection.WindowDays);
+        var to = activity.LocalDate.AddDays(RunDetection.WindowDays);
+        var around = await db.Activities.AsNoTracking().Visible(time.GetUtcNow())
+            .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= to).ToListAsync(cancellationToken);
+        var result = ActivityDto.From(activity, bests.FromRunsOtherThan(activity.Id), runner.MaxHeartRate, runner.HeartRateConsent, worn.GetValueOrDefault(activity.Id))
+            with
+        { Detected = DetectedRunDto.From(activity, around) };
         return await WorkoutEvidenceVisibility.FilterAsync(db, activity, result, time.GetUtcNow(), cancellationToken);
     }
 }

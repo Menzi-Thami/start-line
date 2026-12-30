@@ -62,6 +62,9 @@ public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent 
     /// <summary>Owner-app only. Never included in external MCP context, previews or receipts.</summary>
     public PrivateTrainingSnapshot? ImportedTraining { get; init; }
 
+    /// <summary>The finish the runner dreams of, beside the goal the plan trains for. Owner app only, like the evidence above.</summary>
+    public TimeSpan? RaceAim { get; init; }
+
     /// <summary>The weekly coach's current verdict, the same one Home shows, for the owner and the MCP tools alike.</summary>
     public PersonalCoach.WeeklyCoachView? WeeklyCoach { get; init; }
 }
@@ -373,6 +376,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)
         {
             ImportedTraining = observed?.Training,
+            RaceAim = assistant ? null : access.Saved.RaceAim,
             GarminWeeks = weeks,
             WeeklyCoach = await PersonalCoach.WeeklyCoachConsistency.ViewAsync(db, access.Saved, access.Today, cancellationToken),
         };

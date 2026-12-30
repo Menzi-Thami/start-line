@@ -107,6 +107,10 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasColumnType("float")
                         .HasColumnName("MovingSeconds");
 
+                    b.Property<string>("PaceBlocks")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("PaceBlocks");
+
                     b.Property<bool>("ProviderRace")
                         .HasColumnType("bit");
 
@@ -1140,6 +1144,10 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("nvarchar(max)")
                         .HasDefaultValueSql("N'[]'");
+
+                    b.Property<long?>("RaceAim")
+                        .HasColumnType("bigint")
+                        .HasColumnName("RaceAimSeconds");
 
                     b.Property<Guid>("RunnerId")
                         .HasColumnType("uniqueidentifier");

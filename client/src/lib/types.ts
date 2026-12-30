@@ -72,6 +72,7 @@ export type RunRating = Schemas['RunRating']
 export type RunAnalysis = Schemas['RunAnalysisDto']
 export type Activity = Schemas['ActivityDto']
 export type ActivitySummary = Schemas['ActivitySummaryDto']
+export type DetectedRun = Schemas['DetectedRunDto']
 export type ActivityKind = Schemas['ActivityKind']
 export type Split = Schemas['SplitDto']
 export type BestEffort = Schemas['BestEffortDto']
@@ -315,7 +316,6 @@ export interface PrivateRecordingCandidate {
   cachedUntil: string | null; recordedOnGarmin: boolean; viewUrl: string | null; used: boolean; trainingOnly: boolean; canConfirm: boolean; hasFeedback: boolean; effort: number | null; reason: string
 }
 export interface PrivateTrainingSnapshot {
-  paceReference?: { date: string; distanceKm: number; elapsedSeconds: number; equivalentSeconds: number } | null
   from: string; through: string; runs: number; stravaRuns: number; uploads: number; distanceKm: number
   longestRunKm: number; typicalWeeklyKm: number; completeWeeks: number; longRuns: number; qualityRuns: number
   ratedRuns: number; heartRateRuns: number; medianEasyDriftPercent: number | null; advice: string
@@ -323,8 +323,16 @@ export interface PrivateTrainingSnapshot {
   recordings: PrivateRecordingCandidate[]; expiresAt: string | null; stravaStatus: string
 }
 
+/** Any runner's outlook for their own plan, worked out from held runs on each read. */
+export interface PerformanceOutlook {
+  raceAim: string | null; outlook: PrivateTrainingOutlook; runs: number; stravaRuns: number
+  longestRunKm: number; typicalWeeklyKm: number | null; expiresAt: string | null
+}
+
 export interface PrivateCoachPilot {
   importedTraining?: PrivateTrainingSnapshot | null
+  /** The finish the runner dreams of, as a time span. */
+  raceAim?: string | null
   planId: string
   consent: PrivatePilotConsent
   benchmarks: PrivateBenchmarkResult[]

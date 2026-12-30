@@ -137,6 +137,54 @@ public sealed class StravaCompletionTests
     }
 
     [Fact]
+    public async Task An_unmarked_hard_run_gives_the_outlook_a_time_that_lapses_with_the_synced_copy()
+    {
+        await using var factory = new StravaApiFactory();
+        var runner = await Runner(factory);
+        foreach (var day in new[] { "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-26" }) await runner.Synced(Morning(day), 8000, 410);
+        (await Outlook()).GetProperty("outlook").GetProperty("status").GetString().ShouldBe("InsufficientEvidence");
+
+        await runner.Synced(Morning("2026-10-27"), 6000, 300);
+        var response = await runner.Client.GetAsync(Url($"/api/v1/me/plans/{runner.PlanId}/outlook"));
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        var found = await Json(response);
+        found.GetProperty("runs").GetInt32().ShouldBe(5);
+        found.GetProperty("outlook").GetProperty("status").GetString().ShouldBe("Estimate");
+        found.GetProperty("outlook").GetProperty("confidence").GetString().ShouldBe("Low");
+        found.GetProperty("outlook").GetProperty("goalSeconds").GetInt32().ShouldBe(52 * 60);
+        var types = (await Json(await runner.Client.GetAsync(Url("/api/v1/me/activities")))).EnumerateArray()
+            .ToDictionary(a => a.GetProperty("localDate").GetString()!, a => a.GetProperty("detected").GetProperty("type").GetString());
+        types["2026-10-27"].ShouldBe("TimeTrial");
+        types["2026-10-26"].ShouldBe("Easy");
+
+        factory.Time.Advance(TimeSpan.FromDays(8));
+        (await Outlook()).GetProperty("runs").GetInt32().ShouldBe(0);
+
+        async Task<JsonElement> Outlook() => await Json(await runner.Client.GetAsync(Url($"/api/v1/me/plans/{runner.PlanId}/outlook")));
+    }
+
+    [Fact]
+    public async Task A_race_goal_is_saved_with_the_plan_and_changes_no_training()
+    {
+        await using var factory = new StravaApiFactory();
+        var runner = await Runner(factory);
+        var plan = Url($"/api/v1/me/plans/{runner.PlanId}");
+        var before = (await Json(await runner.Client.GetAsync(plan))).GetProperty("plan").GetRawText();
+
+        (await Put("00:45:00")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Aim()).ShouldBe("00:45:00");
+        (await Json(await runner.Client.GetAsync(plan))).GetProperty("plan").GetRawText().ShouldBe(before);
+
+        (await Put("00:01:00")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Aim()).ShouldBe("00:45:00");
+        (await Put(null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Aim()).ShouldBeNull();
+
+        Task<HttpResponseMessage> Put(string? aim) => runner.Client.PutAsJsonAsync(Url($"/api/v1/me/plans/{runner.PlanId}/race-aim"), new { aim });
+        async Task<string?> Aim() => (await Json(await runner.Client.GetAsync(Url($"/api/v1/me/plans/{runner.PlanId}/outlook")))).GetProperty("raceAim").GetString();
+    }
+
+    [Fact]
     public async Task The_runners_own_answer_wins_a_skip_is_shown_as_a_conflict_and_removing_it_brings_the_completion_back()
     {
         await using var factory = new StravaApiFactory();
@@ -196,11 +244,16 @@ public sealed class StravaCompletionTests
         var runner = await Runner(factory);
         await runner.Synced(Morning("2026-10-19"), Metres(runner.On("2026-10-19")));
         (await runner.Completions()).GetArrayLength().ShouldBe(1);
+        (await OutlookRuns()).ShouldBe(1);
 
         await Json(await runner.Client.DeleteAsync(Url("/api/v1/me/sync/strava")));
 
+        (await OutlookRuns()).ShouldBe(0);
         (await runner.Completions()).GetArrayLength().ShouldBe(0);
         (await runner.AdherenceDone()).ShouldBe(0);
+
+        async Task<int> OutlookRuns() =>
+            (await Json(await runner.Client.GetAsync(Url($"/api/v1/me/plans/{runner.PlanId}/outlook")))).GetProperty("runs").GetInt32();
     }
 
     [Fact]

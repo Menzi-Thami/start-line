@@ -21,24 +21,46 @@ public sealed class PrivateObservedTrainingTests
     private static PrivateObservedEvidence Assess(Activity[] runs, SessionCheckIn[]? entries = null, PrivateRecordingFeedback[]? feedback = null,
         PrivateSession[]? sessions = null) => PrivateObservedTraining.Assess(42.195, Today, Now, runs, entries ?? [], feedback ?? [], sessions ?? []);
 
+    /// <summary>A month of 8 km runs around 6:50/km, none of them marked.</summary>
+    private static Activity[] UsualRuns() => [.. Enumerable.Range(1, 8).Select(i => Run(daysAgo: i * 4, km: 8, pace: 405 + i))];
+
+    private static Activity TimeTrial() => Activity.Record(Guid.NewGuid(), new RunBuilder().Run(1000, 420).Run(5000, 300)
+        .Run(1000, 420).Build(), Today, [], ActivityOrigin.Strava(99, Now, false, false));
+
     [Fact]
-    public void Embedded_elapsed_effort_is_visible_without_creating_a_benchmark()
+    public void An_unmarked_time_trial_counts_on_its_own_with_low_confidence()
     {
-        var run = Activity.Record(Guid.NewGuid(), new RunBuilder().Run(1000, 420).Run(5000, 300)
-            .Run(1000, 420).Build(), Today, [], ActivityOrigin.Strava(99, Now, false, false));
-        var observed = Assess([run]);
-        observed.Results.ShouldBeEmpty();
-        var reference = observed.Training.PaceReference.ShouldNotBeNull();
-        reference.DistanceKm.ShouldBe(5d);
-        reference.ElapsedSeconds.ShouldBeInRange(1498, 1502);
-        reference.EquivalentSeconds.ShouldBeGreaterThan(reference.ElapsedSeconds);
-        Assess([run], feedback: [new(run.Id, false, null)]).Training.PaceReference.ShouldBeNull();
+        var run = TimeTrial();
+        var observed = Assess([run, .. UsualRuns()]);
+        var result = observed.Results.ShouldHaveSingleItem();
+        result.Id.ShouldBe(run.Id);
+        result.Detected.ShouldBeTrue();
+        result.Effort.ShouldBeNull();
+        result.DistanceKm.ShouldBeInRange(4.97, 5.1);
+        observed.Training.Recordings.Single(r => r.ActivityId == run.Id).Used.ShouldBeTrue();
+        var outlook = PrivateTrainingOutlook.AssessObservations(42.195, 14400, Today, observed.Results);
+        outlook.Status.ShouldBe("Estimate");
+        outlook.Confidence.ShouldBe("Low");
     }
 
     [Fact]
-    public void Short_stale_and_paused_runs_do_not_create_a_reference()
+    public void The_runners_own_word_beats_what_the_recording_shows()
     {
-        Assess([Run(km: 4), Run(daysAgo: 43), Run(pause: 300)]).Training.PaceReference.ShouldBeNull();
+        var run = TimeTrial();
+        Assess([run, .. UsualRuns()], feedback: [new(run.Id, false, null)]).Results.ShouldBeEmpty();
+        Assess([run, .. UsualRuns()], [Rating(run, 9, pain: PainLevel.ChangedRunning)]).Results.ShouldBeEmpty();
+        Assess([run, .. UsualRuns()], [Rating(run, 9, CheckInStatus.CutShort)]).Results.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Easy_runs_and_repetitions_never_become_a_race_time()
+    {
+        var reps = new RunBuilder().Run(2000, 420);
+        for (var i = 0; i < 6; i++) reps = reps.Run(1000, 285).Run(200, 480);
+        var intervals = Activity.Record(Guid.NewGuid(), reps.Run(1000, 420).Build(), Today, [], ActivityOrigin.Strava(98, Now, false, false));
+        Assess([intervals, .. UsualRuns()]).Results.ShouldBeEmpty();
+        Assess(UsualRuns()).Results.ShouldBeEmpty();
+        Assess([TimeTrial()]).Results.ShouldBeEmpty("one run has nothing to be compared with");
     }
 
     [Fact]

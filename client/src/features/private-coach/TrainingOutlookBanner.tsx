@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
-import { formatDate, formatDuration } from '../../lib/format'
+import { useAuth } from '../../app/auth-context'
+import { api } from '../../lib/api-client'
+import { formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
 import { count } from '../../lib/plural'
 import type { GoalVerdict, PrivateTrainingOutlook, PrivateTrainingSnapshot } from '../../lib/types'
 import { PoweredByStrava } from '../sync/StravaBrand'
@@ -24,13 +26,11 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-export function TrainingOutlookBanner({ planId, outlook, training, onManageEvidence, inPlan = false }: { planId?: string; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ planId, raceAim = null, outlook, training, onManageEvidence, inPlan = false }: { planId?: string; raceAim?: string | null; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
     outlook.lowerSeconds <= outlook.centralSeconds && outlook.centralSeconds <= outlook.upperSeconds
-  const reference = training?.paceReference
-  const showReference = !hasEstimate && reference && validSeconds(reference.equivalentSeconds) && validSeconds(reference.elapsedSeconds)
   const date = resultDate(outlook.latestResultDate)
   const range = hasEstimate ? `${formatDuration(outlook.lowerSeconds!)}–${formatDuration(outlook.upperSeconds!)}` : null
 
@@ -39,18 +39,17 @@ export function TrainingOutlookBanner({ planId, outlook, training, onManageEvide
       <div>
         <h2 id={headingId}>Your training outlook</h2>
         {hasEstimate ? <><p className="training-outlook-estimate"><span>{outlook.projectionOnly ? 'Provisional speed projection' : 'Current estimate'}</span><strong>About {formatDuration(outlook.centralSeconds!)}</strong></p><p className="training-outlook-range">Planning range {range}</p></> :
-          showReference ? <TrainingReference reference={reference} /> :
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim planId={planId} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim planId={planId} aim={raceAim} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
-    {!showReference && <p className="training-outlook-evidence">
+    <p className="training-outlook-evidence">
       {hasEstimate ? `${outlook.confidence === 'Unknown' ? 'Confidence unknown' : `${outlook.confidence} confidence`} · ${count(outlook.evidenceCount, 'timed result')}` : 'Not enough timed evidence for an estimate'}
       {hasEstimate && date && <> · Latest result <time dateTime={date}>{formatDate(date, 'dayMonth')} {formatDate(date, 'year')}</time></>}
-    </p>}
+    </p>
     {training && training.runs > 0 && <p className="training-outlook-evidence">{training.runs} runs · Longest {training.longestRunKm} km · {training.completeWeeks ? `Typical week ${training.typicalWeeklyKm} km` : 'Building weekly history'}</p>}
     {training && training.stravaRuns > 0 && <PoweredByStrava />}
     {!training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
@@ -67,42 +66,44 @@ export function TrainingOutlookBanner({ planId, outlook, training, onManageEvide
   </section>
 }
 
-export function TrainingReference({ reference }: { reference: NonNullable<PrivateTrainingSnapshot['paceReference']> }) {
-  return <>
-    <p className="training-outlook-estimate"><span>Training equivalent · Low confidence</span>
-      <strong>{formatDuration(reference.equivalentSeconds)}</strong></p>
-    <p className="training-outlook-range">From {Number(reference.distanceKm.toFixed(2))} km in {formatDuration(reference.elapsedSeconds)} on {formatDate(reference.date, 'dayMonth')}. Effort and endurance are uncertain. This is not a race forecast.</p>
-  </>
-}
+/** The finish the runner dreams of, saved with their plan so every device shows it. Training follows its own target. */
+export function RaceAim({ planId, aim: saved, target }: { planId: string; aim: string | null; target: string }) {
+  const auth = useAuth()
+  const [aim, setAim] = useState(saved)
+  const [lastSaved, setLastSaved] = useState(saved)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  if (saved !== lastSaved) { setLastSaved(saved); setAim(saved) }
+  const seconds = aim ? parseTimeSpan(aim) : null
+  const text = seconds ? formatDuration(seconds) : ''
 
-export function RaceAim({ planId, target }: { planId: string; target: string }) {
-  const key = 'taperday:race-aim:' + planId
-  const [aim, setAim] = useState(() => {
-    try { return localStorage.getItem(key) ?? '' } catch { return '' }
-  })
-  const [failed, setFailed] = useState(false)
+  async function save(form: HTMLFormElement) {
+    const value = String(new FormData(form).get('aim') ?? '').trim()
+    setBusy(true)
+    setProblem(null)
+    try {
+      const token = await auth.getToken()
+      if (!token) throw new Error('Sign in again to save your race goal.')
+      const [hours = 0, minutes = 0, secs = 0] = value.split(':').map(Number)
+      setAim((await api.me.setRaceAim(token, planId, value ? toTimeSpan(hours * 3600 + minutes * 60 + secs) : null)).aim)
+      form.closest('details')?.removeAttribute('open')
+    } catch (reason) {
+      setProblem(reason instanceof Error ? reason.message : 'Your race goal could not be saved.')
+    } finally { setBusy(false) }
+  }
+
   return <>
-    {aim && <p>Race goal <strong>Sub {aim}</strong></p>}
+    {text && <p>Race goal <strong>Sub {text}</strong></p>}
     <p>Training target <strong>{target}</strong></p>
     <details>
-      <summary>{aim ? 'Edit race goal' : 'Set race goal'}</summary>
-      <form onSubmit={event => {
-        event.preventDefault()
-        const value = String(new FormData(event.currentTarget).get('aim') ?? '').trim()
-        try {
-          if (value) localStorage.setItem(key, value)
-          else localStorage.removeItem(key)
-          setAim(value)
-          setFailed(false)
-          event.currentTarget.closest('details')?.removeAttribute('open')
-        } catch { setFailed(true) }
-      }}>
+      <summary>{text ? 'Edit race goal' : 'Set race goal'}</summary>
+      <form onSubmit={event => { event.preventDefault(); void save(event.currentTarget) }}>
         <label>Finish under (h:mm:ss)
-          <input name="aim" defaultValue={aim} placeholder="3:45:00" pattern="(?!0+:00:00)[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]" />
+          <input key={text} name="aim" defaultValue={text && text.split(':').length < 3 ? `0:${text}` : text} placeholder="3:45:00" pattern="(?!0+:00:00)[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]" />
         </label>
-        <p>Saved on this device for this plan. Leave blank to clear. Training paces stay unchanged.</p>
-        <button type="submit">Save race goal</button>
-        {failed && <p role="alert">This device could not save your goal.</p>}
+        <p>Saved with this plan. Leave blank to clear. Training paces stay unchanged.</p>
+        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save race goal'}</button>
+        {problem && <p role="alert">{problem}</p>}
       </form>
     </details>
   </>

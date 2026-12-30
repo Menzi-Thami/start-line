@@ -155,6 +155,30 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
         return Ok(await dispatcher.Send(new GetSyncedCompletionsQuery(id), cancellationToken));
     }
 
+    /// <summary>
+    /// The race time the runner's recent hard efforts point to, found in their recordings without marking a run as a race.
+    /// Worked out on each read and never stored. It changes nothing in the plan.
+    /// </summary>
+    [HttpGet("{id:guid}/outlook")]
+    [ProducesResponseType<PerformanceOutlookDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Outlook(Guid id, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new GetPerformanceOutlookQuery(id), cancellationToken));
+    }
+
+    /// <summary>Saves the finish the runner dreams of with their plan, on every device; null clears it. Training doesn't change.</summary>
+    [HttpPut("{id:guid}/race-aim")]
+    [ProducesResponseType<RaceAimDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetRaceAim(Guid id, [FromBody] RaceAimDto request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim), cancellationToken));
+    }
+
     /// <summary>Previews what a situation (a missed run, a short day, travel, illness, moving the long run) would change.</summary>
     [HttpPost("{id:guid}/life-happens/preview")]
     [ProducesResponseType<LifeProposalDto>(StatusCodes.Status200OK)]

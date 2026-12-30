@@ -12,4 +12,4 @@ public sealed record PrivateRecordingFeedback(Guid ActivityId, bool HardEffort, 
 
 /// <summary>Ephemeral evidence adapter. A provider race label does not invent a runner-reported effort rating.</summary>
 public sealed record PrivateOutlookObservation(Guid Id, DateOnly Date, double DistanceKm, int ElapsedSeconds,
-    int? Effort, PrivateBenchmarkKind Kind, bool DeclaredRace = false);
+    int? Effort, PrivateBenchmarkKind Kind, bool DeclaredRace = false, bool Detected = false);

@@ -1,5 +1,5 @@
-using StartLine.Domain.Common;
 using StartLine.Domain.Coaching;
+using StartLine.Domain.Common;
 
 namespace StartLine.Domain.Plans;
 

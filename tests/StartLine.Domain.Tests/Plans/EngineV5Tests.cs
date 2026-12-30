@@ -44,46 +44,46 @@ public sealed class EngineV5Tests
     private static IEnumerable<PlanParameters> Everyone()
     {
         foreach (var (km, minutes) in Races)
-        foreach (var level in Levels)
-        foreach (var runs in new[] { 3, 4, 5, 6, 7 })
-        foreach (var weeklyKm in new double?[] { null, 10, 25, 45, 70, 95 })
-        foreach (var weeks in new[] { 6, 12, 18 })
-        {
-            var experience = (Experience)((runs + weeks / 6) % 3);
-            var workouts = (runs + (int)(weeklyKm ?? 0)) % 2 == 0 ? (TrainingLevel?)null : Levels[(runs + weeks) % 3];
-            yield return Runner(km, minutes * (runs % 2 == 0 ? 1 : 1.3), weeks, runs, weeklyKm, level, workouts, experience);
-        }
+            foreach (var level in Levels)
+                foreach (var runs in new[] { 3, 4, 5, 6, 7 })
+                    foreach (var weeklyKm in new double?[] { null, 10, 25, 45, 70, 95 })
+                        foreach (var weeks in new[] { 6, 12, 18 })
+                        {
+                            var experience = (Experience)((runs + weeks / 6) % 3);
+                            var workouts = (runs + (int)(weeklyKm ?? 0)) % 2 == 0 ? (TrainingLevel?)null : Levels[(runs + weeks) % 3];
+                            yield return Runner(km, minutes * (runs % 2 == 0 ? 1 : 1.3), weeks, runs, weeklyKm, level, workouts, experience);
+                        }
 
         foreach (var (km, minutes) in Races)
-        foreach (var level in Levels)
-        foreach (var days in BunchedDays)
-        {
-            yield return Runner(km, minutes, 16, 5, 40, level) with { RunDays = days };
-        }
+            foreach (var level in Levels)
+                foreach (var days in BunchedDays)
+                {
+                    yield return Runner(km, minutes, 16, 5, 40, level) with { RunDays = days };
+                }
     }
 
     /// <summary>The same runners with what happens along the way: rebuilds, coach's calls, days away and changes of level.</summary>
     private static IEnumerable<PlanParameters> EveryoneWithChanges()
     {
         foreach (var (km, minutes) in Races)
-        foreach (var level in Levels)
-        foreach (var (runs, weeklyKm) in new[] { (3, 20.0), (4, 35.0), (5, 55.0), (7, 75.0) })
-        {
-            var runner = Runner(km, minutes, 16, runs, weeklyKm, level);
-            foreach (var setback in Enum.GetValues<Setback>())
-            {
-                yield return runner with { Replan = new(Today.AddDays(37), setback, setback == Setback.Behind ? weeklyKm * 0.7 : null) };
-            }
+            foreach (var level in Levels)
+                foreach (var (runs, weeklyKm) in new[] { (3, 20.0), (4, 35.0), (5, 55.0), (7, 75.0) })
+                {
+                    var runner = Runner(km, minutes, 16, runs, weeklyKm, level);
+                    foreach (var setback in Enum.GetValues<Setback>())
+                    {
+                        yield return runner with { Replan = new(Today.AddDays(37), setback, setback == Setback.Behind ? weeklyKm * 0.7 : null) };
+                    }
 
-            yield return runner with { RecoveryWeeks = [Today.AddDays(28)] };
-            yield return runner with { StartOn = Today.AddDays(2) };
-            yield return runner with { Coaching = Calls(hold: true) };
-            yield return runner with { Coaching = Calls(hold: false) };
-            foreach (var from in Levels.Where(l => l != level))
-            {
-                yield return SwitchedFrom(runner with { Level = from }, level, 6);
-            }
-        }
+                    yield return runner with { RecoveryWeeks = [Today.AddDays(28)] };
+                    yield return runner with { StartOn = Today.AddDays(2) };
+                    yield return runner with { Coaching = Calls(hold: true) };
+                    yield return runner with { Coaching = Calls(hold: false) };
+                    foreach (var from in Levels.Where(l => l != level))
+                    {
+                        yield return SwitchedFrom(runner with { Level = from }, level, 6);
+                    }
+                }
     }
 
     // Built once for all the rules below: thousands of plans, and each rule reads every one of them.
@@ -400,16 +400,16 @@ public sealed class EngineV5Tests
     public void A_coach_s_long_run_format_is_safe_in_every_week()
     {
         foreach (var (km, minutes) in Races)
-        foreach (var level in Levels)
-        {
-            var p = Runner(km, minutes, 14, 5, 45, level);
-            foreach (var week in TrainingPlanGenerator.Generate(p).Weeks)
-            foreach (var format in Enum.GetValues<LongRunFormat>())
+            foreach (var level in Levels)
             {
-                var plan = TrainingPlanGenerator.Generate(p with { Coaching = [CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack, CoachReason.RanAsPlanned) with { LongRun = format }] });
-                plan.Weeks.Where(w => w.Phase == TrainingPhase.Taper).ShouldAllBe(w => LongRun(w).Type == SessionType.LongRun);
+                var p = Runner(km, minutes, 14, 5, 45, level);
+                foreach (var week in TrainingPlanGenerator.Generate(p).Weeks)
+                    foreach (var format in Enum.GetValues<LongRunFormat>())
+                    {
+                        var plan = TrainingPlanGenerator.Generate(p with { Coaching = [CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack, CoachReason.RanAsPlanned) with { LongRun = format }] });
+                        plan.Weeks.Where(w => w.Phase == TrainingPhase.Taper).ShouldAllBe(w => LongRun(w).Type == SessionType.LongRun);
+                    }
             }
-        }
     }
 
     [Fact]
@@ -523,10 +523,10 @@ public sealed class EngineV5Tests
     {
         var paces = TrainingPlanGenerator.Generate(Marathoner(TrainingLevel.Medium)).Paces;
         foreach (var level in Levels)
-        foreach (var workouts in Levels)
-        {
-            TrainingPlanGenerator.Generate(Marathoner(level, workouts)).Paces.ShouldBe(paces);
-        }
+            foreach (var workouts in Levels)
+            {
+                TrainingPlanGenerator.Generate(Marathoner(level, workouts)).Paces.ShouldBe(paces);
+            }
     }
 
     [Fact]

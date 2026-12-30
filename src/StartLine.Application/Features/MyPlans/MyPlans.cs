@@ -34,7 +34,15 @@ public sealed record SavedPlanExportDto(Guid Id, string Name, SavedPlanStatus St
 
 internal static class SavedPlanMapping
 {
-    public static SavedPlanInputs ToInputs(GeneratePlanQuery q, DateOnly planFrom, RaceSummaryDto? race = null) => new(
+    public static SavedPlanInputs ToInputs(GeneratePlanQuery q, DateOnly planFrom, RaceSummaryDto? race = null)
+    {
+        var inputs = Answers(q, planFrom, race);
+        // One way to say it: a version 5 plan always has its level, and an older one never does.
+        return inputs.GeneratorVersion < TrainingPlanGenerator.LevelsVersion ? inputs : inputs.WithLevel(q.Level ?? TrainingLevel.Medium, q.Workouts,
+            (q.LevelFrom, q.LevelFromKm, q.LevelFromLongKm) is ({ } from, { } km, { } longKm) ? new PlanSwitch(from, km, longKm) : null);
+    }
+
+    private static SavedPlanInputs Answers(GeneratePlanQuery q, DateOnly planFrom, RaceSummaryDto? race) => new(
         string.IsNullOrWhiteSpace(q.RaceSlug) ? null : q.RaceSlug.Trim(),
         race?.Name ?? q.RaceName?.Trim(),
         race?.DistanceKm ?? q.DistanceKm,
@@ -59,7 +67,8 @@ internal static class SavedPlanMapping
     public static GeneratePlanQuery ToQuery(SavedPlanInputs i) => new(
         i.RaceSlug, i.RaceName, i.DistanceKm, i.RaceDate, i.GoalTime, i.RunDays, i.LongRunDay, i.CurrentWeeklyKm,
         i.Experience, i.StrengthDays, i.PlanFrom, i.ReplanFrom, i.Setback, i.RecentWeeklyKm, i.GeneratorVersion,
-        i.RecentResultKm, i.RecentResultTime, i.RecentResultDate, i.StartOn, i.RunWalk, i.ReplanGoal);
+        i.RecentResultKm, i.RecentResultTime, i.RecentResultDate, i.StartOn, i.RunWalk, i.ReplanGoal,
+        Level: i.Level, Workouts: i.Workouts, LevelFrom: i.LevelFrom, LevelFromKm: i.LevelFromKm, LevelFromLongKm: i.LevelFromLongKm);
 
     public static GeneratePlanQuery ToQuery(SavedPlan plan)
     {
@@ -122,9 +131,16 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
 
         if (active is not null && active.IsForSameRace(inputs))
         {
+            var kept = LevelEdits.Keep(builder, active, request.Plan, inputs);
+            // Built again with the level it keeps, for the same reason.
+            if (kept != inputs) builder.Build(SavedPlanMapping.ToQuery(kept));
+            var today = CoachCalls.LocalToday(runner, time);
             var calls = await CoachCalls.ForAsync(db, active.Id, cancellationToken);
-            await PlanHistory.RememberAsync(db, builder, active, calls, CoachCalls.LocalToday(runner, time), cancellationToken);
-            active.Update(inputs);
+            // Without a week for a change of level to start from, or once the weeks have moved from under it, the days it kept
+            // ahead follow the new answers too. Otherwise they stay as promised, and the edit starts with the change.
+            var release = kept.LevelFrom is null && !PlanAnswers.AreSame(kept, active.Inputs);
+            await PlanHistory.RememberAsync(db, builder, active, calls, today, cancellationToken, release);
+            active.Update(kept);
             active.Rename(name);
             PlanHolidays(active);
             await db.SaveChangesAsync(cancellationToken);
@@ -156,32 +172,86 @@ internal sealed class SavePlanHandler(IApplicationDbContext db, CurrentRunner cu
     }
 }
 
+/// <summary>
+/// An ordinary edit never changes how hard a plan is: that has its own preview (<see cref="ChangeLevelCommand"/>). An app
+/// installed before levels sends none, and the plan keeps the one it has.
+/// </summary>
+internal static class LevelEdits
+{
+    public static SavedPlanInputs Keep(PlanBuilder builder, SavedPlan current, GeneratePlanQuery sent, SavedPlanInputs edited)
+    {
+        var now = current.Inputs;
+        if (now.Level is not { } level)
+        {
+            return edited.GeneratorVersion < TrainingPlanGenerator.LevelsVersion ? edited : throw Refused();
+        }
+
+        if ((sent.Level is not null || sent.Workouts is not null) && (edited.Level != level || edited.Workouts != now.Workouts)) throw Refused();
+        var kept = edited.WithLevel(level, now.Workouts, now.LevelChange());
+        return now.LevelFrom is null || StillChanges() ? kept : kept.WithLevel(level, now.Workouts);
+
+        // A race date moved by the calendar only moves the end. Both are built on today's date for it, so the first week differs
+        // only when the runner moved the start; and the change needs a week of training to begin with, after the first one.
+        bool StillChanges()
+        {
+            var weeks = Weeks(kept);
+            return weeks[0].StartDate == Weeks(now)[0].StartDate
+                && weeks.Skip(1).Any(w => w.StartDate == current.LevelMadeFor() && w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak);
+        }
+
+        IReadOnlyList<PlanWeek> Weeks(SavedPlanInputs inputs) => builder.BuildPlan(SavedPlanMapping.ToQuery(inputs)).Weeks;
+    }
+
+    private static ConflictException Refused() => new("level_unchanged",
+        "Saving over your plan for this race can’t make it easier or harder. Open your saved plan and use Change my plan to see what you can change.");
+}
+
 /// <summary>A fingerprint of a plan's answers, so an edit made from an old copy can't quietly undo a newer one.</summary>
 internal static class PlanAnswers
 {
-    public static string StampOf(SavedPlan plan) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plan.Inputs))))[..16];
+    public static string StampOf(SavedPlan plan) => StampOf(plan.Inputs);
+
+    /// <summary>Whether two sets of answers ask for the same plan. Days are read back in week order, whatever order they were sent in.</summary>
+    public static bool AreSame(SavedPlanInputs one, SavedPlanInputs other) => StampOf(InOrder(one)) == StampOf(InOrder(other));
+
+    private static SavedPlanInputs InOrder(SavedPlanInputs answers) => answers with { RunDays = [.. answers.RunDays.Order()], StrengthDays = [.. answers.StrengthDays.Order()] };
+
+    private static string StampOf(SavedPlanInputs answers) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(answers))))[..16];
 }
 
 internal static class PlanHistory
 {
     /// <summary>Freezes what each logged run was prescribed before the schedule changes. Actual answers and links stay intact.</summary>
-    public static async Task RememberAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken)
+    /// <param name="release">Lets the days still ahead that an earlier change of level kept follow the plan again.</param>
+    /// <param name="keepUntil">Keep the days ahead as well, up to this one: a change of level leaves its own week alone.</param>
+    public static async Task RememberAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken,
+        bool release = false, DateOnly? keepUntil = null)
     {
         await RememberDistancesAsync(db, builder, plan, calls, cancellationToken);
-        if (await PastAsync(db, builder, plan, calls, today, cancellationToken) is { } past) plan.RememberPast(past);
+        if (await PastAsync(db, builder, plan, calls, today, cancellationToken, release, keepUntil) is { } past) plan.RememberPast(past);
     }
 
     /// <summary>What the plan would keep if it changed now: every day gone by, and today once something is logged for it.</summary>
-    public static async Task<PastTraining?> PastAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken)
+    public static async Task<PastTraining?> PastAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, CancellationToken cancellationToken,
+        bool release = false, DateOnly? keepUntil = null)
     {
         // A private prescription already stores its own sessions.
         if (plan.Prescription is not null) return null;
+        var past = Past(builder, plan, calls, await UntilAsync(db, plan, today, cancellationToken), keepUntil);
+        return release ? past.Released() : past;
+    }
+
+    /// <summary>What the plan would keep if it changed now: every day before <paramref name="today"/>, and the days from then to <paramref name="keepUntil"/>.</summary>
+    public static PastTraining Past(PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, DateOnly today, DateOnly? keepUntil = null) =>
+        PastTraining.Remember(builder.BuildPlan(plan, calls, original: true), plan.Past, keepUntil ?? today,
+            week => builder.BuildPlan(plan, calls, paceDate: week.AddDays(6), original: true).Paces, keptFrom: keepUntil is null ? null : today);
+
+    private static async Task<DateOnly> UntilAsync(IApplicationDbContext db, SavedPlan plan, DateOnly today, CancellationToken cancellationToken)
+    {
         var begun = await db.SessionCheckIns.AsNoTracking().AnyAsync(c => c.SavedPlanId == plan.Id && !c.IsAdditional && c.Date == today, cancellationToken)
             || await db.Activities.AsNoTracking().AnyAsync(a => a.RunnerId == plan.RunnerId && a.LocalDate == today, cancellationToken);
-        var written = builder.BuildPlan(plan, calls, original: true);
-        return PastTraining.Remember(written, plan.Past, begun ? today.AddDays(1) : today,
-            week => builder.BuildPlan(plan, calls, paceDate: week.AddDays(6), original: true).Paces);
+        return begun ? today.AddDays(1) : today;
     }
 
     private static async Task RememberDistancesAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan plan, IReadOnlyList<CoachDecision> calls, CancellationToken cancellationToken)
@@ -329,7 +399,12 @@ internal sealed class ReplanMyPlanHandler(IApplicationDbContext db, CurrentRunne
 
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         if (saved.Status == SavedPlanStatus.Active)
-            await PlanHistory.RememberAsync(db, builder, saved, calls, CoachCalls.LocalToday(runner!, time), cancellationToken);
+        {
+            var today = CoachCalls.LocalToday(runner!, time);
+            var changes = request.Setback is not null || saved.Inputs.Replan is not null;
+            await PlanHistory.RememberAsync(db, builder, saved, calls, today, cancellationToken, release: changes && saved.Inputs.LevelFrom is null);
+        }
+
         saved.Replan(request is { ReplanFrom: { } from, Setback: { } setback } ? new PlanReplan(from, setback, request.RecentWeeklyKm) : null);
 
         // Build first: a replan that can't be generated (the race too close, say) must never be saved.

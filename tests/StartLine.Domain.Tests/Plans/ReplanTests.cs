@@ -258,7 +258,7 @@ public class ReplanTests
         var longPace = plan.Paces[PaceZone.LongRun].Midpoint;
 
         var longest = Rebuilt(plan).SelectMany(w => w.Sessions).Where(s => s.Zone == PaceZone.LongRun).Max(s => s.DistanceKm);
-        longPace.TimeFor(Distance.FromKilometres(longest)).ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(195 + 3));
+        longPace.TimeFor(Distance.FromKilometres(longest)).ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes((Version >= TrainingPlanGenerator.LevelsVersion ? 210 : 195) + 3));
     }
 
     [Fact]
@@ -391,4 +391,9 @@ public sealed class ReplanV3Tests : ReplanTests
 public sealed class ReplanV4Tests : ReplanTests
 {
     protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
+}
+
+public sealed class ReplanV5Tests : ReplanTests
+{
+    protected override int Version => TrainingPlanGenerator.LevelsVersion;
 }

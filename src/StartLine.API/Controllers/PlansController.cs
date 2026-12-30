@@ -38,6 +38,16 @@ public sealed class PlansController(IDispatcher dispatcher, TimeProvider timePro
     public async Task<IActionResult> CheckGoal([FromBody] GeneratePlanQuery request, CancellationToken cancellationToken) =>
         Ok(await dispatcher.Send(new CheckGoalQuery(request), cancellationToken));
 
+    /// <summary>Easy, Medium and Hard for these answers, each with this runner's own distances, and the one that suits them. Nothing is stored.</summary>
+    [HttpPost("levels")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [RequestSizeLimit(16 * 1024)]
+    [ProducesResponseType<LevelChoicesDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CompareLevels([FromBody] GeneratePlanQuery request, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new CompareLevelsQuery(request), cancellationToken));
+
     /// <summary>
     /// The same plan as a calendar feed, for Apple Calendar, Google Calendar or Outlook to subscribe to. The plan's
     /// inputs are the query string (lists repeat the key: runDays=Tuesday&amp;runDays=Thursday), so the feed needs no

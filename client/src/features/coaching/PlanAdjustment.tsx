@@ -1,16 +1,20 @@
 import { useId, useRef, useState } from 'react'
-import { formatDate, formatDistance, formatPaceRange, inUnits, type Units } from '../../lib/format'
+import { formatDate, formatDistance, formatPaceRange, type Units } from '../../lib/format'
 import type { CoachingProposal, RecoveryReadiness, TrainingPlan } from '../../lib/types'
 import { ZONES } from '../plan/copy'
 import { CoachNote } from './CoachNote'
 import type { RemainingWeekActions } from './RemainingWeekAdjustment'
 import type { LifeHappensActions } from '../plan/LifeHappens'
 import type { BreakActions } from '../plan/PlanBreak'
+import type { LevelActions } from '../levels/LevelSwitch'
+import { ChangedWeek } from './ChangedWeek'
 import { count } from '../../lib/plural'
 
 export interface AdjustmentActions extends Partial<RemainingWeekActions> {
   /** Planned time off, for a saved plan. */
   breaks?: BreakActions
+  /** An easier or harder plan from next week on, for a saved plan. */
+  levels?: LevelActions
   review: (recovery?: RecoveryReadiness) => Promise<CoachingProposal>
   focus?: (token: string, recovery: RecoveryReadiness) => Promise<{ tip: string; assisted: boolean }>
   apply: (token: string, recovery?: RecoveryReadiness) => Promise<void>
@@ -158,17 +162,7 @@ export function PlanAdjustment({ current, units, actions, initial = null }: { in
                   ? [
                       <li key={week.number}>
                         {proposal.upgradeFrom != null ? (
-                          <details>
-                            <summary>Week {week.number} · {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)}</summary>
-                            <ul>
-                              {week.sessions.map((s) => (
-                                <li key={s.date + s.type}>
-                                  {formatDate(s.date)} · {s.title}{s.distanceKm > 0 && ` · ${formatDistance(s.distanceKm, units)}`}
-                                  {s.type === 'LongRunRacePace' && <p className="field-help">{inUnits(s.detail, units)}</p>}
-                                </li>
-                              ))}
-                            </ul>
-                          </details>
+                          <ChangedWeek week={week} before={before} units={units} />
                         ) : (
                           <>
                             Week {week.number}: {formatDistance(before.plannedKm, units)} → {formatDistance(week.plannedKm, units)} ·{' '}

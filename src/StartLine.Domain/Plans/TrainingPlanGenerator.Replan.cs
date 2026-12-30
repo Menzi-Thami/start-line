@@ -77,7 +77,8 @@ public static partial class TrainingPlanGenerator
     {
         var replanWeek = MondayOf(replan.From);
         var restart = FirstMondayOnOrAfter(replan.From);
-        var restartKm = RestartKm(p, replan, BaselineKm(original, replanWeek));
+        var (baselineKm, lastLongKm) = (BaselineKm(original, replanWeek), LastFullLongRunKm(original, replanWeek));
+        var restartKm = RestartKm(p, replan, baselineKm);
 
         // The weeks already run stay exactly as they were, so the history and the sessions ticked off in it survive.
         var weeks = original.Weeks.Where(w => w.StartDate < replanWeek).ToList();
@@ -90,13 +91,19 @@ public static partial class TrainingPlanGenerator
         // volume grows again from the restart. The cutback count restarts with it.
         var ahead = original.Weeks.Where(w => w.StartDate >= restart).ToList();
         var building = ahead.Count(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak);
-        var originalPeakKm = original.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak).Max(w => w.PlannedKm);
+        var originalPeakKm = BuildingPeakKm(original);
         var peakKm = building == 0 ? restartKm : Math.Max(restartKm, Math.Min(originalPeakKm, ReachableKm(restartKm, building, shape)));
         var volumes = Ramp(restartKm, peakKm, building, shape);
-        var longRuns = LongRunTrack(p, profile, workoutsFor(restart), shape, volumes, i => IsCutback(i, building, shape));
+        // Version 5's long run restarts from the last full one, by the same share as the week.
+        var restartLongKm = lastLongKm * (replan.Setback == Setback.Behind ? Math.Min(1, restartKm / baselineKm) : RestartShare(replan.Setback));
+        var levelWeeks = HasLevels(p) ? new LevelWeeks(p, profile, workoutsFor, layout, restartKm, restartLongKm, lastLongKm, HadHard(weeks)) : null;
+        var longRuns = HasLevels(p)
+            ? LevelLongRunTrack(p, profile, workoutsFor(restart), volumes, i => IsCutback(i, building, shape), restartLongKm)
+            : LongRunTrack(p, profile, workoutsFor(restart), shape, volumes, i => IsCutback(i, building, shape));
         var taperFactors = TaperFactors(original.Weeks.Count(w => w.Phase == TrainingPhase.Taper));
         var easyOnly = EasyOnlyWeeks(replan.Setback);
         var racePaceSteps = RacePaceSteps(p, profile, [.. ahead.Take(building).Select(w => (w.StartDate, w.Phase))], i => i < easyOnly || IsCutback(i, building, shape));
+        var hardLongRuns = HardLongRuns(p, profile, [.. ahead.Take(building).Select(w => w.Phase)], i => i < easyOnly || IsCutback(i, building, shape));
         var lastFullWeekKm = restartKm;
         var mileage = new CoachedMileage(UsualPeakKm(p, profile));
 
@@ -105,13 +112,20 @@ public static partial class TrainingPlanGenerator
             var week = ahead[i];
             var (index, length) = PhasePosition(original, week);
             var context = week.Phase == TrainingPhase.Taper
-                ? new WeekContext(week.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * taperFactors[index], TrainingPhase.Taper, index, 0,
+                ? new WeekContext(week.StartDate, TaperFrom() * taperFactors[index], TrainingPhase.Taper, index, 0,
                     IsCutback: false, IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true)
                 : new WeekContext(week.StartDate, volumes[i], week.Phase, index, length <= 1 ? 1 : index / (double)(length - 1),
                     IsCutback(i, building, shape), IsFirstWeek: i == 0, EasyOnly: i < easyOnly, FitToVolume: true, LongRunKm: longRuns?[i],
-                    RacePaceStep: racePaceSteps[i]);
+                    RacePaceStep: racePaceSteps[i], HardLongRun: hardLongRuns[i]);
             // The coach's calls still apply on top of the rebuild, and every rebuilt week is held to the 10% limit. A
             // version 2 rebuild that still can't fit lets the long run's track give way to the week as a last resort.
+            if (levelWeeks is not null)
+            {
+                var (built, runs) = levelWeeks.Build(context);
+                weeks.Add(new PlanWeek(week.Number, week.StartDate, week.Phase, built.IsCutback, runs, IsReplanned: true));
+                continue;
+            }
+
             var call = CallFor(p, week.StartDate);
             context = mileage.Apply(context, call, ref lastFullWeekKm);
             context = Coached(context, call, lastFullWeekKm);
@@ -128,7 +142,7 @@ public static partial class TrainingPlanGenerator
 
         var raceWeek = ahead[^1];
         weeks.Add(new PlanWeek(raceWeek.Number, raceWeek.StartDate, TrainingPhase.RaceWeek, false,
-            RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, mileage.TaperFrom(peakKm, lastFullWeekKm) * profile.RaceWeekFactor), IsReplanned: true));
+            RaceWeek(p, profile, workoutsFor(raceWeek.StartDate), layout, raceWeek.StartDate, TaperFrom() * profile.RaceWeekFactor), IsReplanned: true));
 
         // The other warnings describe the plan as first built, not the rebuild.
         var warnings = original.Warnings.Where(w => w.Code == "back-to-back").ToList();
@@ -144,19 +158,39 @@ public static partial class TrainingPlanGenerator
         var suggested = building == 0 ? null : SuggestedGoal(p, profile, originalPeakKm, rebuiltPeakKm, replan.Setback);
         if (suggested is { } goal)
         {
-            warnings.Add(new("goal-at-risk",
-                $"There isn't time to win back all the training you lost before race day, so {Clock(p.GoalTime)} is now a stretch. " +
-                $"{Clock(goal)} is a more realistic goal. Your plan keeps your goal until you change it."));
+            warnings.Add(GoalAtRisk(p, goal));
         }
 
         return original with { Weeks = weeks, Warnings = warnings, Replan = replan, SuggestedGoal = suggested };
+
+        double TaperFrom() => levelWeeks?.TaperFrom(peakKm) ?? mileage.TaperFrom(peakKm, lastFullWeekKm);
     }
 
+    private static PlanWarning GoalAtRisk(PlanParameters p, TimeSpan goal) => new("goal-at-risk",
+        $"There isn't time to win back all the training you lost before race day, so {Clock(p.GoalTime)} is now a stretch. " +
+        $"{Clock(goal)} is a more realistic goal. Your plan keeps your goal until you change it.");
+
+    /// <summary>The longer long run of the two weeks before the replan week, as one may be a cutback.</summary>
+    private static double LastFullLongRunKm(TrainingPlan original, DateOnly replanWeek) =>
+        ReallyBefore(original, replanWeek, 2, LongestIn, change => change.FromLongRunKm) ?? LongestIn(original.Weeks[0]);
+
     /// <summary>What the runner had built up to: the bigger of the two weeks before the replan week, as one may be a cutback.</summary>
-    private static double BaselineKm(TrainingPlan original, DateOnly replanWeek)
+    private static double BaselineKm(TrainingPlan original, DateOnly replanWeek) =>
+        ReallyBefore(original, replanWeek, 2, w => w.PlannedKm, change => change.FromKm) ?? original.Weeks[0].PlannedKm;
+
+    /// <summary>
+    /// The most of something in the last weeks before a day; null when there are none. After a change of level the weeks before
+    /// it are written at the new one, which isn't what the runner ran, so what the change started from stands in for them.
+    /// </summary>
+    internal static double? ReallyBefore(TrainingPlan plan, DateOnly day, int weeks, Func<PlanWeek, double> of, Func<PlanSwitch, double> atTheChange)
     {
-        var before = original.Weeks.Where(w => w.StartDate < replanWeek).TakeLast(2).ToList();
-        return before.Count > 0 ? before.Max(w => w.PlannedKm) : original.Weeks[0].PlannedKm;
+        var before = plan.Weeks.Where(w => w.StartDate < day && !(w.StartDate < plan.ChangedLevel?.From)).TakeLast(weeks).Select(of).ToList();
+        if (plan.ChangedLevel is { } change && before.Count < weeks)
+        {
+            before.Add(atTheChange(change));
+        }
+
+        return before.Count > 0 ? before.Max() : null;
     }
 
     private static double RestartKm(PlanParameters p, PlanReplan replan, double baselineKm)

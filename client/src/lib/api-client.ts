@@ -24,6 +24,10 @@ import type {
   Feeling,
   LifeChange,
   LifeProposal,
+  LevelGuide,
+  LevelPreview,
+  LevelRequest,
+  PlanLevel,
   BreakPreview,
   BreakRequest,
   Readiness,
@@ -253,6 +257,10 @@ export const api = {
   checkGoal: (body: GeneratePlanRequest, signal?: AbortSignal) =>
     request<GoalOutlook>('/api/v1/plans/goal', { method: 'POST', body: JSON.stringify(body), signal }),
 
+  /** The same plan at each level, in this runner's own distances, and the level that suits them. */
+  planLevels: (body: GeneratePlanRequest, signal?: AbortSignal) =>
+    request<LevelGuide>('/api/v1/plans/levels', { method: 'POST', body: JSON.stringify(body), signal }),
+
   predict: (fromKm: number, seconds: number, toKm: number, signal?: AbortSignal) => {
     const query = new URLSearchParams({ fromKm: String(fromKm), time: toTimeSpan(seconds), toKm: String(toKm) })
     return request<Prediction>(`/api/v1/predictions?${query}`, { signal })
@@ -316,6 +324,11 @@ export const api = {
     reviewGoal: (token: string, id: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/proposal`, {}, token),
     declineGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
     applyGoal: (token: string, id: string, proposalToken: string) => request<GoalReview>(`/api/v1/me/plans/${encodeURIComponent(id)}/goal/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken }) }, token),
+    /** How hard the plan is now, and whether it can still be changed. Never kept: it reads recent runs. */
+    planLevel: (token: string, id: string) => request<PlanLevel>(`/api/v1/me/plans/${encodeURIComponent(id)}/level`, { cache: 'no-store' }, token),
+    /** The plan made easier or harder, previewed. Nothing changes until it's applied with its token. */
+    previewLevel: (token: string, id: string, change: LevelRequest) => request<LevelPreview>(`/api/v1/me/plans/${encodeURIComponent(id)}/level/preview`, { method: 'POST', body: JSON.stringify(change) }, token),
+    applyLevel: (token: string, id: string, change: LevelRequest, previewToken: string) => request<SavedPlan>(`/api/v1/me/plans/${encodeURIComponent(id)}/level/apply`, { method: 'POST', body: JSON.stringify({ ...change, token: previewToken }) }, token),
     applyCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/apply`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),
     /** Declines the reviewed suggestion: nothing changes, and the answer goes into the coaching history. */
     declineCoaching: (token: string, id: string, proposalToken: string, recovery: RecoveryReadiness = 'NotReported') => request<CoachingProposal>(`/api/v1/me/plans/${encodeURIComponent(id)}/coach/decline`, { method: 'POST', body: JSON.stringify({ token: proposalToken, recovery, includeUpgrade: true }) }, token),

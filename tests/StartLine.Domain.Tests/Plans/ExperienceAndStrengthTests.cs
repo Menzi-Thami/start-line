@@ -217,3 +217,8 @@ public sealed class ExperienceAndStrengthV4Tests : ExperienceAndStrengthTests
 {
     protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }
+
+public sealed class ExperienceAndStrengthV5Tests : ExperienceAndStrengthTests
+{
+    protected override int Version => TrainingPlanGenerator.LevelsVersion;
+}

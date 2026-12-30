@@ -204,6 +204,12 @@ public static class WeeklyCoach
         }
 
         var hard = known.Where(e => ExpectedEffort.IsHard(e.Session.Type)).ToList();
+        if (hard.Count == 0)
+        {
+            // An Easy plan's one hard day may be its long run.
+            hard = [.. known.Where(e => e.Session.Type is SessionType.LongRunFastFinish or SessionType.LongRunRacePace)];
+        }
+
         // One unanswered easy run may be absent. Measure only known volume and never infer completion.
         // A skipped, shortened or unmeasured key session cannot use this exception.
         var oneEasyMissing = volumeKnown.Count == runs.Count - 1

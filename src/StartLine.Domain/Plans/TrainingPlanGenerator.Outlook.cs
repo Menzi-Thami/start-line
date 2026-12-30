@@ -34,6 +34,13 @@ public static partial class TrainingPlanGenerator
         var writtenPeakKm = BuildingPeakKm(asWritten);
         var usualPeakKm = UsualPeakKm(p, profile);
         var kept = writtenPeakKm > 0 ? Math.Min(1, peakKm / writtenPeakKm) : 1;
+        if (HasLevels(p) && p.Level == TrainingLevel.Easy)
+        {
+            // Less training brings less, whether a setback took it or the runner chose it.
+            var (easyKm, mediumKm) = (LevelPeakKm(p, profile), LevelPeakKm(p with { Level = TrainingLevel.Medium }, profile));
+            kept *= Math.Clamp(peakKm / mediumKm, easyKm / mediumKm, 1);
+        }
+
         var buildWeeksLeft = plan.Weeks.Count(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && w.StartDate.AddDays(6) >= asOf);
         var gain = GoalCheck.Gain(p.Experience, buildWeeksLeft) * kept * TrainingKept(plan, withoutBreaks, asOf);
 
@@ -61,7 +68,7 @@ public static partial class TrainingPlanGenerator
                 $"You have {daysOff} {(daysOff == 1 ? "day" : "days")} off planned, so this looks at the training either side of {(daysOff == 1 ? "it" : "them")}."));
         }
 
-        reasons.Add(BuildReason(profile, peakKm, writtenPeakKm, usualPeakKm, adjusted, lowVolume));
+        reasons.Add(BuildReason(profile, peakKm, writtenPeakKm, usualPeakKm, adjusted, lowVolume, choseLess: StaysLow(p, profile, p.CurrentWeeklyKm ?? 0)));
 
         GoalVerdict verdict;
         TimeSpan? suggested = null;
@@ -286,10 +293,17 @@ public static partial class TrainingPlanGenerator
         return (GoalVerdict.AtRisk, realistic > p.GoalTime ? realistic : null);
     }
 
-    private static OutlookReason BuildReason(PlanProfile profile, double peakKm, double writtenPeakKm, double usualPeakKm, bool adjusted, bool lowVolume)
+    private static OutlookReason BuildReason(PlanProfile profile, double peakKm, double writtenPeakKm, double usualPeakKm, bool adjusted, bool lowVolume, bool choseLess)
     {
         var race = Label(profile.Category);
         var share = Percent(usualPeakKm <= 0 ? 1 : peakKm / usualPeakKm);
+        if (lowVolume && choseLess)
+        {
+            return new("build-thin",
+                $"Your Easy plan builds to {Km(peakKm)} a week, less than the {Km(usualPeakKm)} {WithArticle(race)} usually needs. " +
+                "It can still get you round; choose Medium if the time matters.");
+        }
+
         if (lowVolume)
         {
             return new("build-thin",
@@ -340,8 +354,10 @@ public static partial class TrainingPlanGenerator
         return written > 0 ? Math.Min(1, Ahead(plan) / written) : 1;
     }
 
+    /// <summary>The biggest week the plan has. After a change of level, of the weeks since and the one it started from.</summary>
     private static double BuildingPeakKm(TrainingPlan plan) =>
-        plan.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak).Select(w => w.PlannedKm).DefaultIfEmpty().Max();
+        plan.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && !(w.StartDate < plan.ChangedLevel?.From))
+            .Select(w => w.PlannedKm).Append(plan.ChangedLevel?.FromKm ?? 0).Max();
 
     /// <summary>A slower goal rounded up the way a rebuild's is (<see cref="SuggestedGoal"/>): to 10 s for a 5K or 10K, to the minute beyond.</summary>
     private static TimeSpan RoundedUp(TimeSpan time, PlanProfile profile)

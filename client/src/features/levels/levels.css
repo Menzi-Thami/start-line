@@ -1,0 +1,31 @@
+/* Easy, Medium or Hard: three cards with a visible radio, and the table that sets them side by side. */
+.level-choice { margin-block: var(--space-5) var(--space-4); }
+.level-choice > .field { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.level-cards { display: grid; gap: var(--space-2); }
+.level-card { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); align-items: center; min-block-size: var(--tap); }
+.level-card input { position: static; opacity: 1; inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--accent); }
+.level-card-about { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.level-card-about > :is(.choice-meta, .level-reason, .level-figures) { flex-basis: 100%; }
+.level-card-about .tag { margin-inline-start: 0; }
+.level-card-about .level-suggested { background: var(--accent-soft); color: var(--accent-strong); }
+.level-reason, .level-figures { color: var(--ink-2); font-size: var(--text-sm); }
+.level-figures { font-variant-numeric: tabular-nums; }
+.level-choice .field-help { margin-block: var(--space-2) 0; }
+.level-workouts { margin: 0 0 var(--space-4); padding: 0; border: 0; min-inline-size: 0; }
+.level-saved { margin-block: var(--space-5) var(--space-4); }
+
+.effort-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; margin-block: var(--space-3); }
+.effort-table caption { text-align: start; color: var(--muted); font-size: var(--text-xs); padding-block-end: var(--space-1); }
+.effort-table :is(th, td) { padding: var(--space-2) var(--space-1); border-block-start: 1px solid var(--line); text-align: end; font-weight: 400; }
+.effort-table th:first-child { text-align: start; padding-inline-start: 0; }
+.effort-table thead th { border-block-start: 0; font-weight: 700; }
+.effort-table [data-chosen] { background: var(--accent-soft); color: var(--ink); font-weight: 700; }
+
+.level-switch { display: grid; gap: var(--space-3); margin-block: var(--space-4); min-inline-size: 0; }
+.level-switch :is(h3, h4, p) { margin: 0; }
+.level-switch h3 { font-size: var(--text-md); }
+.level-switch .level-choice { margin-block: 0; }
+.level-weeks { list-style: none; margin: 0; padding: 0; }
+.level-weeks > li { border-block-start: 1px solid var(--line); }
+.level-weeks summary { display: flex; align-items: center; min-block-size: var(--tap); cursor: pointer; font-variant-numeric: tabular-nums; }
+.level-weeks ul { margin: 0 0 var(--space-3); padding-inline-start: var(--space-5); }

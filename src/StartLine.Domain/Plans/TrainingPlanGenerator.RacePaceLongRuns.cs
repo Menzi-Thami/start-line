@@ -48,10 +48,12 @@ public static partial class TrainingPlanGenerator
     {
         // Races near the marathon count as the marathon time they're worth, to the second.
         var goal = TimeSpan.FromSeconds(Math.Round(RaceTimePredictor.Predict(p.RaceDistance, p.GoalTime, Distance.Marathon).TotalSeconds));
-        return p.Experience == Experience.New || goal > SteadyMarathonGoal ? GentleLadder
+        var ladder = p.Experience == Experience.New || goal > SteadyMarathonGoal ? GentleLadder
             : goal > MiddleMarathonGoal ? SteadyLadder
             : goal > FastMarathonGoal ? MiddleLadder
             : FastLadder;
+        // Easy workouts stop a step short of the top (generator v5).
+        return HasLevels(p) && WorkoutLevel(p) == TrainingLevel.Easy ? ladder[..^1] : ladder;
     }
 
     /// <summary>

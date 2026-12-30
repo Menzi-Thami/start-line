@@ -39,10 +39,14 @@ export function samePlan(a: GeneratePlanRequest, b: GeneratePlanRequest): boolea
   return left !== null && right !== null && link(left) === link(right)
 }
 
+interface RaceAnswers { raceSlug?: string | null; raceName?: string | null; raceDate?: string | null }
+
 /** The same race (catalogue race, or the same named race on the same day): saving then updates the plan in place. */
-export function sameRace(a: GeneratePlanRequest, b: GeneratePlanRequest): boolean {
+export function sameRace(a: RaceAnswers, b: RaceAnswers): boolean {
   if (a.raceSlug) return a.raceSlug === b.raceSlug
-  return !b.raceSlug && (a.raceName ?? '').trim().toLowerCase() === (b.raceName ?? '').trim().toLowerCase() && a.raceDate === b.raceDate
+  // A race without a name is saved as "Your race".
+  const name = (race: RaceAnswers) => race.raceName?.trim().toLowerCase() || 'your race'
+  return !b.raceSlug && name(a) === name(b) && a.raceDate === b.raceDate
 }
 
 async function fetchCurrent(getToken: () => Promise<string | null>, today: string, onActive?: (id: string) => void): Promise<CurrentPlan | null | undefined> {
@@ -74,6 +78,7 @@ export function useCurrentPlan(enabled: boolean, today = localToday()) {
     return fetchCurrent(auth.getToken, today).then(value => {
       if (value === undefined) throw new Error('Your current plan could not be checked. Try again.')
       if (mine === sequence.current) { setCurrent({ owner: auth, value }); setFailure(null) }
+      return value
     }).catch(error => { if (mine === sequence.current) setFailure(auth); throw error })
   }, [auth, today])
 

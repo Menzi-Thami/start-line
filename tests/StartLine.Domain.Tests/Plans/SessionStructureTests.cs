@@ -86,3 +86,8 @@ public sealed class SessionStructureV4Tests : SessionStructureTests
 {
     protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
 }
+
+public sealed class SessionStructureV5Tests : SessionStructureTests
+{
+    protected override int Version => TrainingPlanGenerator.LevelsVersion;
+}

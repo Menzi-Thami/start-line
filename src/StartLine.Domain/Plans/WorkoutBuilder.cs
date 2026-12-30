@@ -11,13 +11,18 @@ namespace StartLine.Domain.Plans;
 /// <see cref="SessionSteps"/>, built from the same numbers as its detail, with the paces of the week it's in.
 /// With <paramref name="runWalk"/>, the long runs, the medium-long run and race day are run/walk from the start, at a
 /// ratio set by this builder's long-run pace (<see cref="RunWalkRules.For"/>); easy runs and hard sessions are unchanged.
+/// A recovery run is never longer than <paramref name="recoveryMaxKm"/>.
 /// </summary>
 internal sealed class WorkoutBuilder(
     DistanceCategory category,
     IReadOnlyDictionary<PaceZone, PaceRange> paces,
     Distance raceDistance,
-    bool runWalk = false)
+    bool runWalk = false,
+    double recoveryMaxKm = WorkoutBuilder.UsualRecoveryMaxKm)
 {
+    /// <summary>The longest recovery run, unless the plan's level says otherwise (generator v5).</summary>
+    public const double UsualRecoveryMaxKm = 8;
+
     private const double WarmUpAndCoolDownKm = 3.5;
 
     private const string BlocksPurpose = "Goal pace in pieces: more of it on tired legs than one long stretch would let you hold.";
@@ -35,15 +40,16 @@ internal sealed class WorkoutBuilder(
     private string GoalPaceLabel => IsUltra ? "race pace" : "goal pace";
 
     /// <param name="progress">0 at the start of a phase, 1 at its end; sessions get harder as it rises.</param>
-    public PlannedSession Quality(DateOnly date, SessionType type, TrainingPhase phase, double progress) => type switch
+    /// <param name="less">How many steps under the phase's lightest session to go (generator v5): a rep or set, five minutes or a kilometre each.</param>
+    public PlannedSession Quality(DateOnly date, SessionType type, TrainingPhase phase, double progress, int less = 0) => type switch
     {
-        SessionType.Hills => Hills(date, progress),
-        SessionType.Fartlek => Fartlek(date, phase, progress),
-        SessionType.Intervals => Intervals(date, phase, progress),
-        SessionType.Tempo => Tempo(date, phase, progress),
-        SessionType.CruiseIntervals => CruiseIntervals(date, progress),
-        SessionType.ProgressionRun => ProgressionRun(date, progress),
-        SessionType.RacePace => RacePace(date, progress),
+        SessionType.Hills => Hills(date, progress, less),
+        SessionType.Fartlek => Fartlek(date, phase, progress, less),
+        SessionType.Intervals => Intervals(date, phase, progress, less),
+        SessionType.Tempo => Tempo(date, phase, progress, less),
+        SessionType.CruiseIntervals => CruiseIntervals(date, progress, less),
+        SessionType.ProgressionRun => ProgressionRun(date, progress, less),
+        SessionType.RacePace => RacePace(date, progress, less: less),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a quality session."),
     };
 
@@ -52,7 +58,7 @@ internal sealed class WorkoutBuilder(
         SessionType.Recovery => new(date, type, "Recovery run",
             "Very gentle running. Slower than feels necessary is about right.",
             "Gets blood into tired legs so you recover faster from yesterday's hard work.",
-            Math.Min(km, 8), PaceZone.Recovery, Steps: Steps(At(PaceZone.Recovery, km: Math.Min(km, 8)))),
+            Math.Min(km, recoveryMaxKm), PaceZone.Recovery, Steps: Steps(At(PaceZone.Recovery, km: Math.Min(km, recoveryMaxKm)))),
         SessionType.EasyWithStrides => new(date, type, "Easy run + strides",
             "Easy running, then 6 × 20 s strides: quick and relaxed, walk back between each.",
             "Keeps your legs quick without adding fatigue.",
@@ -217,11 +223,11 @@ internal sealed class WorkoutBuilder(
 
     public double KmIn(PaceZone zone, TimeSpan duration) => paces[zone].Midpoint.KilometresIn(duration);
 
-    private PlannedSession Hills(DateOnly date, double progress)
+    private PlannedSession Hills(DateOnly date, double progress, int less)
     {
         if (IsUltra)
         {
-            var climbs = 5 + Steps(progress, 3);
+            var climbs = Fewer(5 + Steps(progress, 3), less);
             return new(date, SessionType.Hills, "Long hill repeats",
                 $"Warm up, then {climbs} × 2–3 min uphill at a strong, steady effort. Run back down relaxed and quick-footed: your quads need the downhill practice as much as your lungs need the climb.",
                 "Builds climbing strength and the downhill toughness that ultras demand.",
@@ -231,7 +237,7 @@ internal sealed class WorkoutBuilder(
                     Jog(TimeSpan.FromMinutes(2.5), "Run back down, relaxed and quick-footed"))));
         }
 
-        var reps = 6 + Steps(progress, 4);
+        var reps = Fewer(6 + Steps(progress, 4), less);
         return new(date, SessionType.Hills, "Hill repeats",
             $"Warm up, then {reps} × 60 s uphill at a hard but controlled effort. Jog back down to recover.",
             "Builds strength and running form before the faster work starts.",
@@ -241,13 +247,13 @@ internal sealed class WorkoutBuilder(
                 Jog(TimeSpan.FromSeconds(90), "Jog back down"))));
     }
 
-    private PlannedSession Fartlek(DateOnly date, TrainingPhase phase, double progress)
+    private PlannedSession Fartlek(DateOnly date, TrainingPhase phase, double progress, int less)
     {
         const string purpose = "Speed play: practise changing gears by feel, without the pressure of a track or a watch.";
 
         if (phase == TrainingPhase.Base || IsUltra)
         {
-            var reps = 6 + Steps(progress, 4);
+            var reps = Fewer(6 + Steps(progress, 4), less);
             var on = IsUltra ? 2 : 1;
             return new(date, SessionType.Fartlek, "Fartlek",
                 $"Warm up, then {reps} × {on} min brisk / 1 min easy. Brisk means quicker than tempo, not a sprint.",
@@ -255,7 +261,7 @@ internal sealed class WorkoutBuilder(
                 Steps: Worked(Repeat(reps, ByFeel(TimeSpan.FromMinutes(on), "Brisk: quicker than tempo, not a sprint"), Jog(TimeSpan.FromMinutes(1), "Easy"))));
         }
 
-        var sets = 2 + Steps(progress, 2);
+        var sets = Fewer(2 + Steps(progress, 2), less);
         return new(date, SessionType.Fartlek, "Mixed fartlek",
             $"Warm up, then {sets} sets of 2 min hard, 1 min easy, 1 min hard, 1 min easy, 30 s fast, 90 s easy.",
             purpose, Round(WarmUpAndCoolDownKm + KmIn(PaceZone.Tempo, TimeSpan.FromMinutes(sets * 7))), PaceZone.Interval, SessionStructure.ByEffort,
@@ -265,7 +271,7 @@ internal sealed class WorkoutBuilder(
                 ByFeel(TimeSpan.FromSeconds(30), "Fast") with { Pace = QuickEnd }, Jog(TimeSpan.FromSeconds(90), "Easy"))));
     }
 
-    private PlannedSession Intervals(DateOnly date, TrainingPhase phase, double progress)
+    private PlannedSession Intervals(DateOnly date, TrainingPhase phase, double progress, int less)
     {
         const string purpose = "Raises your top-end fitness so that race pace feels easier.";
         var peak = phase == TrainingPhase.Peak;
@@ -279,6 +285,7 @@ internal sealed class WorkoutBuilder(
             DistanceCategory.HalfMarathon => (4 + Steps(progress, 2), 1000, "2 min", 120, "Intervals"),
             _ => (4 + Steps(progress, 2), 1200, "2 min", 120, "Intervals"),
         };
+        reps = Fewer(reps, less);
         var where = peak && metres == 400 ? "the quick end of interval pace" : "interval pace";
         return new(date, SessionType.Intervals, title,
             $"Warm up, then {reps} × {metres} m at {where} with {recovery} jog between.",
@@ -286,7 +293,7 @@ internal sealed class WorkoutBuilder(
             Steps: Worked(Repeat(reps, At(PaceZone.Interval, km: metres / 1000.0), Jog(TimeSpan.FromSeconds(recoverySeconds)))));
     }
 
-    private PlannedSession Tempo(DateOnly date, TrainingPhase phase, double progress)
+    private PlannedSession Tempo(DateOnly date, TrainingPhase phase, double progress, int less)
     {
         var minutes = category switch
         {
@@ -294,6 +301,7 @@ internal sealed class WorkoutBuilder(
             _ when phase == TrainingPhase.Peak => 25 + Steps(progress, 3) * 5,
             _ => 20 + Steps(progress, 3) * 5,
         };
+        minutes = Shorter(minutes, less, 10);
         return new(date, SessionType.Tempo, "Tempo run",
             $"Warm up, then {minutes} min continuous at tempo pace: comfortably hard, a few words at a time.",
             "Lifts your threshold, the fastest pace you can hold before fatigue builds quickly.",
@@ -302,9 +310,9 @@ internal sealed class WorkoutBuilder(
             Steps: Worked(At(PaceZone.Tempo, time: TimeSpan.FromMinutes(minutes))));
     }
 
-    private PlannedSession CruiseIntervals(DateOnly date, double progress)
+    private PlannedSession CruiseIntervals(DateOnly date, double progress, int less)
     {
-        var reps = 3 + Steps(progress, 2);
+        var reps = Fewer(3 + Steps(progress, 2), less);
         var repKm = category is DistanceCategory.HalfMarathon ? 1.6 : 2;
         return new(date, SessionType.CruiseIntervals, "Cruise intervals",
             $"Warm up, then {reps} × {Km(repKm)} at tempo pace with 60 s jog between.",
@@ -313,9 +321,9 @@ internal sealed class WorkoutBuilder(
             Steps: Worked(Repeat(reps, At(PaceZone.Tempo, km: repKm), Jog(TimeSpan.FromSeconds(60)))));
     }
 
-    private PlannedSession ProgressionRun(DateOnly date, double progress)
+    private PlannedSession ProgressionRun(DateOnly date, double progress, int less)
     {
-        var minutes = (IsUltra ? 50 : 35) + Steps(progress, 3) * 5;
+        var minutes = Shorter((IsUltra ? 50 : 35) + Steps(progress, 3) * 5, less, 25);
         var fastMinutes = minutes / 3;
         var km = KmIn(PaceZone.Easy, TimeSpan.FromMinutes(minutes - fastMinutes)) + KmIn(PaceZone.Tempo, TimeSpan.FromMinutes(fastMinutes));
         return new(date, SessionType.ProgressionRun, "Progression run",
@@ -331,18 +339,18 @@ internal sealed class WorkoutBuilder(
     /// <summary>Goal-pace reps on a midweek day, building towards the continuous runs of Peak (generator v4).</summary>
     public PlannedSession MarathonPractice(DateOnly date, RacePaceBlocks reps) => RacePace(date, 0, reps);
 
-    private PlannedSession RacePace(DateOnly date, double progress, RacePaceBlocks? practice = null)
+    private PlannedSession RacePace(DateOnly date, double progress, RacePaceBlocks? practice = null, int less = 0)
     {
         const string purpose = "Rehearses your goal pace until it feels familiar.";
         var (detail, workKm, structure, work) = category switch
         {
-            DistanceCategory.FiveK => Reps(3 + Steps(progress, 2), 1, "2 min", TimeSpan.FromMinutes(2)),
-            DistanceCategory.TenK => Reps(3 + Steps(progress, 2), 2, "2 min", TimeSpan.FromMinutes(2)),
-            DistanceCategory.HalfMarathon => Reps(2, 3 + Steps(progress, 2), "3 min", TimeSpan.FromMinutes(3)),
+            DistanceCategory.FiveK => Reps(Fewer(3 + Steps(progress, 2), less), 1, "2 min", TimeSpan.FromMinutes(2)),
+            DistanceCategory.TenK => Reps(Fewer(3 + Steps(progress, 2), less), 2, "2 min", TimeSpan.FromMinutes(2)),
+            DistanceCategory.HalfMarathon => Reps(2, Math.Max(2, 3 + Steps(progress, 2) - less), "3 min", TimeSpan.FromMinutes(3)),
             DistanceCategory.Marathon when practice is not null => Reps(practice.Reps, practice.Km, "2 min", TimeSpan.FromMinutes(2)),
-            DistanceCategory.Marathon => Continuous(6 + Steps(progress, 6)),
-            DistanceCategory.Ultra => Continuous(8 + Steps(progress, 6)),
-            _ => Continuous(10 + Steps(progress, 6)),
+            DistanceCategory.Marathon => Continuous(Math.Max(4, 6 + Steps(progress, 6) - less)),
+            DistanceCategory.Ultra => Continuous(Math.Max(4, 8 + Steps(progress, 6) - less)),
+            _ => Continuous(Math.Max(4, 10 + Steps(progress, 6) - less)),
         };
         return new(date, SessionType.RacePace, $"{Capitalise(GoalPaceLabel)} run",
             $"Warm up, then {detail}.", purpose, Round(WarmUpAndCoolDownKm + workKm), PaceZone.Race, structure, Steps: Worked(work));
@@ -354,6 +362,41 @@ internal sealed class WorkoutBuilder(
         (string, double, SessionStructure, SessionStep) Continuous(double km) =>
             ($"{Km(km)} continuous at {GoalPaceLabel}", km, SessionStructure.Continuous(km, PaceZone.Race), At(PaceZone.Race, km: km));
     }
+
+    /// <summary>
+    /// The same hard session at another length (generator v5): only its easy running changes. More goes on the warm-up and the
+    /// cool-down, less comes off the cool-down; a progression run, which has neither, gets an easy start.
+    /// </summary>
+    public PlannedSession WithLength(PlannedSession session, double km)
+    {
+        var extra = Round(km - session.DistanceKm);
+        if (extra == 0 || session.Steps is not { Count: > 0 } steps)
+        {
+            return session;
+        }
+
+        if (steps[0].Kind != StepKind.WarmUp)
+        {
+            return extra < 0 ? session : session with
+            {
+                Detail = $"Run {Km(extra)} easy first, then {session.Detail}",
+                DistanceKm = session.DistanceKm + extra,
+                Steps = Steps([At(PaceZone.Easy, km: extra), .. steps]),
+            };
+        }
+
+        var before = extra > 0 ? Math.Ceiling(extra) / 2 : 0;
+        return session with
+        {
+            DistanceKm = session.DistanceKm + extra,
+            Steps = Steps([steps[0] with { DistanceKm = steps[0].DistanceKm + before }, .. steps.Skip(1).SkipLast(1), steps[^1] with { DistanceKm = steps[^1].DistanceKm + extra - before }]),
+        };
+    }
+
+    // Fewer reps or minutes, but never so few that it stops being the session it is.
+    private static int Fewer(int reps, int less) => less == 0 ? reps : Math.Min(reps, Math.Max(2, reps - less));
+
+    private static int Shorter(int minutes, int less, int least) => less == 0 ? minutes : Math.Max(least, minutes - less * 5);
 
     /// <summary>A run at a zone's pace, measured by distance or by time.</summary>
     private SessionStep At(PaceZone zone, double? km = null, TimeSpan? time = null) =>

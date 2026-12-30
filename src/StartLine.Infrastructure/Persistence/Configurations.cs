@@ -127,6 +127,12 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
             inputs.Property(i => i.RecentResultDate).HasColumnName("RecentResultDate");
             inputs.Property(i => i.ReplanGoal).HasColumnName("ReplanGoalSeconds")
                 .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
+            // Null for every plan before version 5, which has no level.
+            inputs.Property(i => i.Level).HasColumnName("Level").HasConversion<string>().HasMaxLength(8);
+            inputs.Property(i => i.Workouts).HasColumnName("Workouts").HasConversion<string>().HasMaxLength(8);
+            inputs.Property(i => i.LevelFrom).HasColumnName("LevelFrom");
+            inputs.Property(i => i.LevelFromKm).HasColumnName("LevelFromKm");
+            inputs.Property(i => i.LevelFromLongKm).HasColumnName("LevelFromLongKm");
         });
     }
 }

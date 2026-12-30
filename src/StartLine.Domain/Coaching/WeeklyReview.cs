@@ -7,7 +7,7 @@ public sealed record WeeklyReviewFacts(PlanWeek Target, PlanWeek Reviewed, Recov
     bool AdditionalRuns = false, bool ReportedPain = false, ProgressFacts? Progress = null);
 
 /// <summary>What the coach needs to know to choose the week's distance and long run. Without it, both stay as written.</summary>
-/// <param name="MostKm">The biggest week this race usually needs from this runner: distance never steps up past it.</param>
+/// <param name="MostKm">The biggest week the plan is meant to build to, for its race and level: distance never steps up past it.</param>
 /// <param name="RanKm">What they ran last week, and the week before: null when any of it is unknown.</param>
 /// <param name="RacePaceNext">The long run after this one has the plan's race-pace blocks, so this one stays easy.</param>
 public sealed record ProgressFacts(DistanceCategory Category, DateOnly RaceDate, double MostKm, EnduranceStatus Durability, double? RanKm = null, double? RanKmBefore = null,

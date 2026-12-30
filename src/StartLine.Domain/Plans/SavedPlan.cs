@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using StartLine.Domain.Coaching;
 using StartLine.Domain.Common;
 
@@ -23,6 +24,10 @@ public enum SavedPlanStatus
 /// generator version the plan was first built with, so a saved plan keeps its shape when newer versions arrive.
 /// <see cref="StartOn"/> is the day the runner chose to start, if they chose one. <see cref="RunWalk"/> is their run/walk
 /// choice; null is Auto, as every plan saved before it.
+/// <see cref="Level"/> and the four after it belong to version 5 plans and are null for every other: the runner's own answer
+/// on how much the plan asks, <see cref="Workouts"/> only when it differs, and where they last changed it. The two distances
+/// there are the plan's own (its last full week and long run before the change), never what was recorded. They're left out of
+/// the serialised answers when null, so an older plan's answers keep the same stamp.
 /// </summary>
 public sealed record SavedPlanInputs(
     string? RaceSlug,
@@ -45,7 +50,12 @@ public sealed record SavedPlanInputs(
     double? RecentResultKm = null,
     TimeSpan? RecentResultTime = null,
     DateOnly? RecentResultDate = null,
-    TimeSpan? ReplanGoal = null)
+    TimeSpan? ReplanGoal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrainingLevel? Level = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrainingLevel? Workouts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? LevelFrom = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? LevelFromKm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? LevelFromLongKm = null)
 {
     public bool HasRaceSnapshot => DistanceKm is > 0 && RaceDate is not null;
 
@@ -57,6 +67,24 @@ public sealed record SavedPlanInputs(
     /// suggests is only ever worked out once.
     /// </summary>
     public SavedPlanInputs WithGoal(TimeSpan goal) => this with { GoalTime = goal, ReplanGoal = Replan is null ? null : ReplanGoal ?? GoalTime };
+
+    /// <summary>
+    /// The same answers at a level, which only version 5 plans have, so an older plan becomes one. There is one way to say
+    /// each thing: workouts as hard as the level are left out, and where the change starts is all there or not at all.
+    /// </summary>
+    /// <param name="change">Where the plan changes level part-way through. Null: the whole plan is at this level.</param>
+    public SavedPlanInputs WithLevel(TrainingLevel level, TrainingLevel? workouts, PlanSwitch? change = null) => this with
+    {
+        GeneratorVersion = Math.Max(GeneratorVersion, TrainingPlanGenerator.LevelsVersion),
+        Level = level,
+        Workouts = workouts == level ? null : workouts,
+        LevelFrom = change?.From,
+        LevelFromKm = change?.FromKm,
+        LevelFromLongKm = change?.FromLongRunKm,
+    };
+
+    /// <summary>Where the runner last changed the level, if they have. A method, so it's never stored or stamped a second time.</summary>
+    public PlanSwitch? LevelChange() => (LevelFrom, LevelFromKm, LevelFromLongKm) is ({ } from, { } km, { } longKm) ? new PlanSwitch(from, km, longKm) : null;
 }
 
 public sealed class SavedPlan
@@ -118,7 +146,27 @@ public sealed class SavedPlan
     /// <summary>The sessions already run, as they were asked for. Null until something changes the plan around them.</summary>
     public PastTraining? Past { get; private set; }
 
-    public void RememberPast(PastTraining past) => Past = past;
+    public void RememberPast(PastTraining past)
+    {
+        ArgumentNullException.ThrowIfNull(past);
+        // While a rebuild has a change of level brought forward, the day the runner made it says where it goes back to.
+        Past = past.KeptOn is null && IsLevelBroughtForward ? past with { KeptOn = Past!.KeptOn } : past;
+    }
+
+    /// <summary>A change always starts on a Monday after the day it was made, unless a rebuild has moved it since.</summary>
+    private bool IsLevelBroughtForward => Past?.KeptOn >= Inputs.LevelFrom;
+
+    /// <summary>The Monday the runner's change of level was made for, wherever a rebuild has it start for now.</summary>
+    public DateOnly? LevelMadeFor() => IsLevelBroughtForward ? MondayFrom(Past!.KeptOn!.Value.AddDays(1)) : Inputs.LevelFrom;
+
+    /// <summary>
+    /// A rebuild made while a change of level is still ahead has the last word, so the change comes forward to the Monday the
+    /// rebuild starts from: it then builds on what the runner had before both. Undoing the rebuild puts the change back.
+    /// </summary>
+    private DateOnly? LevelFromWith(PlanReplan? rebuild) =>
+        Past?.KeptOn is not null && rebuild is not null && MondayFrom(rebuild.From) is var restart && restart < LevelMadeFor() ? restart : LevelMadeFor();
+
+    private static DateOnly MondayFrom(DateOnly day) => day.AddDays((8 - (int)day.DayOfWeek) % 7);
 
     /// <summary>
     /// The finish the runner dreams of, kept beside the goal the plan trains for (<see cref="SavedPlanInputs.GoalTime"/>).
@@ -411,7 +459,25 @@ public sealed class SavedPlan
         if (Prescription is not null)
             throw new DomainException("A private prescription cannot be regenerated. Import and review a replacement to change its running schedule.");
         if (inputs.GoalTime != Inputs.GoalTime) DeclinedGoal = null;
+        if (inputs.Replan != Inputs.Replan)
+        {
+            if (inputs.LevelFrom is not null) inputs = inputs with { LevelFrom = LevelFromWith(inputs.Replan) };
+            // It reaches the days a change of level kept earlier this week as well, and undoing it brings them back.
+            if (Past is { KeptFrom: not null }) Past = Past with { RebuiltFrom = inputs.ReplanFrom };
+        }
+
         Inputs = inputs;
+    }
+
+    /// <summary>
+    /// Makes the current plan easier or harder. Single-day changes from the first day it affects are dropped: they were made
+    /// to sessions that are now different.
+    /// </summary>
+    /// <param name="change">Where it starts from in a plan already under way. Null: the whole plan.</param>
+    public void ChangeLevel(TrainingLevel level, TrainingLevel? workouts, PlanSwitch? change, DateOnly from)
+    {
+        Update(Inputs.WithLevel(level, workouts, change));
+        Adjustments = [.. Adjustments.Where(r => r.Date < from && (r.MovedFrom is null || r.MovedFrom < from))];
     }
 
     /// <summary>

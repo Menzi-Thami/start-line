@@ -220,7 +220,7 @@ public class TrainingPlanGeneratorTests
         var longPace = plan.Paces[PaceZone.LongRun].Midpoint;
 
         var longest = plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Zone == PaceZone.LongRun).Max(s => s.DistanceKm);
-        longPace.TimeFor(Distance.FromKilometres(longest)).ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(195 + 3));
+        longPace.TimeFor(Distance.FromKilometres(longest)).ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes((Version >= TrainingPlanGenerator.LevelsVersion ? 210 : 195) + 3));
         longest.ShouldBeLessThan(32);
     }
 
@@ -365,8 +365,9 @@ public class TrainingPlanGeneratorTests
             SessionType.Intervals, SessionType.Tempo, SessionType.ProgressionRun, SessionType.RacePace,
             SessionType.LongRun, SessionType.LongRunFastFinish, SessionType.LongRunRacePace, SessionType.Shakeout, SessionType.Race,
         ];
-        // Version 4 rehearses goal pace where the progression runs were, and in its long runs instead of the fast finishes.
-        expected.Where(t => !types.Contains(t)).ShouldBe(HasRacePaceBlocks ? [SessionType.ProgressionRun, SessionType.LongRunFastFinish] : []);
+        // Version 4 rehearses goal pace where the progression runs were, and in its long runs instead of the fast finishes. In
+        // version 5 the progression runs are back, in the weeks with one midweek hard session.
+        expected.Where(t => !types.Contains(t)).ShouldBe(Version >= TrainingPlanGenerator.LevelsVersion ? [SessionType.LongRunFastFinish] : HasRacePaceBlocks ? [SessionType.ProgressionRun, SessionType.LongRunFastFinish] : []);
     }
 
     [Fact]
@@ -416,4 +417,9 @@ public sealed class TrainingPlanGeneratorV3Tests : TrainingPlanGeneratorTests
 public sealed class TrainingPlanGeneratorV4Tests : TrainingPlanGeneratorTests
 {
     protected override int Version => TrainingPlanGenerator.RacePaceLongRunsVersion;
+}
+
+public sealed class TrainingPlanGeneratorV5Tests : TrainingPlanGeneratorTests
+{
+    protected override int Version => TrainingPlanGenerator.LevelsVersion;
 }

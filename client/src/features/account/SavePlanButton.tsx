@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api, ApiError } from '../../lib/api-client'
 import type { GeneratePlanRequest } from '../../lib/types'
+import { withLevelOf } from '../levels/level-words'
+import { LevelKept } from '../levels/LevelKept'
 import { sameRace, samePlan, type CurrentPlan } from './useCurrentPlan'
 import type { RunnerState } from './useRunner'
 
@@ -15,8 +17,12 @@ interface Props {
   autoSave?: boolean
   /** The runner's current plan: null when they have none, undefined while it isn't known. */
   current?: CurrentPlan | null
-  /** Called after a save, so the app can reload the current plan. */
+  /** Called after a save, so the app can reload the current plan and show it as it's kept. */
   onSaved?: () => void
+  /** The current plan isn't the one the app knew: it was deleted, or there turned out to be one. */
+  onStale?: () => void
+  /** Opens the saved plan where it's made easier or harder. */
+  onOpenLevels?: () => void
 }
 
 type Status =
@@ -26,13 +32,14 @@ type Status =
   | { kind: 'saved' }
   | { kind: 'confirming-delete' }
   | { kind: 'deleting' }
+  | { kind: 'level-kept'; saving: boolean }
   | { kind: 'error'; message: string }
 
 /**
  * Saves the plan on screen as the runner's one plan, or says what has to happen first (sign in, finish signing up).
  * Same-race edits save directly; replacing another race asks first. On the runner's own plan it's where they delete it.
  */
-export function SavePlanButton({ runner, request, onFinishSignUp, onDeleted, autoSave = false, current, onSaved }: Props) {
+export function SavePlanButton({ runner, request, onFinishSignUp, onDeleted, autoSave = false, current, onSaved, onStale, onOpenLevels }: Props) {
   const auth = useAuth()
   const ready = runner.kind === 'ready'
   const canAutoSave = autoSave && ready && current === null
@@ -41,20 +48,24 @@ export function SavePlanButton({ runner, request, onFinishSignUp, onDeleted, aut
   const autoSaved = useRef(false)
   const saving = useRef(false)
 
-  const persist = async (replaceCurrent: boolean) => {
+  const persist = async (replaceCurrent: boolean, answers = request) => {
     if (saving.current) return
     saving.current = true
-    setStatus({ kind: 'saving' })
+    setStatus(answers === request ? { kind: 'saving' } : { kind: 'level-kept', saving: true })
     try {
       const token = await auth.getToken()
       if (!token) throw new ApiError('Your sign-in has expired. Sign in again to carry on.', 401)
       const same = current && sameRace(request, current.inputs) ? current : undefined
-      await api.me.savePlan(token, request, undefined, replaceCurrent, same?.id, undefined, same?.answers)
+      await api.me.savePlan(token, answers, undefined, replaceCurrent, same?.id, undefined, same?.answers)
       setStatus({ kind: 'saved' })
       onSaved?.()
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'level_unchanged') {
+        setStatus({ kind: 'level-kept', saving: false })
+        return
+      }
       // The app didn't know about the runner's plan yet (it couldn't load): reload it, so the button offers to replace it.
-      if (error instanceof ApiError && error.code === 'plan_active') onSaved?.()
+      if (error instanceof ApiError && error.code === 'plan_active') onStale?.()
       setStatus({ kind: 'error', message: error instanceof Error ? error.message : 'That didn’t save. Try again.' })
     } finally {
       saving.current = false
@@ -67,7 +78,7 @@ export function SavePlanButton({ runner, request, onFinishSignUp, onDeleted, aut
       const token = await auth.getToken()
       if (!token) throw new ApiError('Your sign-in has expired. Sign in again to carry on.', 401)
       await api.me.deletePlan(token, id)
-      onSaved?.()
+      onStale?.()
       onDeleted?.()
     } catch (error) {
       setStatus({ kind: 'error', message: error instanceof Error ? error.message : 'That didn’t delete. Try again.' })
@@ -152,6 +163,9 @@ export function SavePlanButton({ runner, request, onFinishSignUp, onDeleted, aut
       </span>
     )
   }
+
+  if (status.kind === 'level-kept' && current)
+    return <LevelKept saved={current.inputs} busy={status.saving} onSaveOthers={() => void persist(true, withLevelOf(request, current.inputs))} onOpenSaved={() => onOpenLevels?.()} />
 
   const updating = current && sameRace(request, current.inputs)
   const save = () => (updating ? void persist(true) : current ? setStatus({ kind: 'confirming' }) : void persist(false))

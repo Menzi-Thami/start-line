@@ -20,7 +20,9 @@ public sealed record NextGoalsDto(string? RaceName = null, double? DistanceKm = 
     NextChapterGoals? Goals = null, NextPlanDefaultsDto? Defaults = null);
 
 /// <param name="CurrentWeeklyKm">What they recorded in an average week shortly before the race, never what the plan asked for. Null when too few runs have a distance: the runner is asked instead.</param>
-public sealed record NextPlanDefaultsDto(IReadOnlyList<DayOfWeek> RunDays, DayOfWeek LongRunDay, IReadOnlyList<DayOfWeek> StrengthDays, Experience Experience, double? CurrentWeeklyKm);
+/// <param name="Level">How hard the last plan was, when it had a level. Where it changed part-way through isn't carried over.</param>
+public sealed record NextPlanDefaultsDto(IReadOnlyList<DayOfWeek> RunDays, DayOfWeek LongRunDay, IReadOnlyList<DayOfWeek> StrengthDays, Experience Experience, double? CurrentWeeklyKm,
+    TrainingLevel? Level = null, TrainingLevel? Workouts = null);
 
 public sealed record GetNextGoalsQuery : IRequest<NextGoalsDto>;
 
@@ -57,7 +59,7 @@ internal sealed class GetNextGoalsHandler(IApplicationDbContext db, CurrentRunne
             var name = !string.IsNullOrEmpty(result.EventName) ? result.EventName
                 : chapter?.RaceName ?? (plan?.Inputs.RaceSlug is { } slug ? catalogue.FindBySlug(slug)?.Name : null) ?? plan?.Name;
             return new(name, km, result.FinishTime, result.RaceDate, goals, plan is null ? null : new(plan.Inputs.RunDays, plan.Inputs.LongRunDay, plan.Inputs.StrengthDays, plan.Inputs.Experience,
-                chapter?.Training.RecentWeeklyKm));
+                chapter?.Training.RecentWeeklyKm, plan.Inputs.Level, plan.Inputs.Workouts));
         }
 
         return new();

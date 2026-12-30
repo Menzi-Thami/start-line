@@ -55,6 +55,20 @@ describe('goals after a race', () => {
 })
 
 describe('the plan that follows on', () => {
+  it('starts as hard as the last one, without where that one changed over', async () => {
+    const levels = (defaults: Goals['defaults']) => presetFor(data.goals!.recommended, { ...data, defaults }, '2027-04-01')
+    expect(levels({ ...data.defaults!, level: 'Hard', workouts: 'Medium' })).toMatchObject({ level: 'Hard', workouts: 'Medium' })
+    expect(levels({ ...data.defaults!, level: 'Hard', workouts: 'Medium' })).not.toHaveProperty('levelFrom')
+    // A last plan from before levels says nothing, so the next one is Medium like any other.
+    expect(levels(data.defaults).level ?? null).toBeNull()
+
+    render(<BuilderForm races={{ kind: 'ready', races: [] }} onRetryRaces={vi.fn()} initial={null} preset={levels({ ...data.defaults!, level: 'Hard', workouts: 'Medium' })}
+      units="km" busy={false} serverErrors={{}} today="2027-03-01" onSubmit={vi.fn()} />)
+    for (let step = 0; step < 3; step++) await userEvent.setup().click(screen.getByRole('button', { name: 'Continue' }))
+    expect(within(screen.getByRole('group', { name: 'How hard should your plan be?' })).getByRole('radio', { name: 'Hard' })).toBeChecked()
+    expect(within(screen.getByRole('group', { name: 'Workout difficulty', hidden: true })).getByRole('radio', { name: 'Medium', hidden: true })).toBeChecked()
+  })
+
   it('starts at the race with everything else filled in, checks the goal, and lets the runner pick another', async () => {
     const asked: { goalTime: string; recentResultKm: number }[] = []
     server.use(http.post('*/api/v1/plans/goal', async ({ request }) => {
@@ -74,8 +88,8 @@ describe('the plan that follows on', () => {
     const card = await screen.findByRole('region', { name: 'Your goal is ambitious' }, { timeout: 3000 })
     expect(card).toHaveTextContent('Time to preparePlenty')
     expect(asked[0]).toMatchObject({ goalTime: '04:00:00', recentResultKm: 42.195, distanceKm: 42.195, startOn: '2027-03-22' })
-    expect(screen.getByLabelText(/how far do you run a week now/)).toHaveValue('38.4')
-    expect(screen.getByLabelText(/how far do you run a week now/)).toHaveAccessibleDescription(/what you recorded each week before your race/)
+    expect(screen.getByLabelText(/How many kilometres do you run in a normal week/)).toHaveValue('38.4')
+    expect(screen.getByLabelText(/How many kilometres do you run in a normal week/)).toHaveAccessibleDescription(/what you recorded each week before your race/)
     await user.click(within(card).getByText('Compare other goals'))
     await user.click(within(card).getByRole('button', { name: 'Choose 4:05:00, realistic' }))
     await user.click(screen.getByRole('button', { name: 'Build my plan' }))
@@ -101,7 +115,7 @@ describe('the plan that follows on', () => {
     await user.click(await screen.findByRole('button', { name: 'Add a recent race' }, { timeout: 3000 }))
     expect(screen.getByLabelText('A recent race or time trial')).toBeVisible()
     // Nothing reliable to fill the distance in from: it's asked for, never guessed.
-    const distance = screen.getByLabelText(/how far do you run a week now/)
+    const distance = screen.getByLabelText(/How many kilometres do you run in a normal week/)
     expect(distance).toHaveValue('')
     expect(distance).toHaveAccessibleDescription(/Too few of your runs had a distance/)
     expect(screen.getByRole('button', { name: 'Build my plan' })).toBeEnabled()

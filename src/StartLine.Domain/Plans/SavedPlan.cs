@@ -311,7 +311,8 @@ public sealed class SavedPlan
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
         if (change.Kind == CoachChangeKind.MarathonGoal)
         {
-            if (goalSeconds is not (>= 7200 and <= 25200) || Inputs.GoalTime.TotalSeconds - goalSeconds.Value != 300)
+            if (goalSeconds is not (>= 7200 and <= 25200) || goalSeconds.Value >= Inputs.GoalTime.TotalSeconds
+                || goalSeconds.Value != MarathonProgression.NextTarget(Inputs.GoalTime, RaceAim))
                 throw new DomainException("Review the updated marathon goal before applying this change.");
             Inputs = Inputs with { GoalTime = TimeSpan.FromSeconds(goalSeconds.Value) };
         }

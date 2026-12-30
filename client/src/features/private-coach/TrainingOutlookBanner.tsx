@@ -1,5 +1,7 @@
-import { useId } from 'react'
-import { formatDate, formatDuration } from '../../lib/format'
+import { useId, useState } from 'react'
+import { useAuth } from '../../app/auth-context'
+import { api } from '../../lib/api-client'
+import { formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
 import { count } from '../../lib/plural'
 import type { GoalVerdict, PrivateTrainingOutlook, PrivateTrainingSnapshot } from '../../lib/types'
 import { PoweredByStrava } from '../sync/StravaBrand'
@@ -13,6 +15,15 @@ const GOAL_READ: Record<GoalVerdict, string> = {
   AtRisk: 'Goal is at risk',
 }
 
+/** The dream finish against the same estimate. Nothing is said when the estimate can't judge a goal. */
+const AIM_READ: Record<GoalVerdict, string> = {
+  NotAssessed: '',
+  AheadOfGoal: 'you’re already quicker than this',
+  OnTrack: 'on track',
+  Stretch: 'a stretch right now',
+  AtRisk: 'beyond your current form',
+}
+
 function validSeconds(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
@@ -24,7 +35,7 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-export function TrainingOutlookBanner({ outlook, training, onManageEvidence, inPlan = false }: { outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -40,22 +51,78 @@ export function TrainingOutlookBanner({ outlook, training, onManageEvidence, inP
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>
-        {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : GOAL_READ[outlook.goalVerdict]}</p>}
+        {planId ? <RaceAim estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
     <p className="training-outlook-evidence">
       {hasEstimate ? `${outlook.confidence === 'Unknown' ? 'Confidence unknown' : `${outlook.confidence} confidence`} · ${count(outlook.evidenceCount, 'timed result')}` : 'Not enough timed evidence for an estimate'}
       {hasEstimate && date && <> · Latest result <time dateTime={date}>{formatDate(date, 'dayMonth')} {formatDate(date, 'year')}</time></>}
     </p>
-    {training && <p className="training-outlook-evidence">Reviewed {count(training.runs, 'available run')} · {training.stravaRuns} from Strava · {training.qualityRuns} with assessed work. Training changes need your approval.</p>}
+    {training && training.runs > 0 && <p className="training-outlook-evidence">{training.runs} runs · Longest {training.longestRunKm} km · {training.completeWeeks ? `Typical week ${training.typicalWeeklyKm} km` : 'Building weekly history'}</p>}
     {training && training.stravaRuns > 0 && <PoweredByStrava />}
-    {!hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
-    {(training || !hasEstimate) && onManageEvidence && <button type="button" className="link-button" onClick={onManageEvidence}>{training ? inPlan ? 'Review run evidence' : 'Review run evidence in Plan' : inPlan ? 'Add a timed result' : 'Review timed evidence in Plan'}</button>}
-    {(outlook.summary || outlook.reasons.length > 0) && <details className="training-outlook-why">
+    {!training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
+    <details className="training-outlook-why">
       <summary>Why this outlook</summary>
+    {training && <p className="training-outlook-evidence">Reviewed {count(training.runs, 'available run')} · {training.stravaRuns} from Strava · {training.qualityRuns} with assessed work. Training changes need your approval.</p>}
+    {training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
+
+
       {outlook.summary && <p>{outlook.summary}</p>}
       {outlook.reasons.length > 0 && <ul>{outlook.reasons.map((reason, index) => <li key={`${index}-${reason}`}>{reason}</li>)}</ul>}
-    </details>}
+    </details>
+    {(training || !hasEstimate) && onManageEvidence && <button type="button" className="link-button" onClick={onManageEvidence}>{training ? inPlan ? 'Review run evidence' : 'Review run evidence in Plan' : inPlan ? 'Add a timed result' : 'Review timed evidence in Plan'}</button>}
   </section>
+}
+
+/** The finish the runner dreams of, saved with their plan so every device shows it. Training follows its own target. */
+// Match PrivateTrainingOutlook.CompareGoal while the newly saved aim is ahead of the parent snapshot.
+function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook | null): GoalVerdict {
+  if (!seconds || !estimate || estimate.lowerSeconds == null || estimate.centralSeconds == null || estimate.upperSeconds == null) return 'NotAssessed'
+  if (seconds < estimate.lowerSeconds) return 'AtRisk'
+  if (seconds < estimate.centralSeconds) return 'Stretch'
+  return seconds <= estimate.upperSeconds ? 'OnTrack' : 'AheadOfGoal'
+}
+
+export function RaceAim({ planId, aim: saved, verdict, target, estimate }: { estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
+  const auth = useAuth()
+  const [aim, setAim] = useState(saved)
+  const [lastSaved, setLastSaved] = useState(saved)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  if (saved !== lastSaved) { setLastSaved(saved); setAim(saved) }
+  const seconds = aim ? parseTimeSpan(aim) : null
+  const label = AIM_READ[aim === saved ? verdict : editedVerdict(seconds, estimate)]
+  const text = seconds ? formatDuration(seconds) : ''
+
+  async function save(form: HTMLFormElement) {
+    const value = String(new FormData(form).get('aim') ?? '').trim()
+    setBusy(true)
+    setProblem(null)
+    try {
+      const token = await auth.getToken()
+      if (!token) throw new Error('Sign in again to save your race goal.')
+      const [hours = 0, minutes = 0, secs = 0] = value.split(':').map(Number)
+      setAim((await api.me.setRaceAim(token, planId, value ? toTimeSpan(hours * 3600 + minutes * 60 + secs) : null)).aim)
+      form.closest('details')?.removeAttribute('open')
+    } catch (reason) {
+      setProblem(reason instanceof Error ? reason.message : 'Your race goal could not be saved.')
+    } finally { setBusy(false) }
+  }
+
+  return <>
+    {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
+    <p>Training target <strong>{target}</strong></p>
+    <details>
+      <summary>{text ? 'Edit race goal' : 'Set race goal'}</summary>
+      <form onSubmit={event => { event.preventDefault(); void save(event.currentTarget) }}>
+        <label>Finish under (h:mm:ss)
+          <input key={text} name="aim" defaultValue={text && text.split(':').length < 3 ? `0:${text}` : text} placeholder="3:45:00" pattern="(?!0+:00:00)[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]" />
+        </label>
+        <p>Saved with this plan. Leave blank to clear. Training paces stay unchanged.</p>
+        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save race goal'}</button>
+        {problem && <p role="alert">{problem}</p>}
+      </form>
+    </details>
+  </>
 }

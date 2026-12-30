@@ -23,7 +23,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   if (pilot.state.kind !== 'ready') return null
   const data = pilot.state.data
   return <>
-    <TrainingOutlookBanner outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
+    <TrainingOutlookBanner key={data.planId} planId={data.planId} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}

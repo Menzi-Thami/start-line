@@ -137,6 +137,9 @@ are frozen byte for byte by `GeneratorFrozenSnapshotTests`. A shape change after
 older one. A rule checks the constant of the version that brought it (`SizedVersion`), never `LatestVersion`, which moves.
 A runner on an older version is offered the latest in their weekly review, and only where it changes their training.
 
+Run types (easy, tempo, intervals…) and race evidence come from the recording, never from a label: `RunDetection`, worked out
+on read and never stored. Rules and limits: [docs/run-detection.md](docs/run-detection.md).
+
 The goal outlook (`GoalOutlook`, `TrainingPlanGenerator.AssessGoal` in `TrainingPlanGenerator.Outlook.cs`) is the coach's
 read on whether the goal is realistic and why: a verdict (`NotAssessed`, `AheadOfGoal`, `OnTrack`, `Stretch`, `AtRisk`), a
 sentence, reasons in plain words, and a suggested goal when ahead of it or at risk. It is a pure function of the plan, so

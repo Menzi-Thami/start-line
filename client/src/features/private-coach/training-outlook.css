@@ -29,3 +29,8 @@
   .training-outlook-main { align-items: start; flex-direction: column; }
   .training-outlook-goal { flex-shrink: 1; }
 }
+
+.training-outlook .training-outlook-goal { flex-shrink: 1; min-width: 0; }
+.training-outlook details form { display: grid; gap: var(--space-2); max-width: 19rem; margin-block: var(--space-2); }
+.training-outlook details input { display: block; width: 100%; min-width: 0; font-size: 1rem; }
+.training-outlook details summary { cursor: pointer; padding-block: var(--space-2); }

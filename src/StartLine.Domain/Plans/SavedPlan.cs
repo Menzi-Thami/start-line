@@ -120,6 +120,29 @@ public sealed class SavedPlan
 
     public void RememberPast(PastTraining past) => Past = past;
 
+    /// <summary>
+    /// The finish the runner dreams of, kept beside the goal the plan trains for (<see cref="SavedPlanInputs.GoalTime"/>).
+    /// It never changes a pace or a session. Null when they haven't set one.
+    /// </summary>
+    public TimeSpan? RaceAim { get; private set; }
+
+    public static readonly TimeSpan FastestRaceAim = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan SlowestRaceAim = TimeSpan.FromHours(30);
+
+    public void SetRaceAim(TimeSpan? aim)
+    {
+        if (Status != SavedPlanStatus.Active) throw new DomainException("Only the current plan can have a race goal.");
+        if (aim < FastestRaceAim || aim > SlowestRaceAim) throw new DomainException("Choose a finish time between 10 minutes and 30 hours.");
+        RaceAim = aim;
+    }
+
+    /// <summary>A replacement plan for the same race keeps the runner's race goal.</summary>
+    public void KeepRaceAimOf(SavedPlan previous)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        if (previous.RunnerId == RunnerId && previous.IsForSameRace(Inputs)) RaceAim ??= previous.RaceAim;
+    }
+
     /// <summary>The suggested goal the runner last said no to, on any device. Forgotten once their goal changes.</summary>
     public TimeSpan? DeclinedGoal { get; private set; }
 

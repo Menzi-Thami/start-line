@@ -61,6 +61,34 @@ async function setup(page: Page) {
   return { classifications, failNextClassification: () => { failClassification = true }, failNextConsent: () => { failConsent = true }, releaseConsent: () => releaseConsent(), failRead: (value: boolean) => { failRead = value }, receipts, replace: (next: PrivateCoachPilot) => { data = next } }
 }
 
+test('race aim updates without a reload and survives a fresh session @phone', async ({ page, browser }) => {
+  let aim: string | null = null
+  const attach = async (client: Page) => {
+    const pilot = await setup(client)
+    pilot.replace({ ...privateCoachFixture(), raceAim: aim, raceAimVerdict: aim ? 'Stretch' : 'NotAssessed' })
+    await client.goto(fixture)
+    return client.getByRole('region', { name: 'Your training outlook' })
+  }
+  await page.route('**/api/v1/me/plans/*/race-aim', async route => {
+    aim = route.request().postDataJSON().aim
+    await route.fulfill({ json: { aim } })
+  })
+  const banner = await attach(page)
+  await banner.getByText('Set race goal').click()
+  await banner.getByLabel(/Finish under/).fill('1:06:00')
+  await banner.getByRole('button', { name: 'Save race goal' }).click()
+  await expect(banner).toContainText('Sub 1:06:00 · a stretch right now')
+  await expect(banner).toContainText('Training target 1:00:00')
+  const other = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  try {
+    const second = await attach(other)
+    await expect(second).toContainText('Sub 1:06:00 · a stretch right now')
+    await expect(second).toContainText('Training target 1:00:00')
+  } finally {
+    await other.close()
+  }
+})
+
 for (const theme of ['light', 'dark']) {
   test(`private outlook separates current estimate, range and goal in ${theme} @phone`, async ({ page }, info) => {
     await setup(page)
@@ -69,7 +97,7 @@ for (const theme of ['light', 'dark']) {
     const banner = page.getByRole('region', { name: 'Your training outlook' })
     await expect(banner).toContainText('About 1:07:30')
     await expect(banner).toContainText('Planning range 1:05:00–1:10:00')
-    await expect(banner).toContainText('Goal 1:00:00')
+    await expect(banner).toContainText('Training target 1:00:00')
     await banner.getByText('Why this outlook').click()
     await expect(banner).toContainText('limited timed evidence')
     for (const width of [320, 390, 820, 1440]) {

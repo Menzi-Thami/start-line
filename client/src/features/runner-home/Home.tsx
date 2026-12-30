@@ -22,6 +22,7 @@ import { TodayFocus } from './TodayFocus'
 import { PersonalCoachCard } from '../personal-coach/PersonalCoachCard'
 import { CoachStatusPanel } from '../personal-coach/CoachStatusPanel'
 import { usePersonalCoach } from '../personal-coach/use-personal-coach'
+import { PerformanceOutlookCard } from '../private-coach/PerformanceOutlookCard'
 import { PrivateCoachPilotPanel } from '../private-coach/PrivateCoachPilotPanel'
 import { useHomePlan, useAvailableRecordings, type HomePlan } from './home-data'
 import { HomeWeek } from './HomeWeek'
@@ -113,6 +114,8 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && !current && <BeginnerHomeCard today={today} primary onAvailable={setBeginnerActive} onOpenProgramme={props.onOpenBeginner ?? onBuildPlan} />}
         {!pending && !afterTraining && current && plan && adjustments?.breaks && <BreakCard plan={plan} today={today} units={units} actions={adjustments.breaks} />}
         {!pending && !afterTraining && current && !resting && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
+        {!pending && !afterTraining && !resting && current && plan && !plan.isPrivate &&
+          <PerformanceOutlookCard key={current.id} planId={current.id} refreshKey={completionsKey(checkIns.entries, available)} units={units} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}
         {!pending && !afterTraining && current && personalCoach && <PersonalCoachCard coach={personalCoach} units={units} onAnswer={answerCoach} onUndo={undoCoach} />}
         {!pending && !afterTraining && current && personalCoach && <CoachStatusPanel />}

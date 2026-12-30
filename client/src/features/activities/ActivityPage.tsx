@@ -1,3 +1,4 @@
+import { detectedLine } from './detected-run'
 import { WorkoutStages } from './WorkoutStages'
 import { PaceProfile } from './PaceProfile'
 import { RunSummaryHero, PlanExecutionCard, PaceSplitsVisual } from './RunAnalysis/RunAnalysisHighlights'
@@ -146,6 +147,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
         {title}
       </h2>
       <RunSummaryHero run={run} units={units} />
+      {run.detected && run.kind !== 'Other' && <p className="field-help">{detectedLine(run.detected, units)}</p>}
       {run.source.kind === 'Strava' ? (
         <>
         <p className="activity-source">

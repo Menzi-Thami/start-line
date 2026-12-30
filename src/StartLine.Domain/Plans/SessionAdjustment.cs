@@ -66,7 +66,7 @@ public static class SessionAdjuster
     public const int FastestPaceSeconds = 150;
     public const int SlowestPaceSeconds = 900;
 
-    /// <summary>Recovery runs are short by design: the builder never makes one longer than this.</summary>
+    /// <summary>Recovery runs are short by design: a runner's own change never makes one longer than this. A Hard plan's may already be.</summary>
     public const double RecoveryCapKm = 8;
 
     private static readonly SessionType[] Steady = [SessionType.Easy, SessionType.Recovery, SessionType.EasyWithStrides, SessionType.LongRun, SessionType.MediumLongRun];

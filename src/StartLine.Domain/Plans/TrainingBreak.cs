@@ -200,9 +200,11 @@ public static class TrainingBreaks
     public static (double WeekKm, double LongestKm)? Before(TrainingPlan plan, DateOnly from)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        var weeks = plan.Weeks.Where(w => w.StartDate.AddDays(7) <= from).TakeLast(3).ToList();
-        if (weeks.Count == 0) return null;
-        return (weeks.TakeLast(2).Max(w => w.PlannedKm), weeks.SelectMany(w => w.Sessions).Where(IsRun).Select(s => s.DistanceKm).DefaultIfEmpty().Max());
+        // The Monday after the last whole week before the break.
+        var end = from.AddDays(-(((int)from.DayOfWeek + 6) % 7));
+        return TrainingPlanGenerator.ReallyBefore(plan, end, 2, w => w.PlannedKm, change => change.FromKm) is { } weekKm
+            && TrainingPlanGenerator.ReallyBefore(plan, end, 3, w => w.Sessions.Where(IsRun).Select(s => s.DistanceKm).DefaultIfEmpty().Max(), change => change.FromLongRunKm) is { } longestKm
+                ? (weekKm, longestKm) : null;
     }
 
     // Enough of the runs need a real distance before what they ran says more than what was planned.

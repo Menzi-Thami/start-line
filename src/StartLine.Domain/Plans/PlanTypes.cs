@@ -126,7 +126,8 @@ public sealed record TrainingPlan(
     IReadOnlyList<PlanWarning> Warnings,
     PlanReplan? Replan = null,
     TimeSpan? SuggestedGoal = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TrainingBreak>? Breaks = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TrainingBreak>? Breaks = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] PlanSwitch? ChangedLevel = null)
 {
     /// <summary>Whether the runner has planned this day off (<see cref="TrainingBreak"/>).</summary>
     public bool IsAway(DateOnly day) => Breaks?.Any(b => b.Covers(day)) == true;

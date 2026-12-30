@@ -17,7 +17,7 @@ public static partial class TrainingPlanGenerator
     /// <param name="NewRunnerPeakShare">The same for a new runner, who gets less of the range.</param>
     private sealed record DistanceRules(double PeakShare, double NewRunnerPeakShare, double RecoveryMaxKm, double EasyMaxKm);
 
-    /// <param name="HardDays">The most hard days a week, a long run with race pace in it included.</param>
+    /// <param name="HardDays">The most hard days a week, a long run with race pace or a fast finish in it included. Three only where <see cref="MostHardDays"/> allows it.</param>
     /// <param name="ThresholdMaxKm">The longest tempo, cruise, progression or race-pace session, warm-up and cool-down included.</param>
     /// <param name="SpeedMaxKm">The longest interval, fartlek or hill session, warm-up and cool-down included.</param>
     /// <param name="ExtraEasyKm">Easy running added around a hard session when the week has room.</param>
@@ -35,9 +35,19 @@ public static partial class TrainingPlanGenerator
     private static WorkoutRules WorkoutRulesFor(TrainingLevel workouts) => workouts switch
     {
         TrainingLevel.Easy => new(1, 9, 8, 0),
-        TrainingLevel.Hard => new(2, 16, 14, 2),
+        TrainingLevel.Hard => new(3, 16, 14, 2),
         _ => new(2, 12, 11, 0),
     };
+
+    /// <summary>
+    /// The hard days a week may have. A third, two midweek and the long run, takes five runs a week, some running behind you
+    /// and a race other than the marathon, whose long runs carry more of the goal-pace work.
+    /// </summary>
+    private static int MostHardDays(PlanParameters p, PlanProfile profile)
+    {
+        var level = WorkoutRulesFor(WorkoutLevel(p)).HardDays;
+        return p.RunsPerWeek >= 5 && p.Experience != Experience.New && !HasRacePaceBlocks(p, profile) ? level : Math.Min(2, level);
+    }
 
     private static TrainingLevel WorkoutLevel(PlanParameters p) => p.Workouts ?? p.Level;
 
@@ -80,6 +90,15 @@ public static partial class TrainingPlanGenerator
 
     private static double LevelPeakKm(PlanParameters p, PlanProfile profile) => LevelPeakKm(profile, p.RunsPerWeek, p.Experience, p.Level);
 
+    /// <summary>
+    /// The biggest week of this runner's plan: the level's, or what they run now when that's more. An Easy plan gives someone who
+    /// already runs a lot a little less than now, or it wouldn't be easier than anything.
+    /// </summary>
+    private static double TopWeekKm(PlanParameters p, PlanProfile profile) =>
+        Math.Max(LevelPeakKm(p, profile), (p.CurrentWeeklyKm ?? 0) * (p.Level == TrainingLevel.Easy ? EasyShareOfNow : 1));
+
+    private const double EasyShareOfNow = 0.9;
+
     /// <summary>The most a week of this plan is meant to grow to: its level's (version 5), or what the race usually needs.</summary>
     public static double MostWeekKm(PlanParameters parameters)
     {
@@ -104,7 +123,8 @@ public static partial class TrainingPlanGenerator
     private static double? UsualRunKm(PlanParameters p) =>
         HasLevels(p) && p.RunsPerWeek >= DailyRunDays && p.CurrentWeeklyKm is > 0 and var weekKm ? Math.Clamp(weekKm / p.RunsPerWeek, MinRunKm, MaxEasyRunKm) : null;
 
-    private static double? EverydayKm(PlanParameters p) => UsualRunKm(p) is { } km ? RoundDown(km) : null;
+    /// <summary>What a daily runner's runs don't go under in a full week. An Easy plan makes no such promise: it's there to ask less.</summary>
+    private static double? EverydayKm(PlanParameters p) => p.Level != TrainingLevel.Easy && UsualRunKm(p) is { } km ? RoundDown(km) : null;
 
     private static double RoundDown(double km) => Math.Floor(km * 2 + 1e-9) / 2;
 
@@ -116,8 +136,10 @@ public static partial class TrainingPlanGenerator
     private const double LongRunMostStepKm = 2;
     private const double LongRunMostStepShare = 0.1;
 
-    // A daily runner's first long run is at most half as long again as their usual run.
+    // A daily runner's first long run is at most half as long again as their usual run, unless they've the years or the distance
+    // behind them to start from a normal share of the week.
     private const double FirstLongRunOverUsual = 1.5;
+    private const double HighMileageKm = 80;
 
     private static double LongestNextKm(double longestKm) => longestKm + Math.Max(LongRunMostStepKm, longestKm * LongRunMostStepShare);
 
@@ -134,7 +156,7 @@ public static partial class TrainingPlanGenerator
 
         var capKm = LevelLongRunCapKm(p, profile, workouts);
         var firstKm = startKm ?? LongRunKm(p, profile, workouts, volumes[0]);
-        if (startKm is null && UsualRunKm(p) is { } usual)
+        if (startKm is null && UsualRunKm(p) is { } usual && p.Experience != Experience.Experienced && p.CurrentWeeklyKm < HighMileageKm)
         {
             firstKm = Math.Min(firstKm, usual * FirstLongRunOverUsual);
         }
@@ -180,13 +202,14 @@ public static partial class TrainingPlanGenerator
         private double lastFullKm = lastFullWeekKm;
         private double? longest = longestKm;
         private double longestEver = longestBeforeKm;
-        private (TrainingPhase Phase, int Count) turn;
+        private double? lastLongKm = longestKm;
+        private HardSoFar hardSoFar = HardSoFar.None;
         private double? taperKm;
 
         public double BiggestWeekKm { get; private set; }
 
         public double TaperFrom(double writtenPeakKm) =>
-            mileage.TaperFrom(BiggestWeekKm > 0 ? Math.Min(writtenPeakKm, BiggestWeekKm) : writtenPeakKm, lastFullKm);
+            mileage.TaperFrom(BiggestWeekKm > 0 ? BiggestWeekKm : writtenPeakKm, lastFullKm);
 
         public (WeekContext Week, List<PlannedSession> Sessions) Build(WeekContext week)
         {
@@ -194,10 +217,18 @@ public static partial class TrainingPlanGenerator
             var hold = call?.HoldVolume == true;
             var isTaper = week.Phase == TrainingPhase.Taper;
             var workouts = workoutsFor(week.Start);
+            // Judged on what's written: a week the 10% limit trims a little is still a normal week for a daily runner.
+            var isUsualWeek = p.CurrentWeeklyKm is { } nowKm && week.TargetKm >= nowKm - 0.01;
             week = mileage.Apply(week, call, ref lastFullKm);
             var easedNow = call?.CutbackNow == true && !week.IsCutback;
             week = Coached(week, call, lastFullKm);
-            week = week with { TargetKm = Math.Min(week.TargetKm, lastFullKm * (hold ? 1 : MaxWeeklyIncrease)) };
+            // A cutback is a fifth off the week the runner really had, whatever was written.
+            week = week with
+            {
+                TargetKm = week.IsCutback && BiggestWeekKm > 0 ? lastFullKm * CutbackFactor : Math.Min(week.TargetKm, lastFullKm * (hold ? 1 : MaxWeeklyIncrease)),
+                // The taper's sessions are race pace by design, never a coach's long run.
+                LongRun = isTaper ? null : week.LongRun,
+            };
 
             var longKm = isTaper ? Math.Min(LongRunKm(p, profile, workouts, week.TargetKm), longestEver * TaperLongRunShare(week.IndexInPhase))
                 : (week.LongRunKm ?? LongRunKm(p, profile, workouts, week.TargetKm)) * (easedNow ? CutbackFactor : 1);
@@ -206,21 +237,22 @@ public static partial class TrainingPlanGenerator
                 longKm = Math.Min(longKm, LongestNextKm(soFar));
             }
 
+            if (week.IsCutback && lastLongKm is { } lastLong)
+            {
+                longKm = Math.Min(longKm, lastLong * CutbackFactor);
+            }
+
             var isFull = !week.IsEasier && !isTaper;
-            var everyday = isFull && p.CurrentWeeklyKm is { } usualWeek && week.TargetKm >= usualWeek - 0.01 ? EverydayKm(p) : null;
-            turn = turn.Phase == week.Phase ? turn : (week.Phase, 0);
-            var written = week with { LongRunKm = longKm, FitToVolume = false, KeepsFirstHardSession = true, EverydayKm = everyday, HardTurn = turn.Count };
+            var everyday = isFull && isUsualWeek ? EverydayKm(p) : null;
+            hardSoFar = hardSoFar.In(week.Phase);
+            var written = week with { LongRunKm = longKm, FitToVolume = false, KeepsFirstHardSession = true, EverydayKm = everyday, HardSoFar = hardSoFar };
             var fitted = written with { FitToVolume = true, EverydayKm = null };
             var (built, sessions) = FirstFittedWeek(p, profile, workouts, layout,
                 // A taper only comes down: never more than the week before it.
                 isTaper ? taperKm ?? lastFullKm : lastFullKm, hold || isTaper,
                 written, fitted, fitted with { KeepsFirstHardSession = false }, fitted with { KeepsFirstHardSession = false, LongRunFitsWeek = true });
 
-            if (sessions.Count(s => ExpectedEffort.IsHard(s.Type)) == 1)
-            {
-                turn.Count++;
-            }
-
+            hardSoFar = hardSoFar.After(sessions);
             var ranLong = sessions.Where(s => WeeklyAssessments.IsLong(s.Type)).Select(s => s.DistanceKm).DefaultIfEmpty().Max();
             if (isTaper)
             {
@@ -230,6 +262,7 @@ public static partial class TrainingPlanGenerator
             {
                 lastFullKm = Kilometres(sessions);
                 BiggestWeekKm = Math.Max(BiggestWeekKm, lastFullKm);
+                lastLongKm = ranLong;
                 longest = Math.Max(longest ?? 0, ranLong);
                 longestEver = Math.Max(longestEver, ranLong);
             }
@@ -238,6 +271,26 @@ public static partial class TrainingPlanGenerator
         }
 
         private static double TaperLongRunShare(int indexInTaper) => indexInTaper == 0 ? 0.6 : 0.4;
+    }
+
+    /// <summary>
+    /// The midweek hard sessions a plan has had: how often each kind in this phase, which ones last time, and the longest of
+    /// all. The next single session is the kind that's been left out, and the taper's is never the longest of the plan.
+    /// </summary>
+    private sealed record HardSoFar(TrainingPhase? Phase, IReadOnlyList<SessionType> InPhase, IReadOnlyList<SessionType> Last, double LongestKm)
+    {
+        public static readonly HardSoFar None = new(null, [], [], 0);
+
+        public HardSoFar In(TrainingPhase phase) => phase == Phase ? this : this with { Phase = phase, InPhase = [] };
+
+        public HardSoFar After(IEnumerable<PlannedSession> week)
+        {
+            var hard = week.Where(s => ExpectedEffort.IsHard(s.Type)).ToList();
+            var types = hard.Select(s => s.Type).ToList();
+            return hard.Count == 0 ? this : this with { InPhase = [.. InPhase, .. types], Last = types, LongestKm = Math.Max(LongestKm, hard.Max(s => s.DistanceKm)) };
+        }
+
+        public int Times(SessionType type) => InPhase.Count(t => t == type);
     }
 
     /// <summary>A version 5 week. The long run is never more than half of what the week really adds up to.</summary>
@@ -264,14 +317,42 @@ public static partial class TrainingPlanGenerator
     private const double EasyDayLeastKm = 5;
     private const double EasyDayRoomyKm = 9;
 
-    // An ultra's medium-long run, the day before the long run, once the long run is worth the name.
+    // An ultra's medium-long run, the day before the long run, once the long run is worth the name. The two together leave the
+    // rest of the week enough to be worth running; with too little left for a medium-long run, the day stays easy.
     private const double MediumLongShare = 0.55;
     private const double MediumLongFromKm = 15;
+    private const double WeekendShareOfWeek = 0.7;
+    private const double MediumLongLeastKm = 8;
+
+    /// <summary>Whether this week has the back-to-back weekend: every full week, or every other one on few runs or an Easy plan.</summary>
+    private static bool HasMediumLong(PlanParameters p, PlanProfile profile, WeekContext week, double longKm) =>
+        IsUltra(profile.Category) && !week.IsEasier && week.Phase is TrainingPhase.Build or TrainingPhase.Peak && longKm >= MediumLongFromKm
+        && (p.RunsPerWeek >= 5 && p.Level != TrainingLevel.Easy || week.IndexInPhase % 2 == 0);
+
+    // On three runs a week there's one easy day, and on four before an ultra not many more: held to the level's usual easy run,
+    // the week would stop growing and hold the long run back with it.
+    private const double FewRunsEasyFactor = 1.5;
+    private static readonly TimeSpan FewRunsEasyLimit = TimeSpan.FromMinutes(120);
+
+    // The easy running that can go around a hard session on so few days.
+    private const double FewRunsExtraEasyKm = 4;
+
+    private static bool HasFewRuns(PlanParameters p, PlanProfile profile) => p.RunsPerWeek <= 3 || p.RunsPerWeek == 4 && IsUltra(profile.Category);
+
+    private static double LevelEasyMaxKm(PlanParameters p, PlanProfile profile, WorkoutBuilder workouts)
+    {
+        var levelKm = DistanceRulesFor(p.Level).EasyMaxKm;
+        return HasFewRuns(p, profile)
+            ? Math.Min(Math.Min(MaxEasyRunKm, levelKm * FewRunsEasyFactor), workouts.KmIn(PaceZone.Easy, FewRunsEasyLimit))
+            : Math.Min(levelKm, workouts.KmIn(PaceZone.Easy, EasyRunLimit));
+    }
+
+    // A lighter week shortens a daily runner's usual run by this much at most, so it doesn't halve and double again.
+    private const double UsualRunInLighterWeek = 0.8;
 
     private static List<PlannedSession> LevelWeek(
         PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, WeekLayout layout, WeekContext week, double longKm)
     {
-        var distance = DistanceRulesFor(p.Level);
         var hardRules = WorkoutRulesFor(WorkoutLevel(p));
         var everydayKm = week.EverydayKm ?? 0;
         var sessions = new List<PlannedSession>(layout.Days.Count);
@@ -280,7 +361,7 @@ public static partial class TrainingPlanGenerator
 
         // The long run, with race pace or a fast finish in the weeks that have it.
         var blocks = week is { RacePaceStep: { } step, IsEasier: false } ? RacePaceBlocksFor(p, week.Start, step, longKm, week.TargetKm) : null;
-        var longType = !HasRacePaceBlocks(p, profile) ? LevelLongRunType(p, profile, week)
+        var longType = !HasRacePaceBlocks(p, profile) ? LevelLongRunType(profile, week)
             : blocks is null ? SessionType.LongRun : SessionType.LongRunRacePace;
         sessions.Add(week switch
         {
@@ -291,30 +372,32 @@ public static partial class TrainingPlanGenerator
 
         // An ultra's back-to-back weekend: the run before the long run is a medium-long one.
         int? mediumDay = null;
-        if (IsUltra(profile.Category) && !week.IsEasier && week.Phase is TrainingPhase.Build or TrainingPhase.Peak && longKm >= MediumLongFromKm)
+        var mediumKm = WorkoutBuilder.Round(Math.Min(Math.Max(everydayKm, longKm * MediumLongShare), Math.Max(everydayKm, week.TargetKm * WeekendShareOfWeek - longKm)));
+        if (HasMediumLong(p, profile, week, longKm) && mediumKm >= MediumLongLeastKm)
         {
             mediumDay = layout.Days.Where(d => d.DayIndex == (longDay + 6) % 7 && d.Role is DayRole.Easy or DayRole.Strides).Select(d => (int?)d.DayIndex).FirstOrDefault();
             if (mediumDay is { } day)
             {
-                sessions.Add(workouts.MediumLong(On(day), WorkoutBuilder.Round(Math.Max(everydayKm, longKm * MediumLongShare))));
+                sessions.Add(workouts.MediumLong(On(day), mediumKm));
             }
         }
 
         var open = layout.Days.Where(d => d.Role != DayRole.Long && d.DayIndex != mediumDay).ToList();
         var hard = HardSessions(p, profile, workouts, layout, week, hardRules, open.Count, week.TargetKm - sessions.Sum(s => s.DistanceKm),
-            longRunIsHard: longType != SessionType.LongRun || (week.LongRun is { } format && LongRunChoice.TypeOf(format) != SessionType.LongRun));
+            week is { LongRun: { } format, IsEasier: false } && longType == SessionType.LongRun ? LongRunChoice.TypeOf(format) : longType);
 
         // A hard session shorter than a daily runner's usual run is made up with easy running, and a hard plan adds some
         // around each when its easy days have plenty.
         var easyDays = open.Where(d => hard.All(h => h.Date != On(d.DayIndex))).ToList();
+        var (extraKm, roomyKm) = HasFewRuns(p, profile) ? (FewRunsExtraEasyKm, Math.Min(LevelEasyMaxKm(p, profile, workouts), longKm * 0.75)) : (hardRules.ExtraEasyKm, EasyDayRoomyKm);
         for (var i = 0; i < hard.Count; i++)
         {
             var mostKm = HardSessionMaxKm(hardRules, hard[i].Type);
             var km = Math.Max(hard[i].DistanceKm, Math.Min(everydayKm, mostKm));
             if (easyDays.Count > 0 && week.Phase != TrainingPhase.Taper)
             {
-                var spareKm = week.TargetKm - sessions.Sum(s => s.DistanceKm) - hard.Sum(h => h.DistanceKm) - easyDays.Count * EasyDayRoomyKm;
-                km = Math.Max(km, Math.Min(mostKm, hard[i].DistanceKm + RoundDown(Math.Clamp(spareKm, 0, hardRules.ExtraEasyKm))));
+                var spareKm = week.TargetKm - sessions.Sum(s => s.DistanceKm) - hard.Sum(h => h.DistanceKm) - easyDays.Count * roomyKm;
+                km = Math.Max(km, Math.Min(mostKm, hard[i].DistanceKm + RoundDown(Math.Clamp(spareKm, 0, extraKm))));
             }
 
             hard[i] = workouts.WithLength(hard[i], km);
@@ -323,9 +406,8 @@ public static partial class TrainingPlanGenerator
         sessions.AddRange(hard);
 
         // What's left is shared between the easy days. A recovery run has a lower limit, so what it can't take goes to the rest.
-        var usualKm = UsualRunKm(p) ?? 0;
-        var easyMaxKm = Math.Max(Math.Max(MinRunKm, everydayKm),
-            Math.Min(Math.Max(Math.Min(distance.EasyMaxKm, workouts.KmIn(PaceZone.Easy, EasyRunLimit)), usualKm), longKm * 0.75));
+        var usualKm = (UsualRunKm(p) ?? 0) * (week.IsEasier || week.Phase == TrainingPhase.Taper ? UsualRunInLighterWeek : 1);
+        var easyMaxKm = Math.Max(Math.Max(MinRunKm, everydayKm), Math.Max(usualKm, Math.Min(LevelEasyMaxKm(p, profile, workouts), longKm * 0.75)));
         var recoveryMaxKm = Math.Min(easyMaxKm, LevelRecoveryMaxKm(p));
         var typed = easyDays.Select(d => (Date: On(d.DayIndex), Type: d.Role switch
         {
@@ -353,26 +435,50 @@ public static partial class TrainingPlanGenerator
         : Math.Max(DistanceRulesFor(p.Level).RecoveryMaxKm, Math.Min(DailyRecoveryMaxKm, EverydayKm(p) ?? 0));
 
     /// <summary>
-    /// A version 5 long run outside the marathon, which has its own race-pace ladder: a fast finish every other Build week on
-    /// five runs or more, and race pace every other Peak week. Never two weeks running, so there's always an easy one between.
+    /// Which weeks' long runs have a fast finish or race pace, outside the marathon, which has its own ladder: every other full
+    /// Peak week, and in Build every other one counted back from Peak on five runs or more, so an easy long run always comes
+    /// between two hard ones. A plan with three hard days a week has race pace in every full Peak week, as version 4 does.
     /// </summary>
-    private static SessionType LevelLongRunType(PlanParameters p, PlanProfile profile, WeekContext week) => week switch
+    /// <param name="isLighter">Cutbacks and easy return weeks: always an easy long run.</param>
+    private static bool[] HardLongRuns(PlanParameters p, PlanProfile profile, IReadOnlyList<TrainingPhase> phases, Func<int, bool> isLighter)
     {
-        { IsEasier: true } => SessionType.LongRun,
-        { Phase: TrainingPhase.Build } when p.RunsPerWeek >= 5 && week.IndexInPhase % 2 == 1 => SessionType.LongRunFastFinish,
-        { Phase: TrainingPhase.Peak } when week.IndexInPhase % 2 == 0 =>
-            profile.Category is DistanceCategory.FiveK or DistanceCategory.TenK ? SessionType.LongRunFastFinish : SessionType.LongRunRacePace,
-        _ => SessionType.LongRun,
-    };
+        var hard = new bool[phases.Count];
+        if (!HasLevels(p) || HasRacePaceBlocks(p, profile))
+        {
+            return hard;
+        }
+
+        var every = MostHardDays(p, profile) > 2 ? 1 : 2;
+        foreach (var (turn, week) in Enumerable.Range(0, phases.Count).Where(i => phases[i] == TrainingPhase.Peak && !isLighter(i)).Index())
+        {
+            hard[week] = turn % every == 0;
+        }
+
+        for (var i = phases.Count - 1; i > 0 && p.RunsPerWeek >= 5; i--)
+        {
+            // Not the first Build week: that has new workouts enough.
+            if (phases[i] == TrainingPhase.Build && phases[i - 1] == TrainingPhase.Build && !isLighter(i))
+            {
+                hard[i] = i + 1 >= phases.Count || !hard[i + 1];
+            }
+        }
+
+        return hard;
+    }
+
+    private static SessionType LevelLongRunType(PlanProfile profile, WeekContext week) => week.IsEasier || !week.HardLongRun ? SessionType.LongRun
+        : week.Phase == TrainingPhase.Build || profile.Category is DistanceCategory.FiveK or DistanceCategory.TenK ? SessionType.LongRunFastFinish
+        : SessionType.LongRunRacePace;
 
     /// <summary>The week's midweek hard sessions, sized to the level and to what the week has room for.</summary>
     /// <param name="openDays">The days that aren't the long run or an ultra's medium-long run.</param>
     /// <param name="openKm">What the week has for those days.</param>
     private static List<PlannedSession> HardSessions(
-        PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, WeekLayout layout, WeekContext week, WorkoutRules rules, int openDays, double openKm, bool longRunIsHard)
+        PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, WeekLayout layout, WeekContext week, WorkoutRules rules, int openDays, double openKm, SessionType longRun)
     {
         var easyStart = p.Experience == Experience.New && week.Phase == TrainingPhase.Base && week.IndexInPhase < NewRunnerEasyWeeks;
-        var most = Math.Min(rules.HardDays - (longRunIsHard ? 1 : 0), week.DoseStep < 0 ? 1 : 2);
+        var hardDays = MostHardDays(p, profile);
+        var most = Math.Min(hardDays - (longRun == SessionType.LongRun ? 0 : 1), week.DoseStep < 0 ? 1 : 2);
         if (week.IsEasier || easyStart || most <= 0)
         {
             return [];
@@ -403,13 +509,27 @@ public static partial class TrainingPlanGenerator
             }
         }
 
-        // One hard session: the phase's kinds take turns, whichever weeks turn out to have just the one, so none drops out for
-        // good. Intervals go first: a short Build may only have the one turn. Never race pace midweek when the long run has it.
+        // One hard session: whichever of the phase's kinds has been left out longest, so none drops out for good. Race pace goes
+        // first in Peak, except for a marathon, whose long runs have it, and intervals elsewhere: a short phase may only have the
+        // one turn. Never race pace midweek and in the long run, unless the plan has room for three hard days.
+        var soFar = week.HardSoFar ?? HardSoFar.None;
         var (even, odd) = (InWeek(0), InWeek(1));
+        var favourite = week.Phase == TrainingPhase.Peak && !HasRacePaceBlocks(p, profile) ? SessionType.RacePace : SessionType.Intervals;
         var kinds = new[] { even.First, odd.First, even.Second, odd.Second }.OfType<SessionType>().Distinct()
-            .Where(type => !(longRunIsHard && type == SessionType.RacePace)).OrderByDescending(type => type == SessionType.Intervals).ToList();
+            .Where(type => type != SessionType.RacePace || longRun != SessionType.LongRunRacePace || hardDays > 2)
+            .OrderBy(type => soFar.Last.Contains(type)).ThenBy(soFar.Times).ThenBy(type => type != favourite).ToList();
+        if (kinds.Count == 0)
+        {
+            return [];
+        }
+
         var availableKm = openKm - (openDays - 1) * MinRunKm;
-        var only = LevelSession(p, workouts, firstDay, kinds[week.HardTurn % kinds.Count], week, rules, progress, availableKm);
+        if (week.Phase == TrainingPhase.Taper && soFar.LongestKm > 0)
+        {
+            availableKm = Math.Min(availableKm, soFar.LongestKm);
+        }
+
+        var only = LevelSession(p, workouts, firstDay, kinds[0], week, rules, progress, availableKm);
         return week.KeepsFirstHardSession || only.DistanceKm <= availableKm ? [only] : [];
     }
 
@@ -464,7 +584,8 @@ public static partial class TrainingPlanGenerator
     private const int MostLevelWarnings = 2;
 
     /// <summary>What keeps this runner's plan under their level's usual numbers, in plain words. At most two.</summary>
-    private static IEnumerable<PlanWarning> LevelWarnings(PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, IReadOnlyList<PlanWeek> weeks, bool saidLowVolume)
+    /// <param name="reachableKm">The week the 10% limit would let them reach by the end of the build.</param>
+    private static IEnumerable<PlanWarning> LevelWarnings(PlanParameters p, PlanProfile profile, WorkoutBuilder workouts, IReadOnlyList<PlanWeek> weeks, double reachableKm, bool saidLowVolume)
     {
         if (!HasLevels(p))
         {
@@ -478,6 +599,11 @@ public static partial class TrainingPlanGenerator
         }
 
         var warnings = new List<PlanWarning>();
+        if (p.Experience == Experience.New && (p.Level == TrainingLevel.Hard || WorkoutLevel(p) == TrainingLevel.Hard))
+        {
+            warnings.Add(new("hard-for-new-runner", "Hard is a big step in your first year of running. Medium gives your legs more time to adapt."));
+        }
+
         var biggest = building.Max(w => w.PlannedKm);
         var (longestWeek, longest) = building.Select(w => (Week: w, Km: LongestIn(w))).MaxBy(w => w.Km);
         if (p.CurrentWeeklyKm is not > 0)
@@ -487,11 +613,16 @@ public static partial class TrainingPlanGenerator
         }
 
         var levelKm = LevelPeakKm(p, profile);
-        if (!saidLowVolume && biggest < levelKm * NearlyThereShare)
+        // The run days, not the 10% limit, stop a build that had the weeks to get there.
+        var levelsOff = p.RunsPerWeek < MaxRunsPerWeek && reachableKm >= levelKm * NearlyThereShare;
+        var isShort = !saidLowVolume && biggest < levelKm * NearlyThereShare;
+        if (isShort)
         {
-            warnings.Add(new("level-not-reached",
-                $"{WithArticleCapital(p.Level)} plan for this race builds to about {Whole(levelKm)} km a week. Adding no more than 10% a week from " +
-                $"{Whole(building[0].PlannedKm)} km, yours reaches about {Whole(biggest)} km, with a longest run of {Exact(longest)}."));
+            var builds = $"{WithArticleCapital(p.Level)} plan for this race builds to about {Whole(levelKm)} km a week.";
+            var fromKm = p.Switch is { } change && building[0].StartDate >= change.From ? change.FromKm : p.CurrentWeeklyKm is > 0 and var nowKm ? nowKm : building[0].PlannedKm;
+            warnings.Add(new("level-not-reached", levelsOff
+                ? $"{builds} On {p.RunsPerWeek} runs a week, yours levels off at about {Whole(biggest)} km, with a longest run of {Exact(longest)}. Another run day would make room for more."
+                : $"{builds} Adding no more than 10% a week from {Whole(fromKm)} km, yours reaches about {Whole(biggest)} km, with a longest run of {Exact(longest)}."));
         }
 
         var limit = LongRunLimit(profile, p.Level);
@@ -502,7 +633,7 @@ public static partial class TrainingPlanGenerator
             warnings.Add(new("long-run-time-limit",
                 $"At your pace, long runs stop at {HoursAndMinutes(limit)}, which is about {Exact(longest)}. Longer than that takes more out of you than it gives back."));
         }
-        else if (p.RunsPerWeek < MaxRunsPerWeek && longest < levelLongKm - NearlyThereKm && longest >= longestWeek.PlannedKm * LongRunMaxShareOfWeek - NearlyThereKm)
+        else if (!(isShort && levelsOff) && p.RunsPerWeek < MaxRunsPerWeek && longest < levelLongKm - NearlyThereKm && longest >= longestWeek.PlannedKm * LongRunMaxShareOfWeek - NearlyThereKm)
         {
             warnings.Add(new("long-run-share",
                 $"Your longest run stops at {Exact(longest)} so it isn’t more than half your week. Another run day would make room for more."));

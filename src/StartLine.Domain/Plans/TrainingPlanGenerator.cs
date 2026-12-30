@@ -106,6 +106,7 @@ public static partial class TrainingPlanGenerator
             ? LevelLongRunTrack(parameters, profile, workoutsFor(startDate), volumes, i => IsCutback(i, trainingWeeks, shape))
             : LongRunTrack(parameters, profile, workoutsFor(startDate), shape, volumes, i => IsCutback(i, trainingWeeks, shape));
         var racePaceSteps = RacePaceSteps(parameters, profile, [.. phases.Select((phase, i) => (startDate.AddDays(7 * i), phase.Phase))], i => IsCutback(i, trainingWeeks, shape));
+        var hardLongRuns = HardLongRuns(parameters, profile, [.. phases.Select(phase => phase.Phase)], i => IsCutback(i, trainingWeeks, shape));
 
         var weeks = new List<PlanWeek>(weekCount);
         // Version 2 holds every training week to the 10% limit on its real distance, the first against where the runner
@@ -169,7 +170,8 @@ public static partial class TrainingPlanGenerator
                 IsCutback(i, trainingWeeks, shape),
                 IsFirstWeek: i == 0,
                 LongRunKm: longRuns?[i],
-                RacePaceStep: racePaceSteps[i]),
+                RacePaceStep: racePaceSteps[i],
+                HardLongRun: hardLongRuns[i]),
                 shape.LimitsRealGrowth));
         }
 
@@ -184,7 +186,7 @@ public static partial class TrainingPlanGenerator
         weeks.Add(new PlanWeek(weekCount, raceWeekStart, TrainingPhase.RaceWeek, false,
             RaceWeek(parameters, profile, workoutsFor(raceWeekStart), layout, raceWeekStart, peakKm * profile.RaceWeekFactor)));
 
-        warnings.AddRange(LevelWarnings(parameters, profile, workoutsFor(startDate), weeks, warnings.Any(w => w.Code == "low-volume")));
+        warnings.AddRange(LevelWarnings(parameters, profile, workoutsFor(startDate), weeks, ReachableKm(volumes.FirstOrDefault(), trainingWeeks, shape), warnings.Any(w => w.Code == "low-volume")));
 
         // A start mid-week: the first week keeps only the runs from that day on, and the plan starts that day. (A start
         // moved later by the cap on plan length starts on its Monday instead.)
@@ -215,6 +217,13 @@ public static partial class TrainingPlanGenerator
                     Math.Min(LongRunCapKm(parameters, profile, builder), longRuns is { Length: > 0 } && HasLevels(parameters) ? Math.Min(longRuns[0], baselineKm / 2) : baselineKm * 0.35)));
                 var easyKm = WorkoutBuilder.Round(Math.Clamp((baselineKm - longKm) / (parameters.RunsPerWeek - 1), MinRunKm,
                     HasLevels(parameters) ? Math.Max(DistanceRulesFor(parameters.Level).EasyMaxKm, UsualRunKm(parameters) ?? 0) : MaxEasyRunKm));
+                if (EverydayKm(parameters) is { } everydayKm && baselineKm >= parameters.CurrentWeeklyKm)
+                {
+                    // A daily runner starts from their usual run here too, with the long run making up at most a tenth on top.
+                    easyKm = Math.Max(easyKm, everydayKm);
+                    longKm = Math.Max(MinLongRunKm, Math.Min(longKm, RoundDown(baselineKm * MaxWeeklyIncrease - (parameters.RunsPerWeek - 1) * easyKm)));
+                }
+
                 var sessions = layout.Days.Select(day =>
                 {
                     var date = weekStart.AddDays(day.DayIndex);
@@ -258,7 +267,8 @@ public static partial class TrainingPlanGenerator
     /// <param name="LongRunFitsWeek">The long run's track gives way to the week: at most half its target.</param>
     /// <param name="LongRun">The coach's format for the long run. Null: the one its phase gives it.</param>
     /// <param name="EverydayKm">A daily runner's usual run, which this week's runs don't go under (generator v5).</param>
-    /// <param name="HardTurn">How many weeks of this phase have had just one midweek hard session so far, so its kinds take turns (generator v5).</param>
+    /// <param name="HardSoFar">The midweek hard sessions so far, so a phase's kinds take turns (generator v5).</param>
+    /// <param name="HardLongRun">The long run has a fast finish or race pace (generator v5, outside the marathon).</param>
     /// <param name="RacePaceStep">How far up the race-pace ladder the long run is (generator v4). Null: not a race-pace week.</param>
     private sealed record WeekContext(
         DateOnly Start,
@@ -277,7 +287,8 @@ public static partial class TrainingPlanGenerator
         LongRunFormat? LongRun = null,
         int? RacePaceStep = null,
         double? EverydayKm = null,
-        int HardTurn = 0)
+        HardSoFar? HardSoFar = null,
+        bool HardLongRun = false)
     {
         /// <summary>Lighter than usual: a cutback or a return week. Either way, no hard sessions.</summary>
         public bool IsEasier => IsCutback || EasyOnly;
@@ -409,25 +420,33 @@ public static partial class TrainingPlanGenerator
         {
             startKm = Math.Min(startKm, mostKm * 0.6);
         }
+        else if (HasLevels(p))
+        {
+            startKm = Math.Min(startKm, TopWeekKm(p, profile));
+        }
 
         startKm = Math.Max(startKm, p.RunsPerWeek * MinRunKm);
 
         var reachable = ReachableKm(startKm, phases.Length, shape);
-        if (reachable < usualPeak * LowVolumeShare)
+        if (LowVolume(p, profile, startKm, reachable) is { } warning)
         {
-            warnings.Add(new("low-volume",
-                "Building safely from your current weekly distance won't reach the volume this race usually needs " +
-                "in the time available. More weeks or a more conservative goal would help."));
-        }
-        else if (StaysLow(p, profile, startKm))
-        {
-            warnings.Add(new("low-volume",
-                $"An Easy plan builds to about {Whole(mostKm)} km a week, less than this race usually needs for your goal time. " +
-                "It can still get you round. Choose Medium if the time matters."));
+            warnings.Add(warning);
         }
 
         return Ramp(startKm, Math.Max(startKm, Math.Min(mostKm, reachable)), phases.Length, shape);
     }
+
+    /// <summary>The warning that a build from here stays well under what the race usually needs, for want of time or by the runner's choice; null when it doesn't.</summary>
+    private static PlanWarning? LowVolume(PlanParameters p, PlanProfile profile, double startKm, double reachableKm) =>
+        reachableKm < UsualPeakKm(p, profile) * LowVolumeShare
+            ? new("low-volume",
+                "Building safely from your current weekly distance won't reach the volume this race usually needs " +
+                "in the time available. More weeks or a more conservative goal would help.")
+            : StaysLow(p, profile, startKm)
+                ? new("low-volume",
+                    $"An Easy plan builds to about {Whole(MostWeekKm(p, profile))} km a week, less than this race usually needs for your goal time. " +
+                    "It can still get you round. Choose Medium if the time matters.")
+                : null;
 
     /// <summary>The peak week this race usually needs, for this many runs a week and this much experience.</summary>
     private static double UsualPeakKm(PlanParameters p, PlanProfile profile) => UsualPeakKm(profile, p.RunsPerWeek, p.Experience);

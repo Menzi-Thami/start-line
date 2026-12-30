@@ -34,6 +34,13 @@ public static partial class TrainingPlanGenerator
         var writtenPeakKm = BuildingPeakKm(asWritten);
         var usualPeakKm = UsualPeakKm(p, profile);
         var kept = writtenPeakKm > 0 ? Math.Min(1, peakKm / writtenPeakKm) : 1;
+        if (HasLevels(p) && p.Level == TrainingLevel.Easy)
+        {
+            // Less training brings less, whether a setback took it or the runner chose it.
+            var (easyKm, mediumKm) = (LevelPeakKm(p, profile), LevelPeakKm(p with { Level = TrainingLevel.Medium }, profile));
+            kept *= Math.Clamp(peakKm / mediumKm, easyKm / mediumKm, 1);
+        }
+
         var buildWeeksLeft = plan.Weeks.Count(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && w.StartDate.AddDays(6) >= asOf);
         var gain = GoalCheck.Gain(p.Experience, buildWeeksLeft) * kept * TrainingKept(plan, withoutBreaks, asOf);
 
@@ -347,8 +354,10 @@ public static partial class TrainingPlanGenerator
         return written > 0 ? Math.Min(1, Ahead(plan) / written) : 1;
     }
 
+    /// <summary>The biggest week the plan has. After a change of level, of the weeks since and the one it started from.</summary>
     private static double BuildingPeakKm(TrainingPlan plan) =>
-        plan.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak).Select(w => w.PlannedKm).DefaultIfEmpty().Max();
+        plan.Weeks.Where(w => w.Phase is TrainingPhase.Base or TrainingPhase.Build or TrainingPhase.Peak && !(w.StartDate < plan.ChangedLevel?.From))
+            .Select(w => w.PlannedKm).Append(plan.ChangedLevel?.FromKm ?? 0).Max();
 
     /// <summary>A slower goal rounded up the way a rebuild's is (<see cref="SuggestedGoal"/>): to 10 s for a 5K or 10K, to the minute beyond.</summary>
     private static TimeSpan RoundedUp(TimeSpan time, PlanProfile profile)

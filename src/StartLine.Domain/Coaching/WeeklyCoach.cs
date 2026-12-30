@@ -201,6 +201,12 @@ public static class WeeklyCoach
         }
 
         var hard = known.Where(e => ExpectedEffort.IsHard(e.Session.Type)).ToList();
+        if (hard.Count == 0)
+        {
+            // An Easy plan's one hard day may be its long run.
+            hard = [.. known.Where(e => e.Session.Type is SessionType.LongRunFastFinish or SessionType.LongRunRacePace)];
+        }
+
         var ranItAll = plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
         if (ranItAll && hard.Count > 0 && hard.All(e => e.CompletedAsPlanned && (FeltEasier(e) || e.Pace == PaceVerdict.Faster)))
         {

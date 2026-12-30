@@ -183,7 +183,13 @@ public sealed class EngineV5Tests
         var broken = new List<string>();
         foreach (var (p, plan) in Fresh.Value.Concat(Changed.Value))
         {
-            var most = (p.Workouts ?? p.Level) == TrainingLevel.Easy ? 1 : 2;
+            // A third hard day, the long run, only in a Hard plan for someone with the days and the experience for it.
+            var most = (p.Workouts ?? p.Level) switch
+            {
+                TrainingLevel.Easy => 1,
+                TrainingLevel.Hard when p.RunsPerWeek >= 5 && p.Experience != Experience.New && plan.Category != DistanceCategory.Marathon => 3,
+                _ => 2,
+            };
             foreach (var week in plan.Weeks.Where(w => w.Phase != TrainingPhase.RaceWeek))
             {
                 var hard = week.Sessions.Count(IsHard);
@@ -259,7 +265,6 @@ public sealed class EngineV5Tests
     }
 
     [Theory]
-    [InlineData(TrainingLevel.Easy)]
     [InlineData(TrainingLevel.Medium)]
     [InlineData(TrainingLevel.Hard)]
     public void Someone_running_10_km_a_day_never_gets_less_in_a_full_week_while_the_long_run_builds(TrainingLevel level)
@@ -270,7 +275,223 @@ public sealed class EngineV5Tests
         everyday.ShouldAllBe(s => s.DistanceKm >= 10);
         LongRun(plan.Weeks[0]).DistanceKm.ShouldBe(15);
         plan.Weeks[0].PlannedKm.ShouldBeLessThanOrEqualTo(77);
-        LongRun(FullWeeks(plan)[^1]).DistanceKm.ShouldBeGreaterThanOrEqualTo(level switch { TrainingLevel.Easy => 32, TrainingLevel.Medium => 37, _ => 40 });
+        LongRun(FullWeeks(plan)[^1]).DistanceKm.ShouldBeGreaterThanOrEqualTo(level == TrainingLevel.Medium ? 37 : 40);
+    }
+
+    private static void ShouldHold(IEnumerable<string> broken)
+    {
+        var all = broken.ToList();
+        all.ShouldBeEmpty($"{all.Count} broken:\n" + string.Join('\n', all.Take(12)));
+    }
+
+    /// <summary>Each full training week with the full one before it. A rebuild or a change of level starts a new row.</summary>
+    private static IEnumerable<(PlanWeek Before, PlanWeek Week)> InARow(TrainingPlan plan)
+    {
+        var full = FullWeeks(plan);
+        return full.Zip(full.Skip(1));
+    }
+
+    [Fact]
+    public void A_lighter_week_is_lighter_than_the_week_before_it_but_not_by_half()
+    {
+        ShouldHold(
+            from x in Fresh.Value
+            from i in Enumerable.Range(1, x.Plan.Weeks.Count - 1)
+            let week = x.Plan.Weeks[i]
+            where week.IsCutback && !x.Plan.Weeks[i - 1].IsCutback
+            let share = week.PlannedKm / x.Plan.Weeks[i - 1].PlannedKm
+            let smallest = 5 + (x.P.RunsPerWeek - 1) * 3
+            where share > 0.9 && week.PlannedKm > smallest + 6 || share < 0.68
+            select $"{Say(x.P)}: week {week.Number} is {week.PlannedKm} after {x.Plan.Weeks[i - 1].PlannedKm}");
+    }
+
+    [Fact]
+    public void The_long_run_never_goes_backwards_in_a_full_week()
+    {
+        ShouldHold(
+            from x in Fresh.Value
+            from pair in InARow(x.Plan)
+            let km = LongRun(pair.Week).DistanceKm
+            where km < LongRun(pair.Before).DistanceKm - 1
+            select $"{Say(x.P)}: week {pair.Week.Number} long run {km} after {LongRun(pair.Before).DistanceKm}");
+    }
+
+    [Fact]
+    public void A_daily_runner_s_weeks_never_shrink_on_medium_or_hard()
+    {
+        ShouldHold(
+            from x in Fresh.Value
+            where x.P.RunsPerWeek >= 6 && x.P.Level != TrainingLevel.Easy
+            from pair in InARow(x.Plan)
+            where pair.Week.PlannedKm < pair.Before.PlannedKm * 0.9
+            select $"{Say(x.P)}: week {pair.Week.Number} is {pair.Week.PlannedKm} after {pair.Before.PlannedKm}");
+    }
+
+    [Fact]
+    public void Hard_long_runs_have_an_easy_one_between_them_on_easy_and_medium()
+    {
+        static bool IsHardLong(PlanWeek w) => LongRun(w).Type != SessionType.LongRun;
+        ShouldHold(
+            from x in Fresh.Value
+            where (x.P.Workouts ?? x.P.Level) != TrainingLevel.Hard
+            from i in Enumerable.Range(1, x.Plan.Weeks.Count - 1)
+            where IsBuilding(x.Plan.Weeks[i]) && IsHardLong(x.Plan.Weeks[i]) && IsHardLong(x.Plan.Weeks[i - 1])
+            select $"{Say(x.P)}: weeks {i} and {i + 1}");
+    }
+
+    [Fact]
+    public void Race_pace_comes_before_the_taper_and_the_taper_s_hard_session_is_never_the_longest()
+    {
+        ShouldHold(
+            from x in Fresh.Value
+            let peak = x.Plan.Weeks.Where(w => w.Phase == TrainingPhase.Peak && !w.IsCutback).SelectMany(w => w.Sessions).ToList()
+            let build = x.Plan.Weeks.Where(IsBuilding).SelectMany(w => w.Sessions).Where(s => ExpectedEffort.IsHard(s.Type)).Select(s => s.DistanceKm).ToList()
+            let taper = x.Plan.Weeks.Where(w => w.Phase == TrainingPhase.Taper).SelectMany(w => w.Sessions).Where(s => ExpectedEffort.IsHard(s.Type)).Select(s => s.DistanceKm).ToList()
+            let noRacePace = x.Plan.Weeks.Count(w => w.Phase == TrainingPhase.Peak && !w.IsCutback) >= 2 && !peak.Any(s => s.Type is SessionType.RacePace or SessionType.LongRunRacePace)
+            // The smallest weeks have no room for a race-pace session at all.
+            where noRacePace && x.Plan.Weeks.Max(w => w.PlannedKm) >= 25 || build.Count > 0 && taper.Count > 0 && taper.Max() > build.Max()
+            select $"{Say(x.P)}: {(noRacePace ? "no race pace in Peak" : $"taper {taper.Max()} over {build.Max()}")}");
+    }
+
+    [Theory]
+    [InlineData(5, 20)]
+    [InlineData(10, 42)]
+    [InlineData(21.0975, 90)]
+    [InlineData(42.195, 205)]
+    [InlineData(56, 300)]
+    [InlineData(90, 540)]
+    public void Hard_asks_a_strong_runner_for_at_least_the_hard_running_of_the_version_before(double km, double minutes)
+    {
+        static double Work(TrainingPlan plan) => plan.Weeks.Where(IsBuilding).SelectMany(w => w.Sessions).Where(IsHard).Sum(s => s.Shape.WorkKm);
+        ShouldHold(
+            from runs in new[] { 5, 6, 7 }
+            from weeklyKm in new[] { 55.0, 70, 85 }
+            from weeks in new[] { 12, 16, 20 }
+            from experience in new[] { Experience.Regular, Experience.Experienced }
+            let p = Runner(km, minutes, weeks, runs, weeklyKm, TrainingLevel.Hard, experience: experience)
+            let hard = Work(TrainingPlanGenerator.Generate(p))
+            let older = Work(TrainingPlanGenerator.Generate(p with { GeneratorVersion = TrainingPlanGenerator.RacePaceLongRunsVersion }))
+            // Hills count for nothing here, and an ultra plan has them where the version before repeated race pace.
+            where hard < older * (km > 50 ? 0.75 : 0.95)
+            select $"{Say(p)}, {weeks} weeks: {hard:0} km, {older:0} before ({hard / older:0%})");
+    }
+
+    [Fact]
+    public void Easy_is_easier_than_medium_and_than_the_version_before_it()
+    {
+        ShouldHold(
+            from race in Races
+            from runs in new[] { 5, 6, 7 }
+            from weeklyKm in new[] { 45.0, 60, 75 }
+            from weeks in new[] { 12, 18 }
+            let p = Runner(race.Km, race.Minutes, weeks, runs, weeklyKm, TrainingLevel.Easy)
+            let easy = TotalKm(p)
+            let medium = TotalKm(p with { Level = TrainingLevel.Medium })
+            let older = TotalKm(p with { GeneratorVersion = TrainingPlanGenerator.RacePaceLongRunsVersion })
+            where easy >= medium * 0.99 || easy > older
+            select $"{Say(p)}, {weeks} weeks: {easy:0} km, medium {medium:0}, before {older:0}");
+
+        static double TotalKm(PlanParameters p) => TrainingPlanGenerator.Generate(p).Weeks.Where(IsBuilding).Sum(w => w.PlannedKm);
+    }
+
+    [Fact]
+    public void A_coach_s_long_run_format_is_safe_in_every_week()
+    {
+        foreach (var (km, minutes) in Races)
+        foreach (var level in Levels)
+        {
+            var p = Runner(km, minutes, 14, 5, 45, level);
+            foreach (var week in TrainingPlanGenerator.Generate(p).Weeks)
+            foreach (var format in Enum.GetValues<LongRunFormat>())
+            {
+                var plan = TrainingPlanGenerator.Generate(p with { Coaching = [CoachDecision.AsPlanned(week.StartDate, CoachVerdict.OnTrack, CoachReason.RanAsPlanned) with { LongRun = format }] });
+                plan.Weeks.Where(w => w.Phase == TrainingPhase.Taper).ShouldAllBe(w => LongRun(w).Type == SessionType.LongRun);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_harder_level_part_way_through_asks_for_at_least_what_the_plan_did()
+    {
+        ShouldHold(
+            from race in Races
+            from runs in new[] { 4, 5, 6 }
+            from weeklyKm in new[] { 25.0, 40, 55 }
+            from week in new[] { 3, 6, 8 }
+            from pair in new (TrainingLevel From, TrainingLevel To)[] { (TrainingLevel.Easy, TrainingLevel.Medium), (TrainingLevel.Easy, TrainingLevel.Hard), (TrainingLevel.Medium, TrainingLevel.Hard) }
+            let before = Runner(race.Km, race.Minutes, 16, runs, weeklyKm, pair.From)
+            let stayed = TrainingPlanGenerator.Generate(before).Weeks.Skip(week).Where(IsBuilding).ToList()
+            let changed = TrainingPlanGenerator.Generate(SwitchedFrom(before, pair.To, week)).Weeks.Skip(week).Where(IsBuilding).ToList()
+            where changed.Max(w => w.PlannedKm) < stayed.Max(w => w.PlannedKm) * 0.97 || changed.Sum(w => w.PlannedKm) < stayed.Sum(w => w.PlannedKm) * 0.98
+            select $"{Say(before)} to {pair.To} in week {week + 1}: {changed.Max(w => w.PlannedKm)}, total {changed.Sum(w => w.PlannedKm)}, was {stayed.Max(w => w.PlannedKm)} and {stayed.Sum(w => w.PlannedKm)}");
+    }
+
+    [Fact]
+    public void A_rebuild_soon_after_a_change_of_level_starts_from_what_the_runner_really_had()
+    {
+        ShouldHold(
+            from race in Races
+            from to in Levels
+            from later in new[] { 0, 1, 2 }
+            from setback in new[] { Setback.MissedTraining, Setback.Illness, Setback.Injury }
+            let was = to == TrainingLevel.Easy ? TrainingLevel.Hard : TrainingLevel.Easy
+            let p = SwitchedFrom(Runner(race.Km, race.Minutes, 16, 5, 45, was), to, 6)
+            let changed = TrainingPlanGenerator.Generate(p)
+            let had = changed.Weeks.Where(w => w.StartDate >= p.Switch!.From).Take(later).Select(w => w.PlannedKm).Append(p.Switch!.FromKm).Max()
+            let share = setback switch { Setback.MissedTraining => 0.8, Setback.Illness => 0.6, _ => 0.5 }
+            let rebuilt = TrainingPlanGenerator.Generate(p with { Replan = new(p.Switch!.From.AddDays(7 * later), setback) })
+            let first = rebuilt.Weeks.First(w => w.StartDate >= p.Switch!.From.AddDays(7 * later))
+            where first.PlannedKm > had * share * 1.1 + 0.5
+            select $"{Say(p)} {setback} {later} weeks later: {first.PlannedKm} from {had}");
+    }
+
+    [Fact]
+    public void A_change_of_level_never_hides_that_a_plan_is_thin()
+    {
+        var thin = Runner(42.195, 300, 14, 4, 20, TrainingLevel.Medium);
+        foreach (var to in new[] { TrainingLevel.Easy, TrainingLevel.Hard })
+        {
+            var p = SwitchedFrom(thin, to, 4);
+            var plan = TrainingPlanGenerator.Generate(p);
+
+            plan.Warnings.ShouldContain(w => w.Code == "low-volume");
+            TrainingPlanGenerator.AssessGoal(p, plan, p.Switch!.From).Verdict.ShouldBe(GoalVerdict.Stretch);
+        }
+    }
+
+    [Fact]
+    public void A_change_in_the_foundation_weeks_is_simply_a_plan_of_the_new_level()
+    {
+        var p = Runner(21.0975, 115, 26, 5, 30, TrainingLevel.Easy) with { StartOn = Today };
+        var changed = TrainingPlanGenerator.Generate(p with { Level = TrainingLevel.Medium, Switch = new(Today.AddDays(14), 30, 10) });
+
+        changed.Weeks.ShouldBeEquivalentTo(TrainingPlanGenerator.Generate(p with { Level = TrainingLevel.Medium }).Weeks);
+    }
+
+    [Fact]
+    public void A_daily_runner_starts_from_their_usual_run_in_foundation_weeks_too()
+    {
+        var plan = TrainingPlanGenerator.Generate(Runner(56, 320, 26, 7, 70, TrainingLevel.Hard) with { StartOn = Today });
+
+        plan.Weeks[0].Sessions.Where(s => s.Type == SessionType.Easy).ShouldAllBe(s => s.DistanceKm >= 10);
+        plan.Weeks[0].PlannedKm.ShouldBeLessThanOrEqualTo(77);
+    }
+
+    [Fact]
+    public void Goal_pace_in_long_runs_never_jumps_after_a_change_of_level()
+    {
+        ShouldHold(
+            from minutes in new[] { 200.0, 239, 260, 290 }
+            from weeks in new[] { 12, 14, 16, 18 }
+            from week in new[] { 5, 7, 8, 9 }
+            from to in new[] { TrainingLevel.Medium, TrainingLevel.Hard }
+            let easy = Runner(42.195, minutes, weeks, 5, 45, TrainingLevel.Easy)
+            let done = Blocks(TrainingPlanGenerator.Generate(easy).Weeks.Take(week)).DefaultIfEmpty().Max()
+            let ahead = Blocks(TrainingPlanGenerator.Generate(SwitchedFrom(easy, to, week)).Weeks.Skip(week)).ToList()
+            where ahead.Count > 0 && ahead[0] > Math.Max(6, done + 3)
+            select $"{Say(easy)}, {weeks} weeks, to {to} in week {week + 1}: {ahead[0]} km after {done}");
+
+        static IEnumerable<double> Blocks(IEnumerable<PlanWeek> weeks) => weeks.SelectMany(w => w.Sessions).Where(s => s.Type == SessionType.LongRunRacePace).Select(s => s.Shape.WorkKm);
     }
 
     [Fact]
@@ -409,6 +630,7 @@ public sealed class EngineV5Tests
         effort.LongestRunKm.ShouldBeInRange(32, 35);
         effort.BiggestWeekKm.ShouldBe(plan.Weeks.Where(IsBuilding).Max(w => w.PlannedKm));
         effort.HardDays.ShouldBe(2);
+        PlanEffort.Of(TrainingPlanGenerator.Generate(Runner(21.0975, 100, 14, 5, 55, TrainingLevel.Hard))).HardDays.ShouldBe(3);
         PlanEffort.Of(plan, plan.Weeks[^3].StartDate).LongestRunKm.ShouldBe(0);
     }
 

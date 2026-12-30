@@ -117,7 +117,10 @@ describe('Move Run confirmation dialog', () => {
     render(<MoveRunDialog from={from} to={target} plan={planFixture} units="km" actions={{ preview, apply, restore: async () => {} }} onClose={() => {}} />)
 
     expect(await screen.findByRole('note')).toHaveTextContent('This creates back-to-back hard sessions.')
-    fireEvent.click(screen.getByRole('button', { name: 'Move run' }))
+    expect(screen.getByRole('note')).toHaveTextContent('Tempo run')
+    expect(screen.getByRole('note')).toHaveTextContent('Long run')
+    expect(apply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Move anyway' }))
     await waitFor(() => expect(apply).toHaveBeenCalledWith({ situation: 'MoveRun', date: from, moveTo: target, canRun: true }, 'A'.repeat(64)))
     expect(apply).toHaveBeenCalledTimes(1)
   })

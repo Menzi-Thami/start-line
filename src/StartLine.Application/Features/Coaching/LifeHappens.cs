@@ -45,7 +45,8 @@ internal sealed class LifeHappensHandler(IApplicationDbContext db, CurrentRunner
             .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date < today.AddDays(Domain.Plans.LifeHappens.HorizonDays))
             .OrderBy(c => c.Id).ToListAsync(cancellationToken);
         var proposal = Domain.Plans.LifeHappens.Propose(plan, today, request.Change, entries, saved.Adjustments);
-        if (saved.Prescription is not null)
+        // Only an explicit move or swap can override spacing after preview. Other adjustments stay conservative.
+        if (saved.Prescription is not null && request.Change.Situation is not (LifeSituation.MoveRun or LifeSituation.SwapRuns))
         {
             var candidate = Domain.Plans.RemainingWeek.Apply(plan, proposal.Changes);
             var hard = candidate.Weeks.SelectMany(w => w.Sessions).Where(s => Domain.Plans.LifeHappens.IsHard(s.Type)).OrderBy(s => s.Date).ToList();

@@ -120,12 +120,11 @@ public static class LifeHappens
                 {
                     // Two runs left this week trade days, each as written. Nothing is overwritten or stacked: a swap is the
                     // way onto a day that already has a run. Like Move run, hard days side by side are allowed (the app warns),
-                    // but neither run may land on or after the race, nor a hard one on race eve.
+                    // including on race eve. Neither run may land on or after the race.
                     var weekEnd = WeekStart(plan, today).AddDays(7);
                     var run = open.FirstOrDefault(s => s.Date == change.Date && s.Date < weekEnd)
                         ?? throw new DomainException("Choose a run from today to the end of this week that isn't done yet.");
-                    bool Fits(PlannedSession s, DateOnly day) => day < plan.RaceDate && (day.AddDays(1) != plan.RaceDate || !IsHard(s.Type));
-                    var partners = open.Where(o => o.Date < weekEnd && o.Date != run.Date && Fits(run, o.Date) && Fits(o, run.Date)).ToList();
+                    var partners = open.Where(o => o.Date < weekEnd && o.Date != run.Date && o.Date < plan.RaceDate && run.Date < plan.RaceDate).ToList();
                     var targets = partners.Select(p => p.Date).Distinct().ToList();
                     if (change.MoveTo is not { } to) return new([], targets);
                     var other = partners.FirstOrDefault(p => p.Date == to) ?? throw new DomainException("Choose one of the runs offered.");
@@ -186,14 +185,12 @@ public static class LifeHappens
             .Where(day => !HardOn(day.AddDays(-1)) && !HardOn(day.AddDays(1)) && day.AddDays(1) != plan.RaceDate && day < plan.RaceDate)];
     }
 
-    /// <summary>Free days left this week, from today: no run planned, before the race and not the day before it.</summary>
+    /// <summary>Free days left this week, from today: no run planned, strictly before the race.</summary>
     private static List<DateOnly> FreeDays(TrainingPlan plan, IReadOnlyList<PlannedSession> runs, DateOnly today, PlannedSession session)
     {
         var (first, end) = MoveWindow(plan, today);
         return [.. Enumerable.Range(0, end.DayNumber - first.DayNumber + 1).Select(first.AddDays)
-            // A gentle shakeout can move to the day before a race, but no hard session can.
-            .Where(day => day != session.Date && !runs.Any(r => r.Date == day) && day < plan.RaceDate
-                && (day.AddDays(1) != plan.RaceDate || !IsHard(session.Type)))];
+            .Where(day => day != session.Date && !runs.Any(r => r.Date == day) && day < plan.RaceDate)];
     }
 
     /// <summary>

@@ -69,6 +69,40 @@ public class PrivatePrescriptionTests
     private static async Task<Guid> Active(HttpClient client, JsonElement preview) => (await Json(await Activate(client, preview))).GetProperty("planId").GetGuid();
 
     [Fact]
+    public async Task A_private_benchmark_can_move_next_to_a_long_run_only_after_accepting_the_preview()
+    {
+        await using var factory = new StartLineApiFactory();
+        var client = await Runner(factory);
+        var payload = Payload();
+        const string date = "2026-10-08";
+        const string effort = "Benchmark: hard even effort; record elapsed time";
+        var session = payload["prescription"]!["sessions"]!.AsArray().Single(s => s!["date"]!.GetValue<string>() == date && s["type"]!.GetValue<string>() == "Easy")!;
+        var sessionId = session["id"]!.GetValue<Guid>();
+        session["type"] = "Intervals"; session["title"] = "Synthetic effort benchmark"; session["zone"] = "Interval"; session["targetRpe"] = 8;
+        session["steps"] = JsonSerializer.SerializeToNode(new object[]
+        {
+            Step(2, "WarmUp"),
+            new { kind = "Run", distanceKm = 5, zone = "Interval", effort, times = 1, steps = Array.Empty<object>() },
+            Step(1, "CoolDown"),
+        });
+
+        var preview = await Preview(client, payload);
+        var id = await Active(client, preview);
+        var change = new { situation = "MoveRun", date, moveTo = "2026-10-10" };
+        var move = await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/preview"), change));
+        static JsonElement Benchmark(JsonElement plan) => plan.GetProperty("weeks").EnumerateArray()
+            .SelectMany(w => w.GetProperty("sessions").EnumerateArray()).Single(s => s.GetProperty("title").GetString() == "Synthetic effort benchmark");
+        var before = (await Json(await client.GetAsync(Url($"{Plans}/{id}")))).GetProperty("plan");
+        Benchmark(before).GetProperty("date").GetString().ShouldBe(date);
+        Benchmark(move.GetProperty("proposed")).GetProperty("date").GetString().ShouldBe(change.moveTo);
+        await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/apply"), new { change, token = move.GetProperty("token").GetString() }));
+        var after = (await Json(await client.GetAsync(Url($"{Plans}/{id}")))).GetProperty("plan");
+        Benchmark(after).GetProperty("date").GetString().ShouldBe(change.moveTo);
+        Benchmark(after).GetProperty("prescriptionId").GetGuid().ShouldBe(sessionId);
+        Benchmark(after).GetProperty("steps").GetRawText().ShouldBe(Benchmark(before).GetProperty("steps").GetRawText());
+    }
+
+    [Fact]
     public async Task Persisted_prescription_is_identical_on_reopen_coach_calendar_export_and_separate_run_gym_completion()
     {
         await using var factory = new StartLineApiFactory(); var client = await Runner(factory);

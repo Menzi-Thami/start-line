@@ -228,7 +228,6 @@ public sealed class EngineV5Tests
     }
 
     [Theory]
-    [Theory]
     [InlineData(220)]
     [InlineData(240)]
     [InlineData(300)]
@@ -253,6 +252,7 @@ public sealed class EngineV5Tests
         }
     }
 
+    [Theory]
     // The lengths the levels promise for the biggest weeks of a marathon: recovery, easy, tempo kind, intervals kind, longest run, hard days.
     [InlineData(TrainingLevel.Easy, 5, 6, 6, 8, 7, 9, 5.5, 8, 24, 28, 1)]
     [InlineData(TrainingLevel.Medium, 6, 8, 8, 12, 9, 12, 8, 11, 30, 32, 2)]

@@ -64,3 +64,6 @@
 .training-change-timer { height: 3px; background: var(--accent); transform-origin: left; animation: training-countdown 10s linear forwards; }
 @keyframes training-countdown { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .training-change-timer { display: none; } }
+.upcoming-paces { margin-block: var(--space-3); color: var(--ink); }
+.upcoming-paces summary { cursor: pointer; font-weight: 700; }
+.upcoming-paces li { margin-block: var(--space-2); }

@@ -4,6 +4,7 @@ import { formatDate, formatDistance, formatDuration, formatPaceRange, parseTimeS
 import type { PrivateCoachPilot, PrivatePilotConsent, PrivatePilotChange, PrivatePilotPreview, TrainingPlan } from '../../lib/types'
 import { clearPilotProposal, pendingPilotProposal } from './pilot-proposal'
 import { ImportedTrainingEvidence } from './ImportedTrainingEvidence'
+import { UpcomingPaces } from './TrainingChange'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
 import { usePrivateCoachPilot } from './use-private-coach-pilot'
 import './private-coach-pilot.css'
@@ -30,6 +31,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   }
   return <>
     <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={Date.parse(data.plan.race.date) - Date.parse(today) >= 28 * 86400000 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
+    {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}

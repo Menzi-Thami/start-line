@@ -1,4 +1,5 @@
-import { TrainingChange, trainingChanges, type Update } from './TrainingChange'
+import { TrainingChange } from './TrainingChange'
+import { trainingChanges, type Update } from './training-changes'
 import { useCallback, useId, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api, ApiError } from '../../lib/api-client'
@@ -90,6 +91,7 @@ function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook 
 
 export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; suggestedSeconds?: number | null; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
+  const [goalOnly, setGoalOnly] = useState(false)
   const [update, setUpdate] = useState<Update | null>(null)
   const [visible, setVisible] = useState(false)
   const dismiss = useCallback(() => setVisible(false), [])
@@ -118,6 +120,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
   const pace = Math.floor((draft - 1) / 42.195)
   async function save(form: HTMLFormElement, value: number | null, train = false) {
     setBusy(true)
+    setGoalOnly(false)
     setProblem(null)
     try {
       const token = await auth.getToken()
@@ -144,6 +147,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
       setUpdate(pending)
       setVisible(!!pending)
       const result = await api.me.setRaceAim(token, planId, value == null ? null : toTimeSpan(value), train ? toTimeSpan(trainingSeconds) : undefined)
+      setGoalOnly(!train && !!privatePlan)
       setAim(result.aim)
       setDraft(bounded((result.aim && parseTimeSpan(result.aim)) || trainingSeconds))
       if (train && onTrain) {
@@ -168,6 +172,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
   }
 
   return <>
+    {goalOnly && <p role="status">{aim ? 'Race goal saved.' : 'Race goal cleared.'} Your training target and workouts are unchanged.</p>}
     {visible && update && <TrainingChange update={update} dismiss={dismiss} />}
     {!visible && update?.report && <button type="button" className="link-button" onClick={() => setVisible(true)}>Review training changes</button>}
     {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
@@ -205,7 +210,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
           </details>
         </> : canTrain ? <>
           <p>Training target <strong>{target} → {formatDuration(draft - 1)}</strong></p>
-          <p>Future marathon-pace blocks and race day move to {formatDuration(pace)}–{formatDuration(pace + 5)}/km. Easy runs, mileage and completed workouts stay unchanged.</p>
+          <p>Eligible future marathon-pace blocks and race day move to {formatDuration(pace)}–{formatDuration(pace + 5)}/km. Easy runs, time trials, moved runs and completed workouts stay unchanged.</p>
         </> : <p>Saving the goal alone keeps your current workouts.</p>}
         <button className="button" type="submit" disabled={busy}>{busy ? 'Working…' : standard && !preview ? 'Preview training' : canTrain ? 'Train for this goal' : 'Save race goal'}</button>
         {canTrain && <button className="link-button" type="button" disabled={busy} onClick={event => { if (event.currentTarget.form) void save(event.currentTarget.form, draft) }}>Save goal only</button>}

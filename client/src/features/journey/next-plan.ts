@@ -1,6 +1,6 @@
 import { addDays, parseTimeSpan } from '../../lib/format'
 import type { RecentResultInputs } from '../../lib/plan-url'
-import type { DayOfWeek, Experience, NextGoal, NextGoals } from '../../lib/types'
+import type { DayOfWeek, Experience, NextGoal, NextGoals, TrainingLevel } from '../../lib/types'
 
 /** A new plan's answers, filled in from the last one. The runner still goes through them, and picks the race. */
 export interface PlanPreset {
@@ -14,6 +14,9 @@ export interface PlanPreset {
   strengthDays: DayOfWeek[]
   experience: Experience
   currentWeeklyKm?: number
+  /** How hard the last plan was, already picked for the next one. Where it changed over part-way never carries. */
+  level?: TrainingLevel
+  workouts?: TrainingLevel
   recent?: RecentResultInputs
 }
 
@@ -39,6 +42,8 @@ export function presetFor(goal: NextGoal, from: NextGoals, today: string): PlanP
     strengthDays: defaults?.strengthDays ?? [],
     experience: defaults?.experience ?? 'Regular',
     currentWeeklyKm: defaults?.currentWeeklyKm ?? undefined,
+    level: defaults?.level ?? undefined,
+    workouts: defaults?.workouts ?? undefined,
     recent: finish && from.distanceKm && from.raceDate && from.raceDate >= addDays(today, -RESULT_DAYS)
       ? { km: from.distanceKm, seconds: finish, date: from.raceDate } : undefined,
   }

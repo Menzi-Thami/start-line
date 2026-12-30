@@ -51,6 +51,7 @@ import { localToday, parseTimeSpan, type Units } from '../lib/format'
 import { fromRequest, fromSearchParams, toRequest, toSearchParams, withNewGoal, type PlanInputs, type ReplanInputs } from '../lib/plan-url'
 import { prefersMotion, type IntroAudience } from '../lib/motion'
 import type { Activity, CoachNote, GeneratePlanRequest, Runner, SavedPlan, TrainingPlan } from '../lib/types'
+import { planWords } from '../features/levels/level-words'
 import { useAuth } from './auth-context'
 
 const AccountPage = lazy(() => import('../features/account/AccountPage').then((module) => ({ default: module.AccountPage })))
@@ -91,6 +92,12 @@ const FIELD_FOR: Record<string, keyof FieldErrors> = {
   CurrentWeeklyKm: 'currentKm',
   StrengthDays: 'strength',
   Holidays: 'holidays',
+  Level: 'level',
+  LevelFrom: 'level',
+  LevelFromKm: 'level',
+  LevelFromLongKm: 'level',
+  Version: 'level',
+  Workouts: 'workouts',
 }
 
 function toFieldErrors(errors: Record<string, string[]>): FieldErrors {
@@ -214,6 +221,8 @@ export function App() {
   const [builderKey, setBuilderKey] = useState(0)
   // True while the wizard is open over a plan (or about to produce one). A built plan replaces the wizard.
   const [editing, setEditing] = useState(!!restoredEdit)
+  // The runner left their plan's answers to make it easier or harder: the plan opens on that, once.
+  const [openLevels, setOpenLevels] = useState(false)
   // A plan that has just arrived from the API reveals its parts in turn; one opened from the device's copy is simply there.
   const [revealPlan, setRevealPlan] = useState(false)
   const [freshBuild, setFreshBuild] = useState(false)
@@ -384,6 +393,15 @@ export function App() {
     editingSavedOwner.current = null
     setEditing(false)
     window.scrollTo?.({ top: 0 })
+  }
+
+  const changeLevel = () => {
+    const url = new URL(window.location.href)
+    // Change my plan sits under the week, not under Progress.
+    url.searchParams.set('planTab', 'week')
+    window.history.replaceState(window.history.state, '', url)
+    setOpenLevels(true)
+    backToPlan()
   }
 
   // The runner's runs (uploaded and synced), bests and Strava status, shown inside the plan. Loaded when the plan
@@ -1254,7 +1272,9 @@ export function App() {
                 races={races}
                 onRetryRaces={retryRaces}
                 initial={builderInitial}
-                saved={savedOnScreen !== null}
+                // An edit picked up again after a reload is still an edit of the saved plan, though that isn't on screen.
+                saved={savedOnScreen !== null || (restoredEdit !== null && builderKey === 0)}
+                onChangeLevel={plan.kind === 'ready' ? changeLevel : undefined}
                 preset={preset}
                 units={units}
                 busy={plan.kind === 'loading'}
@@ -1358,6 +1378,9 @@ export function App() {
                 // The bar's Home does this job wherever the bar is shown.
                 onBack={state.kind === 'ready' && !showBar ? () => go('home') : undefined}
                 units={units}
+                levelFact={plan.inputs.level && planWords(plan.inputs.level, plan.inputs.workouts)}
+                openLevels={openLevels}
+                onLevelsOpened={() => setOpenLevels(false)}
                 shareUrl={plan.plan.isPrivate ? '' : `${window.location.origin}${window.location.pathname}?${toSearchParams({ ...plan.inputs, holidays: undefined })}`}
                 calendar={
                   plan.plan.isPrivate ? undefined : savedOnScreen && calendarLink.token
@@ -1391,6 +1414,11 @@ export function App() {
                     preview: async (change) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); return api.me.previewLifeChange(token, savedOnScreen, change) },
                     apply: async (change, proposalToken) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); const result = await api.me.applyLifeChange(token, savedOnScreen, change, proposalToken); setPlan({ ...plan, plan: result.proposed }) },
                     restore: async (dates) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); const result = await api.me.restoreSessions(token, savedOnScreen, dates); setPlan({ ...plan, plan: result.plan }) },
+                  },
+                  levels: plan.plan.isPrivate ? undefined : {
+                    get: async () => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); return api.me.planLevel(token, savedOnScreen) },
+                    preview: async (change) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); return api.me.previewLevel(token, savedOnScreen, change) },
+                    apply: async (change, previewToken) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your plan.'); showSaved(await api.me.applyLevel(token, savedOnScreen, change, previewToken)) },
                   },
                   breaks: {
                     preview: async (rest) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to plan a break.'); return api.me.previewBreak(token, savedOnScreen, rest) },

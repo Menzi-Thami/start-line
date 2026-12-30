@@ -11,7 +11,7 @@ import type { ReplanAction } from './Replan'
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type TouchEvent } from 'react'
 import type { CalendarLinks } from '../../lib/calendar-links'
 import { buildIcs } from '../../lib/ics'
-import { formatDate, formatDistance, formatDuration, formatPace, formatPaceRange, parseTimeSpan, type Units } from '../../lib/format'
+import { formatDate, formatDistance, formatDuration, formatPace, formatPaceRange, inUnits, parseTimeSpan, type Units } from '../../lib/format'
 import { planProgress } from '../../lib/plan-day'
 import { ranKmByWeek, runsByDate } from '../../lib/plan-runs'
 import { prefersMotion } from '../../lib/motion'
@@ -72,6 +72,12 @@ interface Props {
   toolbarExtra?: ReactNode
   /** Rebuilds the plan from today after a setback, or undoes a rebuild. Offered in "Change my plan". */
   onReplan?: ReplanAction
+  /** How hard this plan is, in words. Undefined for a plan from before levels. */
+  levelFact?: string
+  /** Opens Change my plan on Make it easier or harder, from the plan's answers. */
+  openLevels?: boolean
+  /** Told once that's been done, so coming back to the plan later doesn't open it again. */
+  onLevelsOpened?: () => void
   /** Links that subscribe Apple, Google or Outlook calendars to this plan. Without them, only the file download shows. */
   calendar?: CalendarLinks
   /** The runner's uploaded runs. Without them (signed out, or accounts off) the plan shows on its own. */
@@ -131,7 +137,7 @@ function weekToShow(plan: TrainingPlan, today: string, currentWeek: number | nul
   return today < first.startDate ? { week: first, when: 'soon' } : { week: last, when: 'past' }
 }
 
-export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, reveal = false, openTab, onBack, units, shareUrl, today, toolbarExtra, onReplan, calendar, runs, onOpenRun, bests, coach, coachNotes, onInjuryReplan, onUseGoal, onEditStrength, onEditPlan, progressInBar = false, canCompleteRuns = true, onTabChange, journeyPlanId, onNewRace, onOpenJourney, onOpenRecovery, onSignIn, onLoadActivity }: Props) {
+export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, reveal = false, openTab, onBack, units, shareUrl, today, toolbarExtra, onReplan, levelFact, openLevels: askedForLevels = false, onLevelsOpened, calendar, runs, onOpenRun, bests, coach, coachNotes, onInjuryReplan, onUseGoal, onEditStrength, onEditPlan, progressInBar = false, canCompleteRuns = true, onTabChange, journeyPlanId, onNewRace, onOpenJourney, onOpenRecovery, onSignIn, onLoadActivity }: Props) {
   const journey = useJourney(!!journeyPlanId)
   const journeyData = journey.state.kind === 'ready' ? journey.state.journey : null
   const completedRace = !!chapterFor(journeyData, journeyPlanId)?.raceResult
@@ -153,6 +159,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
   const [moveRequest, setMoveRequest] = useState<{ from: string; to?: string; id: number } | null>(null)
   const moveSequence = useRef(0)
   const [breakAsk, setBreakAsk] = useState<{ from: string; id: number } | null>(null)
+  const [openLevels] = useState(askedForLevels)
   const closeMove = useCallback(() => setMoveRequest(null), [])
   const toolsRowRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -271,6 +278,17 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
     // A different plan, not an in-place change to this one (a rating, a plan change or its undo, a weekly adjustment): those
     // keep the runner where they are and let the control they used put focus on its own result.
   }, [planKey, preparationMode, reviewLink])
+
+  // Sent here from the plan's answers to make it easier or harder: bring that into view once, over the heading's focus.
+  useEffect(() => {
+    if (!openLevels) return
+    const panel = document.getElementById('change-plan')
+    panel?.scrollIntoView?.({ block: 'start' })
+    panel?.querySelector('summary')?.focus({ preventScroll: true })
+    onLevelsOpened?.()
+    // Once, as the plan opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openLevels])
 
   // The review link waits for the saved plan's check-ins, then brings the weekly review into view once.
   const reviewReady = !trainingEnded && !!coach && currentWeek !== null
@@ -507,6 +525,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         {!concluded && <li>
           {count(plan.weeks.length, 'week')} from {formatDate(plan.startDate)}
         </li>}
+        {!concluded && !plan.isPrivate && levelFact && <li>{levelFact}</li>}
       </ul>
 
       {!concluded && plan.isPrivate && journeyPlanId && <PrivateCoachPilotPanel evidenceKey={completionsKey(entries, runs ?? [])} planId={journeyPlanId} today={today} units={units} controls onPlanChanged={onPrivatePlanChanged} />}
@@ -530,7 +549,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         <div className="callout plan-notes" role="note">
           <ul>
             {notes.map((w) => (
-              <li key={w.code}>{w.message}</li>
+              <li key={w.code}>{inUnits(w.message, units)}</li>
             ))}
           </ul>
         </div>
@@ -647,7 +666,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         </div>
       </div>
       <div className="plan-tools" hidden={tab === 'progress'}>
-        {!trainingEnded && <ChangePlan key={breakAsk?.id ?? 0} breakFrom={breakAsk?.from} breaks={coach?.adjustments?.breaks} plan={plan} today={today} units={units} life={coach?.adjustments?.life} week={coach?.adjustments} onReplan={onReplan} onUseGoal={onUseGoal} />}
+        {!trainingEnded && <ChangePlan key={breakAsk?.id ?? 0} breakFrom={breakAsk?.from} breaks={coach?.adjustments?.breaks} plan={plan} today={today} units={units} life={coach?.adjustments?.life} week={coach?.adjustments} levels={plan.isPrivate ? undefined : coach?.adjustments?.levels} openLevels={openLevels} onReplan={onReplan} onUseGoal={onUseGoal} />}
         {/* Everything to take the plan elsewhere, in one row. */}
         <div className="plan-actions plan-tools-row" ref={toolsRowRef} role="group" aria-label="Plan tools">
           {!plan.isPrivate && <button type="button" className="button button-quiet" onClick={() => void copyLink()}>Share link</button>}

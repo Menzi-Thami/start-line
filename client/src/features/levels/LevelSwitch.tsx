@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../lib/api-client'
+import { formatDate, inUnits, type Units } from '../../lib/format'
+import type { LevelPreview, LevelRequest, PlanLevel, TrainingLevel, TrainingPlan } from '../../lib/types'
+import { ChangedWeek } from '../coaching/ChangedWeek'
+import { problemMessage } from '../plan/problem'
+import { EffortTable } from './EffortTable'
+import { LevelChoice } from './LevelChoice'
+import { planWords, workoutsFor } from './level-words'
+import { WorkoutsChoice } from './WorkoutsChoice'
+import './levels.css'
+
+export interface LevelActions {
+  /** How hard the plan is now, and whether it can still be changed. */
+  get: () => Promise<PlanLevel>
+  preview: (change: LevelRequest) => Promise<LevelPreview>
+  apply: (change: LevelRequest, token: string) => Promise<void>
+}
+
+interface Props {
+  plan: TrainingPlan
+  units: Units
+  actions: LevelActions
+  /** The runner is finished here: their plan changed, or they kept it. Says so in words. */
+  onDone: (message: string) => void
+}
+
+/** Makes a saved plan easier or harder from next week on. The runner sees the new weeks before anything is saved. */
+export function LevelSwitch({ plan, units, actions, onDone }: Props) {
+  const [now, setNow] = useState<PlanLevel | null>(null)
+  const [level, setLevel] = useState<TrainingLevel | null>(null)
+  const [workouts, setWorkouts] = useState<TrainingLevel | null>(null)
+  const [preview, setPreview] = useState<{ change: LevelRequest; result: LevelPreview } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const working = useRef(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  // The page hands over fresh actions each time it draws; asking how hard the plan is belongs to opening this, not to that.
+  const get = useRef(actions.get)
+  useEffect(() => { get.current = actions.get }, [actions.get])
+
+  useEffect(() => {
+    let active = true
+    get.current().then((found) => {
+      if (!active) return
+      setNow(found)
+      setLevel(found.level)
+      setWorkouts(found.workouts)
+    }).catch((e: unknown) => { if (active) setError(problemMessage(e)) })
+    return () => { active = false }
+  }, [attempt])
+
+  const token = preview?.result.token
+  useEffect(() => { if (token) headingRef.current?.focus() }, [token])
+
+  const run = useCallback(async (work: () => Promise<void>) => {
+    if (working.current) return
+    working.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await work()
+    } catch (e) {
+      setError(problemMessage(e))
+    } finally {
+      working.current = false
+      setBusy(false)
+    }
+  }, [])
+
+  const look = (change: LevelRequest) => run(async () => setPreview({ change, result: await actions.preview(change) }))
+  const use = ({ change, result }: { change: LevelRequest; result: LevelPreview }) => run(async () => {
+    try {
+      await actions.apply(change, result.token)
+    } catch (e) {
+      // The plan moved on since they looked: say so, and show what the change gives now. If it can't, back to the choice.
+      if (!(e instanceof ApiError) || e.status !== 409) throw e
+      const fresh = await actions.preview(change).catch((failure: unknown) => { setPreview(null); throw failure })
+      setPreview({ change, result: fresh })
+      throw e
+    }
+    onDone(`Your plan has changed: ${planWords(change.level, change.workouts).toLowerCase()} from ${formatDate(result.from)}.`)
+  })
+
+  const problem = error && <p className="field-error" role="alert">{error}</p>
+  if (!now) {
+    return (
+      <div className="level-switch">
+        {problem || <p className="field-help" role="status">Checking your plan…</p>}
+        {error && <div className="submit-row"><button type="button" className="button button-quiet" onClick={() => { setError(null); setAttempt((n) => n + 1) }}>Try again</button></div>}
+      </div>
+    )
+  }
+  if (!now.canChange) return <div className="level-switch"><p role="status">{now.whyNot ?? 'This plan can’t be made easier or harder now.'}</p></div>
+
+  if (preview) {
+    const { change, result } = preview
+    const started = result.from > plan.startDate
+    return (
+      <div className="level-switch">
+        <h3 ref={headingRef} tabIndex={-1}>{planWords(result.level, result.workouts)}</h3>
+        <p>{started ? `Starts ${formatDate(result.from, 'long')}. Weeks you’ve already done stay as they are.` : `Your plan hasn’t started yet, so all of it changes, from ${formatDate(result.from, 'long')}.`}</p>
+        <EffortTable units={units} columns={[{ title: 'Now', effort: result.before }, { title: 'New', effort: result.after, chosen: true }]} />
+        {result.warnings.length > 0 && (
+          <div className="callout" role="note"><ul>{result.warnings.map((w) => <li key={w.code}>{inUnits(w.message, units)}</li>)}</ul></div>
+        )}
+        <h4>Your new weeks</h4>
+        <ul className="level-weeks">
+          {result.weeks.map((week) => <li key={week.startDate}><ChangedWeek week={week} before={plan.weeks.find((w) => w.startDate === week.startDate)} units={units} /></li>)}
+        </ul>
+        <p className="field-help">This is a preview. Your plan hasn’t changed.</p>
+        {problem}
+        <div className="submit-row">
+          <button type="button" className="button button-primary" disabled={busy} aria-busy={busy} onClick={() => void use({ change, result })}>{busy ? 'One moment…' : 'Use this plan'}</button>
+          <button type="button" className="button button-quiet" disabled={busy} onClick={() => onDone('Your plan stays as it is.')}>Keep my plan</button>
+        </div>
+      </div>
+    )
+  }
+
+  const change = level && { level, workouts: workoutsFor(level, workouts) }
+  const same = !!change && change.level === now.level && change.workouts === workoutsFor(change.level, now.workouts)
+  return (
+    <div className="level-switch">
+      {!now.level && <p>Your plan was made before you could choose. Pick a level to see what would change. Nothing changes unless you say so.</p>}
+      <LevelChoice value={level} onChange={setLevel} units={units} current={now.level}
+        suggestion={now.suggested ? { level: now.suggested, reason: now.reason } : null} />
+      <details className="disclosure">
+        <summary>Workout difficulty</summary>
+        <WorkoutsChoice value={workouts} onChange={setWorkouts} />
+      </details>
+      {problem}
+      <div className="submit-row">
+        <button type="button" className="button" disabled={busy || !change || same} aria-busy={busy} onClick={() => change && void look(change)}>{busy ? 'Working it out…' : 'Show what changes'}</button>
+      </div>
+    </div>
+  )
+}

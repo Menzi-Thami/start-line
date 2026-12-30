@@ -5,6 +5,8 @@ type Schemas = components['schemas']
 
 export type DayOfWeek = Schemas['DayOfWeek']
 export type Experience = Schemas['Experience']
+/** How hard a plan is. The runner picks it; nothing is chosen for them. */
+export type TrainingLevel = Schemas['TrainingLevel']
 export type PaceZone = Schemas['PaceZone']
 export type SessionType = Schemas['SessionType']
 export type TrainingPhase = Schemas['TrainingPhase']
@@ -38,6 +40,14 @@ export type CoachReason = Schemas['CoachReason']
 export type CoachingProposal = Schemas['CoachingProposalDto']
 /** A goal the rules suggest, with the plan now and the plan it would give. No suggestion: only the current goal. */
 export type GoalReview = Schemas['GoalReviewDto']
+/** What a plan asks for at its biggest: the longest of each kind of run in it. */
+export type PlanEffort = Schemas['PlanEffort']
+/** This runner's own plan at each level, and the level that fits what they do now. */
+export type LevelGuide = Schemas['LevelChoicesDto']
+export type PlanLevel = Schemas['PlanLevelDto']
+/** A plan made easier or harder, previewed. Nothing changes until it's applied with its token. */
+export type LevelPreview = Schemas['LevelPreviewDto']
+export type LevelRequest = Schemas['LevelRequest']
 export type RemainingWeekProposal = Schemas['RemainingWeekProposalDto']
 export type LifeChange = Schemas['LifeChange']
 export type LifeProposal = Schemas['LifeProposalDto']

@@ -1,8 +1,8 @@
 import { useId, useState, type FormEvent } from 'react'
-import { ApiError } from '../../lib/api-client'
 import { formatDate, formatDuration, parseTimeSpan, toKilometres, type Units } from '../../lib/format'
 import type { ReplanInputs } from '../../lib/plan-url'
 import type { Setback, TrainingPlan } from '../../lib/types'
+import { problemMessage as messageOf } from './problem'
 
 /** Rebuilds the plan from today after a setback, or (with undefined) puts it back as first built. */
 export type ReplanAction = (replan: ReplanInputs | undefined) => Promise<void>
@@ -19,11 +19,6 @@ const AFTER: Record<Setback, string> = {
   Illness: 'illness',
   Injury: 'injury',
   Behind: 'running less than planned',
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof ApiError) return Object.values(error.fieldErrors).flat()[0] ?? error.message
-  return error instanceof Error ? error.message : 'That didn’t work. Try again.'
 }
 
 /** Says a plan was rebuilt, and offers to undo it or take the slower goal it suggests. */

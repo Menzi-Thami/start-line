@@ -1,0 +1,201 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
+import type { PlanInputs } from '../../lib/plan-url'
+import type { GeneratePlanRequest } from '../../lib/types'
+import { levelGuide } from '../../test/level-fixtures'
+import { racesFixture, server } from '../../test/server'
+import { BuilderForm, type FieldErrors } from '../builder/BuilderForm'
+import { EffortTable } from './EffortTable'
+
+const inputs: PlanInputs = { raceSlug: 'two-oceans-ultra-2027', goalSeconds: 21600, runDays: ['Tuesday', 'Thursday', 'Saturday', 'Sunday'], longRunDay: 'Sunday', experience: 'Regular', strengthDays: [], planFrom: '2026-10-08', version: 5, level: 'Medium' }
+
+/** The wizard on its Review step. An unsaved plan's answers land there, with everything still open to change. */
+function review({ initial = inputs, saved = false, units = 'km' as 'km' | 'mi', onChangeLevel, serverErrors = {} }: { initial?: PlanInputs; saved?: boolean; units?: 'km' | 'mi'; onChangeLevel?: () => void; serverErrors?: FieldErrors } = {}) {
+  const onSubmit = vi.fn()
+  const props = { races: { kind: 'ready' as const, races: racesFixture }, onRetryRaces: vi.fn(), initial, saved, units, busy: false, today: '2026-10-28', onSubmit, onChangeLevel }
+  const view = render(<BuilderForm {...props} serverErrors={serverErrors} />)
+  return { onSubmit, user: userEvent.setup(), refuse: (errors: FieldErrors) => view.rerender(<BuilderForm {...props} initial={null} saved={false} serverErrors={errors} />) }
+}
+
+const levels = () => within(screen.getByRole('group', { name: 'How hard should your plan be?' }))
+const answerWith = (reply: () => Response | Promise<Response>) => {
+  const asked: GeneratePlanRequest[] = []
+  server.use(http.post('*/api/v1/plans/levels', async ({ request }) => { asked.push(await request.json() as GeneratePlanRequest); return reply() }))
+  return asked
+}
+const build = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Build my plan' }))
+const WAIT = { timeout: 3000 }
+
+describe('How hard should your plan be?', () => {
+  it('starts on Medium, and says which one suits the runner without picking it for them', async () => {
+    answerWith(() => HttpResponse.json(levelGuide))
+    const { user, onSubmit } = review()
+    expect(levels().getAllByRole('radio')).toHaveLength(3)
+    expect(levels().getByRole('radio', { name: 'Medium' })).toBeChecked()
+
+    expect(await screen.findByText('Suggested for you', {}, WAIT)).toBeVisible()
+    const hard = levels().getByRole('radio', { name: 'Hard' })
+    expect(hard).toHaveAccessibleDescription(/Suggested for you.*You already run about 60 km a week/)
+    expect(hard).toHaveAccessibleDescription(/Longest run 34 km, biggest week 78 km, up to 2 hard days a week\./)
+    expect(hard).not.toBeChecked()
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ version: 5, level: 'Medium' })
+    expect(onSubmit.mock.calls[0]![0].workouts).toBeUndefined()
+  })
+
+  it('sets the three side by side, in the runner’s own distances', async () => {
+    const asked = answerWith(() => HttpResponse.json(levelGuide))
+    const { user } = review()
+    const summary = await screen.findByText('Compare the three', { selector: 'summary' }, WAIT)
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    await user.click(summary)
+    const table = screen.getByRole('table', { name: /Distances in kilometres/ })
+    expect(within(table).getAllByRole('row').map((row) => [...row.children].map((c) => c.textContent))).toEqual([
+      ['Kind of run', 'Easy', 'Medium', 'Hard'],
+      ['Longest run', '26', '31', '34'],
+      ['Everyday runs', '8', '11', '14'],
+      ['Recovery runs', '6', '8', '10'],
+      ['Tempo runs', '9', '12', '16'],
+      ['Intervals', '8', '11', '13.5'],
+      ['Hard days a week', '1', '2', '2'],
+      ['Biggest week', '48', '63.5', '78'],
+    ])
+    // Picking a level is not a new question: the answer already covers all three.
+    await user.click(levels().getByRole('radio', { name: 'Hard' }))
+    expect(screen.getByText(/long runs stop at 3 h 30 min/)).toBeVisible()
+    expect(screen.queryByText('Your plan starts next Monday.')).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(asked).toHaveLength(1)
+    expect(screen.getByRole('table')).toBeVisible()
+  })
+
+  it.each([
+    ['the request fails', () => new HttpResponse(null, { status: 500 })],
+    ['the answer makes no sense', () => HttpResponse.json({ suggested: 'Hard', levels: [{}] })],
+  ])('hides only the help when %s', async (_, reply) => {
+    const asked = answerWith(reply)
+    const { user, onSubmit } = review()
+    await waitFor(() => expect(asked).toHaveLength(1), WAIT)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByText('Suggested for you')).toBeNull()
+    expect(screen.queryByText('Compare the three')).toBeNull()
+    await user.click(levels().getByRole('radio', { name: 'Easy' }))
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ level: 'Easy' })
+  })
+
+  it('asks how far they run now just above it, and never needs an answer', async () => {
+    const { user, onSubmit } = review()
+    const distance = screen.getByLabelText(/How many kilometres do you run in a normal week\?/)
+    expect(distance).toHaveAccessibleDescription('Leave it blank if you’re not sure. We’ll start gently.')
+    expect(distance.closest('details')).toBeNull()
+    expect(distance.compareDocumentPosition(levels().getByRole('radio', { name: 'Easy' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await user.type(distance, '40')
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ currentWeeklyKm: 40 })
+  })
+
+  it('keeps a different level for the workouts under More options', async () => {
+    const asked = answerWith(() => HttpResponse.json(levelGuide))
+    const { user, onSubmit } = review()
+    expect(screen.getByText('More options', { selector: 'summary' }).closest('details')).not.toHaveAttribute('open')
+    await user.click(screen.getByText('More options', { selector: 'summary' }))
+    const workouts = within(screen.getByRole('group', { name: 'Workout difficulty' }))
+    expect(workouts.getByRole('radio', { name: 'Same as my plan' })).toBeChecked()
+    await user.click(workouts.getByRole('radio', { name: 'Medium' }))
+    await user.click(levels().getByRole('radio', { name: 'Hard' }))
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ level: 'Easy', workouts: 'Medium' }), WAIT)
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ level: 'Hard', workouts: 'Medium' })
+    // The same as the plan is no choice at all.
+    await user.click(workouts.getByRole('radio', { name: 'Hard' }))
+    await build(user)
+    expect(onSubmit.mock.calls[1]![0].workouts).toBeUndefined()
+  })
+
+  it('keeps what was worked out about the runner out of the answers, the link and this device', async () => {
+    answerWith(() => HttpResponse.json(levelGuide))
+    const { user, onSubmit } = review()
+    await screen.findByText('Suggested for you', {}, WAIT)
+    await user.click(levels().getByRole('radio', { name: 'Hard' }))
+    await build(user)
+    const kept = [JSON.stringify(onSubmit.mock.calls), window.location.href, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join()
+    expect(kept).toContain('"level":"Hard"')
+    expect(kept).not.toMatch(/suggest|biggestWeek|longestRun|60 km|\b34\b|\b78\b/)
+  })
+
+  it('reads in miles for a runner who uses them', async () => {
+    answerWith(() => HttpResponse.json(levelGuide))
+    const { user } = review({ units: 'mi' })
+    expect(screen.getByLabelText(/How many miles do you run in a normal week\?/)).toBeVisible()
+    expect(await screen.findByText(/You already run about 37.3 mi a week/, {}, WAIT)).toBeVisible()
+    await user.click(screen.getByText('Compare the three', { selector: 'summary' }))
+    expect(screen.getByRole('row', { name: 'Longest run 16.2 19.3 21.1' })).toBeVisible()
+  })
+
+  it('puts the API’s complaint about a level beside the levels', () => {
+    review({ serverErrors: { level: 'That level isn’t one we know.' } })
+    expect(screen.getByRole('group', { name: 'How hard should your plan be?' })).toHaveAccessibleDescription('That level isn’t one we know.')
+  })
+})
+
+describe('the level of a plan that’s already saved', () => {
+  const changedOver: PlanInputs = { ...inputs, level: 'Hard', workouts: 'Medium', levelFrom: { date: '2026-10-19', km: 40, longKm: 16 } }
+
+  it('is only words here, with the way to Change my plan', async () => {
+    const onChangeLevel = vi.fn()
+    const { user, onSubmit } = review({ initial: changedOver, saved: true, onChangeLevel })
+    expect(screen.queryByRole('group', { name: 'How hard should your plan be?' })).toBeNull()
+    expect(screen.getByText('Hard plan, medium workouts.').parentElement).toHaveTextContent('Hard plan, medium workouts. To change it, use Change my plan.')
+    // Any other edit carries the level and where it changed over, untouched.
+    await user.type(screen.getByLabelText(/normal week/), '40')
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ version: 5, level: 'Hard', workouts: 'Medium', levelFrom: changedOver.levelFrom, currentWeeklyKm: 40 })
+    await user.click(screen.getByRole('button', { name: 'Change my plan' }))
+    expect(onChangeLevel).toHaveBeenCalledOnce()
+  })
+
+  it('stays the plan it was when saving is refused and the plan is no longer behind the form', async () => {
+    const { user, onSubmit, refuse } = review({ initial: { ...changedOver, version: 5 }, saved: true })
+    refuse({ currentKm: 'Enter 300 or less.' })
+    expect(screen.queryByRole('group', { name: 'How hard should your plan be?' })).toBeNull()
+    await user.type(screen.getByLabelText(/normal week/), '30')
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ planFrom: inputs.planFrom, level: 'Hard', levelFrom: changedOver.levelFrom })
+  })
+
+  it('keeps an older plan’s version, and says where to choose', async () => {
+    const { user, onSubmit } = review({ initial: { ...inputs, version: 4, level: undefined }, saved: true })
+    expect(screen.getByText(/To choose how hard your plan is, use/)).toBeVisible()
+    await user.type(screen.getByLabelText(/normal week/), '40')
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0].version).toBe(4)
+    expect(onSubmit.mock.calls[0]![0]).not.toHaveProperty('level')
+  })
+
+  it('can be chosen again for another race, starting from the level they had', async () => {
+    const { user, onSubmit } = review({ initial: changedOver, saved: true })
+    await user.click(screen.getByRole('button', { name: 'Change race' }))
+    await user.click(screen.getByRole('radio', { name: /Comrades/ }))
+    for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(levels().getByRole('radio', { name: 'Hard' })).toBeChecked()
+    await build(user)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ raceSlug: expect.stringContaining('comrades'), version: 5, level: 'Hard', workouts: 'Medium' })
+    expect(onSubmit.mock.calls[0]![0].levelFrom).toBeUndefined()
+  })
+})
+
+describe('the table of runs', () => {
+  it('leaves out a kind of run no plan has, and says None where only one lacks it', () => {
+    const [easy, medium, hard] = levelGuide.levels
+    render(<EffortTable units="km" columns={[
+      { title: 'Easy', effort: { ...easy!.effort, intervalsKm: null, recoveryKm: null } },
+      { title: 'Medium', effort: { ...medium!.effort, recoveryKm: null } },
+      { title: 'Hard', effort: { ...hard!.effort, recoveryKm: null } },
+    ]} />)
+    expect(screen.queryByRole('rowheader', { name: 'Recovery runs' })).toBeNull()
+    expect(screen.getByRole('row', { name: /^Intervals/ })).toHaveTextContent('Intervals–None1113.5')
+  })
+})

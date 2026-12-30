@@ -2,12 +2,13 @@ import { useState } from 'react'
 import type { Units } from '../../lib/format'
 import type { TrainingPlan } from '../../lib/types'
 import { RemainingWeekAdjustment, type RemainingWeekActions } from '../coaching/RemainingWeekAdjustment'
+import { LevelSwitch, type LevelActions } from '../levels/LevelSwitch'
 import { ChangedDays, LifeHappens, type LifeChoice, type LifeHappensActions } from './LifeHappens'
 import { PlanBreakForm, PlannedBreaks, type BreakActions } from './PlanBreak'
 import { ReplanBanner, ReplanForm, type ReplanAction } from './Replan'
 import { canReplan } from './plan-math'
 
-type Choice = LifeChoice | 'break' | 'week' | 'rebuild'
+type Choice = LifeChoice | 'break' | 'week' | 'rebuild' | 'level'
 
 const LIFE: readonly { value: LifeChoice; label: string }[] = [
   { value: 'MissedRun', label: 'Missed a run' },
@@ -28,6 +29,10 @@ interface Props {
   breakFrom?: string
   /** An easier rest of this week, for a saved plan. */
   week?: Partial<RemainingWeekActions>
+  /** An easier or harder plan from next week on, for a saved plan. */
+  levels?: LevelActions
+  /** Opens straight on Make it easier or harder, from the plan's answers. */
+  openLevels?: boolean
   onReplan?: ReplanAction
   onUseGoal?: (goalSeconds: number) => void
   /** Opens by itself, from an older link to one of the separate forms this replaced. */
@@ -35,11 +40,11 @@ interface Props {
 }
 
 /**
- * One door for every change to the plan: a missed run, a short day, travel, feeling unwell, a planned break, an off-track week or a
- * rebuild from today. Each previews before it saves. Moving a single run stays on that run's day.
+ * One door for every change to the plan: a missed run, a short day, travel, feeling unwell, a planned break, an off-track week, a
+ * rebuild from today, or an easier or harder plan. Each previews before it saves. Moving a single run stays on that run's day.
  */
-export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, onReplan, onUseGoal, defaultOpen = false }: Props) {
-  const [choice, setChoice] = useState<Choice | null>(breaks && breakFrom ? 'break' : null)
+export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, levels, openLevels = false, onReplan, onUseGoal, defaultOpen = false }: Props) {
+  const [choice, setChoice] = useState<Choice | null>(breaks && breakFrom ? 'break' : openLevels ? 'level' : null)
   const [message, setMessage] = useState<string | null>(null)
   const reviewWeek = week?.reviewRemaining && week.applyRemaining ? { reviewRemaining: week.reviewRemaining, applyRemaining: week.applyRemaining } : null
   const rebuild = onReplan && canReplan(plan, today)
@@ -48,15 +53,16 @@ export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, 
     ...(breaks && today < plan.race.date ? [{ value: 'break' as const, label: 'Plan a break' }] : []),
     ...(reviewWeek ? [{ value: 'week' as const, label: 'Week off track' }] : []),
     ...(rebuild ? [{ value: 'rebuild' as const, label: 'Rebuild from today' }] : []),
+    ...(levels && today < plan.race.date ? [{ value: 'level' as const, label: 'Make it easier or harder' }] : []),
   ]
   const banner = onReplan && <ReplanBanner plan={plan} onReplan={onReplan} onUseGoal={onUseGoal} />
   if (choices.length === 0) return banner || null
   return (
     <>
       {banner}
-      <details className="disclosure change-plan" id="change-plan" open={defaultOpen || !!breakFrom || undefined}>
+      <details className="disclosure change-plan" id="change-plan" open={defaultOpen || !!breakFrom || openLevels || undefined}>
         <summary>Change my plan</summary>
-        <p className="field-help">Say what happened. You’ll see what changes before anything is saved.</p>
+        <p className="field-help">Say what happened, or what you’d like to change. You’ll see what changes before anything is saved.</p>
         <div className="pills" role="group" aria-label="What happened?">
           {choices.map((c) => (
             <button key={c.value} type="button" className="button button-quiet" aria-pressed={choice === c.value} onClick={() => { setChoice(c.value); setMessage(null) }}>
@@ -64,12 +70,13 @@ export function ChangePlan({ plan, today, units, life, breaks, breakFrom, week, 
             </button>
           ))}
         </div>
-        {life && choice && choice !== 'break' && choice !== 'week' && choice !== 'rebuild' && <LifeHappens key={choice} plan={plan} today={today} units={units} actions={life} situation={choice} />}
+        {life && choice && choice !== 'break' && choice !== 'week' && choice !== 'rebuild' && choice !== 'level' && <LifeHappens key={choice} plan={plan} today={today} units={units} actions={life} situation={choice} />}
         {breaks && choice === 'break' && <PlanBreakForm plan={plan} today={today} units={units} actions={breaks} from={breakFrom}
           onDone={() => { setChoice(null); setMessage('Your break is saved. Nothing from it counts as missed.') }} />}
         {message && <p className="field-help" role="status">{message}</p>}
         {reviewWeek && choice === 'week' && <RemainingWeekAdjustment current={plan} units={units} actions={reviewWeek} />}
         {onReplan && rebuild && choice === 'rebuild' && <ReplanForm today={today} units={units} onReplan={onReplan} onDone={() => setChoice(null)} />}
+        {levels && choice === 'level' && <LevelSwitch plan={plan} units={units} actions={levels} onDone={(text) => { setChoice(null); setMessage(text) }} />}
         {breaks && <PlannedBreaks plan={plan} today={today} units={units} actions={breaks} />}
         {life ? <>
           <ChangedDays plan={plan} today={today} units={units} actions={life} />

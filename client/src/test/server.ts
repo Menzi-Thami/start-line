@@ -3,6 +3,7 @@ import { setupServer } from 'msw/node'
 import type { Race, Reminders, RunData, StravaStatus, TrainingPlan } from '../lib/types'
 import plan from './fixtures/plan-5k.json'
 import races from './fixtures/races.json'
+import { levelGuideUnknown, mediumPlan } from './level-fixtures'
 
 // Fixtures are real responses captured from the API, so the UI is tested against the true contract.
 export const racesFixture = races as Race[]
@@ -57,6 +58,9 @@ export const handlers = [
   }),
   // The wizard's read on the goal; nothing to judge it by, by default.
   http.post('*/api/v1/plans/goal', () => HttpResponse.json({ verdict: 'NotAssessed', summary: 'Add a recent result to check this goal.', reasons: [], suggestedGoal: null, fitnessToday: null, feasibility: 'InsufficientEvidence', factors: [], options: [], steps: [] })),
+  // The runner's plan at each level; no suggestion, by default.
+  http.post('*/api/v1/plans/levels', () => HttpResponse.json(levelGuideUnknown)),
+  http.get('*/api/v1/me/plans/:id/level', () => HttpResponse.json(mediumPlan)),
   http.get('*/api/v1/me/journey/next-goals', () => HttpResponse.json({})),
   // Signed-in views list uploaded runs; none by default. Tests that need runs override this.
   http.get('*/api/v1/me/activities', () => HttpResponse.json([])),

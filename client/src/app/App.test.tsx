@@ -200,7 +200,7 @@ describe('building a plan', () => {
     await next(user)
 
     onStep(4)
-    // Experience, weekly distance, run/walk, a recent race and strength wait, with their defaults, under More options.
+    // Experience, run/walk, a recent race, workout difficulty and strength wait, with their defaults, under More options.
     expect(screen.getByText('More options', { selector: 'summary' }).closest('details')).not.toHaveAttribute('open')
     expect(screen.getByText(/Parkrun PB: 5 km/)).toBeInTheDocument()
     expect(screen.getByText('Tue, Thu, Sun. Long run on Sunday.')).toBeInTheDocument()
@@ -216,10 +216,13 @@ describe('building a plan', () => {
       longRunDay: 'Sunday',
       planFrom: '2026-10-08',
       // A new plan is built with the newest generator, and its link says so.
-      version: 4,
+      version: 5,
+      // Nobody has to choose how hard: it's Medium, workouts included, unless they do.
+      level: 'Medium',
+      workouts: null,
     })
     expect(window.location.search).toContain('goal=1470')
-    expect(window.location.search).toContain('&v=4')
+    expect(window.location.search).toContain('&v=5&lvl=medium')
   })
 
   it('shows the pace a goal works out to', async () => {

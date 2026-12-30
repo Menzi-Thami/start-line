@@ -2414,6 +2414,201 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/plans/{id}/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PlanLevelDto"];
+                        "application/json": components["schemas"]["PlanLevelDto"];
+                        "text/json": components["schemas"]["PlanLevelDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/level/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LevelRequest"];
+                    "text/json": components["schemas"]["LevelRequest"];
+                    "application/*+json": components["schemas"]["LevelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LevelPreviewDto"];
+                        "application/json": components["schemas"]["LevelPreviewDto"];
+                        "text/json": components["schemas"]["LevelPreviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/plans/{id}/level/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApplyLevelRequest"];
+                    "text/json": components["schemas"]["ApplyLevelRequest"];
+                    "application/*+json": components["schemas"]["ApplyLevelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SavedPlanDto"];
+                        "application/json": components["schemas"]["SavedPlanDto"];
+                        "text/json": components["schemas"]["SavedPlanDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plans/{id}/goal/proposal": {
         parameters: {
             query?: never;
@@ -5322,6 +5517,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plans/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GeneratePlanQuery"];
+                    "text/json": components["schemas"]["GeneratePlanQuery"];
+                    "application/*+json": components["schemas"]["GeneratePlanQuery"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["LevelChoicesDto"];
+                        "application/json": components["schemas"]["LevelChoicesDto"];
+                        "text/json": components["schemas"]["LevelChoicesDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans/goal": {
         parameters: {
             query?: never;
@@ -5419,6 +5679,11 @@ export interface paths {
                     RunWalk?: components["schemas"]["RunWalkMode"];
                     ReplanGoal?: string;
                     Holidays?: components["schemas"]["PlannedHoliday"][];
+                    Level?: components["schemas"]["TrainingLevel"];
+                    Workouts?: components["schemas"]["TrainingLevel"];
+                    LevelFrom?: string;
+                    LevelFromKm?: number;
+                    LevelFromLongKm?: number;
                     units?: string;
                 };
                 header?: never;
@@ -6619,6 +6884,11 @@ export interface components {
         ApplyGoalRequest: {
             token: string;
         };
+        ApplyLevelRequest: {
+            level: components["schemas"]["TrainingLevel"];
+            workouts: null | components["schemas"]["TrainingLevel"];
+            token: string;
+        };
         ApplyLifeChangeRequest: {
             change: components["schemas"]["LifeChange"];
             token: string;
@@ -7114,6 +7384,14 @@ export interface components {
             runWalk?: null | components["schemas"]["RunWalkMode"];
             replanGoal?: null | string;
             holidays?: null | components["schemas"]["PlannedHoliday"][];
+            level?: null | components["schemas"]["TrainingLevel"];
+            workouts?: null | components["schemas"]["TrainingLevel"];
+            /** Format: date */
+            levelFrom?: null | string;
+            /** Format: double */
+            levelFromKm?: null | number;
+            /** Format: double */
+            levelFromLongKm?: null | number;
         };
         GoalFactor: {
             kind: components["schemas"]["GoalFactorKind"];
@@ -7225,6 +7503,31 @@ export interface components {
         JudgedPart: "WholeRun" | "WorkBlock" | "FastestRep" | "None";
         /** @enum {unknown} */
         LegSoreness: "None" | "Mild" | "Heavy";
+        LevelChoicesDto: {
+            suggested: null | components["schemas"]["TrainingLevel"];
+            reason: null | string;
+            levels: components["schemas"]["LevelChoiceDto"][];
+        };
+        LevelChoiceDto: {
+            level: components["schemas"]["TrainingLevel"];
+            effort: components["schemas"]["PlanEffort"];
+            warnings: components["schemas"]["PlanWarningDto"][];
+        };
+        LevelPreviewDto: {
+            token: string;
+            /** Format: date */
+            from: string;
+            level: components["schemas"]["TrainingLevel"];
+            workouts: null | components["schemas"]["TrainingLevel"];
+            before: components["schemas"]["PlanEffort"];
+            after: components["schemas"]["PlanEffort"];
+            weeks: components["schemas"]["PlanWeekDto"][];
+            warnings: components["schemas"]["PlanWarningDto"][];
+        };
+        LevelRequest: {
+            level: components["schemas"]["TrainingLevel"];
+            workouts: null | components["schemas"]["TrainingLevel"];
+        };
         LifeChange: {
             situation: components["schemas"]["LifeSituation"];
             /** Format: date */
@@ -7376,6 +7679,8 @@ export interface components {
             experience: components["schemas"]["Experience"];
             /** Format: double */
             currentWeeklyKm: null | number;
+            level?: null | components["schemas"]["TrainingLevel"];
+            workouts?: null | components["schemas"]["TrainingLevel"];
         };
         /** @enum {unknown} */
         NextStep: "BuildAsPlanned" | "HoldVolume" | "EaseOff" | "LogMore";
@@ -7589,6 +7894,30 @@ export interface components {
             detailsUnavailable: boolean;
             version?: null | string;
             isPrivate?: boolean;
+        };
+        PlanEffort: {
+            /** Format: double */
+            biggestWeekKm: number;
+            /** Format: double */
+            longestRunKm: number;
+            /** Format: int32 */
+            hardDays: number;
+            /** Format: double */
+            everydayKm: null | number;
+            /** Format: double */
+            recoveryKm: null | number;
+            /** Format: double */
+            tempoKm: null | number;
+            /** Format: double */
+            intervalsKm: null | number;
+        };
+        PlanLevelDto: {
+            level: null | components["schemas"]["TrainingLevel"];
+            workouts: null | components["schemas"]["TrainingLevel"];
+            canChange: boolean;
+            whyNot: null | string;
+            suggested: null | components["schemas"]["TrainingLevel"];
+            reason: null | string;
         };
         PlannedHoliday: {
             /** Format: date */
@@ -8729,6 +9058,14 @@ export interface components {
             /** Format: date */
             recentResultDate?: null | string;
             replanGoal?: null | string;
+            level?: null | components["schemas"]["TrainingLevel"];
+            workouts?: null | components["schemas"]["TrainingLevel"];
+            /** Format: date */
+            levelFrom?: null | string;
+            /** Format: double */
+            levelFromKm?: null | number;
+            /** Format: double */
+            levelFromLongKm?: null | number;
             hasRaceSnapshot?: boolean;
             replan?: components["schemas"]["PlanReplan"];
         };
@@ -9307,6 +9644,8 @@ export interface components {
         };
         /** @enum {unknown} */
         TrainingPhase: "Base" | "Build" | "Peak" | "Taper" | "RaceWeek";
+        /** @enum {unknown} */
+        TrainingLevel: "Easy" | "Medium" | "Hard";
         TrainingPlanDto: {
             race: components["schemas"]["RaceSummaryDto"];
             category: components["schemas"]["DistanceCategory"];

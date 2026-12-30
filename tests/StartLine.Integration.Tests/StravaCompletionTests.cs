@@ -164,6 +164,60 @@ public sealed class StravaCompletionTests
     }
 
     [Fact]
+    public async Task Synced_runs_stay_in_the_outlook_for_weeks_because_they_are_fetched_again()
+    {
+        await using var factory = new StravaApiFactory();
+        var runner = await Runner(factory);
+        foreach (var day in new[] { "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-26" }) await runner.Synced(Morning(day), 8000, 410);
+
+        for (var day = 0; day < 21; day++)
+        {
+            factory.Time.Advance(TimeSpan.FromDays(1));
+            await factory.SyncAsync();
+        }
+
+        (await Json(await runner.Client.GetAsync(Url($"/api/v1/me/plans/{runner.PlanId}/outlook")))).GetProperty("runs").GetInt32().ShouldBe(4);
+    }
+
+    /// <summary>Each client is a separate session, as a phone and a laptop are.</summary>
+    [Fact]
+    public async Task A_race_goal_follows_the_runner_to_another_device_and_survives_replacing_the_plan_for_the_same_race()
+    {
+        await using var factory = new StravaApiFactory();
+        factory.Time.SetUtcNow(Wednesday);
+        var subject = Guid.NewGuid().ToString();
+        var phone = await SignedIn(subject);
+        var id = await Save(phone, "00:52:00", replace: false);
+        await Json(await phone.PutAsJsonAsync(Url($"/api/v1/me/plans/{id}/race-aim"), new { aim = "00:45:00" }));
+
+        var laptop = factory.CreateClient().As(subject);
+        (await Aim(laptop, id)).ShouldBe("00:45:00");
+        var replaced = await Save(laptop, "00:50:00", replace: true);
+        (await Aim(phone, replaced)).ShouldBe("00:45:00");
+
+        // Another account on the same laptop sees nothing of it.
+        var other = await SignedIn(Guid.NewGuid().ToString());
+        (await other.GetAsync(Url($"/api/v1/me/plans/{replaced}/outlook"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Aim(other, await Save(other, "00:52:00", replace: false))).ShouldBeNull();
+
+        async Task<HttpClient> SignedIn(string who)
+        {
+            var client = factory.CreateClient().As(who);
+            await Json(await client.PutAsJsonAsync(Url("/api/v1/me"), new { displayName = "Synthetic runner", timeZone = "Africa/Johannesburg", units = "Kilometres", weeklyEmails = false, acceptPrivacyNotice = true }));
+            return client;
+        }
+
+        async Task<Guid> Save(HttpClient client, string goal, bool replace) => (await Json(await client.PostAsJsonAsync(Url("/api/v1/me/plans"), new
+        {
+            replaceCurrent = replace,
+            plan = new { raceName = "Flexible 10K", distanceKm = 10, raceDate = "2026-12-20", goalTime = goal, runDays = new[] { "Monday", "Wednesday", "Friday", "Sunday" }, longRunDay = "Sunday", currentWeeklyKm = 40 },
+        }))).GetProperty("id").GetGuid();
+
+        async Task<string?> Aim(HttpClient client, Guid plan) =>
+            (await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}/outlook")))).GetProperty("raceAim").GetString();
+    }
+
+    [Fact]
     public async Task A_race_goal_is_saved_with_the_plan_and_changes_no_training()
     {
         await using var factory = new StravaApiFactory();

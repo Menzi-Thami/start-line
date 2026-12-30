@@ -15,6 +15,15 @@ const GOAL_READ: Record<GoalVerdict, string> = {
   AtRisk: 'Goal is at risk',
 }
 
+/** The dream finish against the same estimate. Nothing is said when the estimate can't judge a goal. */
+const AIM_READ: Record<GoalVerdict, string> = {
+  NotAssessed: '',
+  AheadOfGoal: 'you’re already quicker than this',
+  OnTrack: 'on track',
+  Stretch: 'a stretch right now',
+  AtRisk: 'beyond your current form',
+}
+
 function validSeconds(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
@@ -26,7 +35,7 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-export function TrainingOutlookBanner({ planId, raceAim = null, outlook, training, onManageEvidence, inPlan = false }: { planId?: string; raceAim?: string | null; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -42,7 +51,7 @@ export function TrainingOutlookBanner({ planId, raceAim = null, outlook, trainin
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim planId={planId} aim={raceAim} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
@@ -67,7 +76,7 @@ export function TrainingOutlookBanner({ planId, raceAim = null, outlook, trainin
 }
 
 /** The finish the runner dreams of, saved with their plan so every device shows it. Training follows its own target. */
-export function RaceAim({ planId, aim: saved, target }: { planId: string; aim: string | null; target: string }) {
+export function RaceAim({ planId, aim: saved, verdict, target }: { planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
   const [aim, setAim] = useState(saved)
   const [lastSaved, setLastSaved] = useState(saved)
@@ -93,7 +102,7 @@ export function RaceAim({ planId, aim: saved, target }: { planId: string; aim: s
   }
 
   return <>
-    {text && <p>Race goal <strong>Sub {text}</strong></p>}
+    {text && <p>Race goal <strong>Sub {text}</strong>{aim === saved && AIM_READ[verdict] ? ` · ${AIM_READ[verdict]}` : ''}</p>}
     <p>Training target <strong>{target}</strong></p>
     <details>
       <summary>{text ? 'Edit race goal' : 'Set race goal'}</summary>

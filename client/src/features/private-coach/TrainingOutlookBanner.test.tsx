@@ -37,6 +37,21 @@ describe('the private training outlook', () => {
     expect(screen.getByText('1:00:00')).toBeVisible()
   })
 
+  it('judges the race goal beside the training target, and says nothing when it cannot', () => {
+    const view = render(<Signed><TrainingOutlookBanner planId="first" raceAim="03:45:00" raceAimVerdict="Stretch" outlook={outlook({ goalVerdict: 'OnTrack' })} /></Signed>)
+    expect(screen.getByText('Sub 3:45:00').parentElement).toHaveTextContent('Race goal Sub 3:45:00 · a stretch right now')
+    expect(screen.getByText(/Training target · Goal looks realistic/)).toBeVisible()
+    view.rerender(<Signed><TrainingOutlookBanner planId="first" raceAim="03:45:00" outlook={outlook()} /></Signed>)
+    expect(screen.getByText('Sub 3:45:00').parentElement).toHaveTextContent(/^Race goal Sub 3:45:00$/)
+  })
+
+  it('reads the race goal from the plan, never from this browser, so clearing storage loses nothing', () => {
+    localStorage.clear()
+    render(<Signed><TrainingOutlookBanner planId="first" raceAim="03:45:00" outlook={outlook()} /></Signed>)
+    expect(screen.getByText('Sub 3:45:00')).toBeVisible()
+    expect(localStorage).toHaveLength(0)
+  })
+
   it('shows the saved goal on any device and says when a change was not saved', async () => {
     const user = userEvent.setup()
     server.use(http.put('*/api/v1/me/plans/first/race-aim', () => new HttpResponse(null, { status: 500 })))

@@ -75,6 +75,32 @@ public sealed class RunDetectionTests
         run.Effort.ShouldBeNull();
     }
 
+    /// <summary>Every repetition here is near the runner's best (5:10/km for 10 km), so only the rests rule them out.</summary>
+    [Theory]
+    [InlineData(3, 3000, 305)]
+    [InlineData(2, 5000, 305)]
+    [InlineData(4, 2000, 300)]
+    [InlineData(2, 8000, 315)] // marathon-pace blocks
+    public void Long_repetitions_with_recoveries_are_tempo_work_and_never_race_evidence(int count, double metres, double pace)
+    {
+        var run = Detect(Reps(count, metres, pace, 600, 450));
+        run.Type.ShouldBeOneOf(DetectedRunType.Tempo, DetectedRunType.LongRun);
+        run.WorkParts.ShouldBe(count);
+        run.Effort.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_progression_run_is_not_race_evidence()
+    {
+        var run = new RunBuilder();
+        foreach (var pace in new[] { 420, 405, 390, 375, 360, 345 }) run = run.Run(2000, pace);
+        Detect(run).Effort.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_fast_downhill_inside_a_run_is_not_race_evidence() =>
+        Detect(new RunBuilder().Run(3000, 400).Run(5000, 285, climbMetres: -150).Run(2000, 400)).Effort.ShouldBeNull();
+
     [Fact]
     public void An_old_lifetime_best_does_not_hide_recent_fitness()
     {

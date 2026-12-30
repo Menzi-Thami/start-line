@@ -98,6 +98,9 @@ public static class RunDetection
     /// <summary>A standard distance this close to the stretch found uses the exact time already measured for it.</summary>
     public const double SameDistanceShare = 0.02;
 
+    /// <summary>Another fast stretch at least this share as long means repetitions: each had a rest before it, so none is a race.</summary>
+    public const double RepetitionShare = 0.25;
+
     private const double ComparisonKm = 10;
 
     public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns)
@@ -151,8 +154,9 @@ public static class RunDetection
         var best = others.Where(o => o.Kind != ActivityKind.TreadmillRun).SelectMany(o => o.BestEfforts)
             .Where(e => e.DistanceMetres >= ShortestEffortMetres && IsBelievable(e.PaceSecondsPerKm))
             .Select(e => Comparable(e.DistanceMetres, e.Elapsed.TotalSeconds)).DefaultIfEmpty(double.PositiveInfinity).Min();
-        return (blocks.Count == 1 ? blocks : blocks.Where(b => b.Faster))
-            .Where(b => !b.Downhill)
+        var fast = blocks.Count == 1 ? blocks : blocks.Where(b => b.Faster).ToList();
+        return fast
+            .Where(b => !b.Downhill && !fast.Any(other => other != b && other.Metres >= b.Metres * RepetitionShare))
             .Select(b => Measure(run, b))
             .Where(e => e.DistanceMetres >= ShortestEffortMetres && e.Elapsed.TotalSeconds >= ShortestEffortSeconds
                 && IsBelievable(e.Elapsed.TotalSeconds * 1000 / e.DistanceMetres))

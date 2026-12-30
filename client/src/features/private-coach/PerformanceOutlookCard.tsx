@@ -35,7 +35,7 @@ export function PerformanceOutlookCard({ planId, refreshKey, units }: { planId: 
 
   if (!data?.outlook) return null
   return <>
-    <TrainingOutlookBanner planId={planId} raceAim={data.raceAim} outlook={data.outlook} />
+    <TrainingOutlookBanner planId={planId} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} />
     {data.runs > 0 && <p className="field-help">
       From {count(data.runs, 'recent run')} · Longest {formatDistance(data.longestRunKm, units)}{data.typicalWeeklyKm ? ` · Typical week ${formatDistance(data.typicalWeeklyKm, units)}` : ''}
     </p>}

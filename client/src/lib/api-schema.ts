@@ -7467,6 +7467,7 @@ export interface components {
             typicalWeeklyKm: null | number;
             /** Format: date-time */
             expiresAt: null | string;
+            raceAimVerdict?: components["schemas"]["GoalVerdict"];
         };
         PersonalBestDto: {
             name: string;
@@ -7792,6 +7793,7 @@ export interface components {
             importedTraining?: null | components["schemas"]["PrivateTrainingSnapshot"];
             weeklyCoach?: null | components["schemas"]["WeeklyCoachView"];
             raceAim?: null | string;
+            raceAimVerdict?: components["schemas"]["GoalVerdict"];
         };
         PrivateCoachPilotPreviewDto: {
             token: string;
@@ -8059,6 +8061,8 @@ export interface components {
             /** Format: int32 */
             runs: number;
             complete: boolean;
+            /** @default true */
+            known: boolean;
         };
         ProblemDetails: {
             type?: null | string;

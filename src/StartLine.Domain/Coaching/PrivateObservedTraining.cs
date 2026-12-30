@@ -5,7 +5,9 @@ namespace StartLine.Domain.Coaching;
 
 public sealed record PrivateRecordingCandidate(Guid ActivityId, DateOnly Date, double DistanceKm, int ElapsedSeconds,
     ActivitySource Source, DateTimeOffset? CachedUntil, bool RecordedOnGarmin, string? ViewUrl, bool Used, bool TrainingOnly, bool CanConfirm, bool HasFeedback, int? Effort, string Reason);
-public sealed record PrivateTrainingWeek(DateOnly Start, double DistanceKm, int Runs, bool Complete);
+/// <param name="Complete">The week has ended.</param>
+/// <param name="Known">Something says what was run that week. With nothing on record the distance is unknown, not zero.</param>
+public sealed record PrivateTrainingWeek(DateOnly Start, double DistanceKm, int Runs, bool Complete, bool Known = true);
 public sealed record PrivateTrainingSnapshot(DateOnly From, DateOnly Through, int Runs, int StravaRuns, int Uploads,
     double DistanceKm, double LongestRunKm, double TypicalWeeklyKm, int CompleteWeeks, int LongRuns,
     int QualityRuns, int RatedRuns, int HeartRateRuns, double? MedianEasyDriftPercent, string Advice,
@@ -37,11 +39,14 @@ public static class PrivateObservedTraining
         var monday = Monday(today);
         var weeks = Enumerable.Range(0, 7).Select(offset => monday.AddDays(-7 * offset)).Where(start => start.AddDays(6) >= from)
             .Order().Select(start => new PrivateTrainingWeek(start,
-                Math.Round(runs.Where(a => a.LocalDate >= start && a.LocalDate <= start.AddDays(6)).Sum(a => a.DistanceKm), 2),
-                runs.Count(a => a.LocalDate >= start && a.LocalDate <= start.AddDays(6)), start >= from && start.AddDays(6) < today)).ToList();
-        var complete = weeks.Where(w => w.Complete).ToList();
+                Math.Round(Enumerable.Range(0, 7).Sum(day => KmOn(start.AddDays(day), runs, checkIns)), 2),
+                runs.Count(a => a.LocalDate >= start && a.LocalDate <= start.AddDays(6)), start >= from && start.AddDays(6) < today,
+                IsKnown(start, runs, checkIns))).ToList();
+        // A week with nothing on record says nothing: counting it as 0 km would call a fit runner undertrained.
+        var complete = weeks.Where(w => w.Complete && w.Known).ToList();
         var weekly = complete.Count == 0 ? 0 : Median(complete.Select(w => w.DistanceKm));
-        var longest = runs.Count == 0 ? 0 : runs.Max(a => a.DistanceKm);
+        var longest = runs.Select(a => a.DistanceKm)
+            .Concat(checkIns.Where(c => c.Date >= from && c.Date <= today).Select(ReportedKm)).DefaultIfEmpty(0).Max();
         var longThreshold = Math.Clamp(raceKm * .4, 8, 16);
         var longRuns = runs.Count(a => a.DistanceKm >= longThreshold);
         var candidates = new List<PrivateRecordingCandidate>();
@@ -118,7 +123,7 @@ public static class PrivateObservedTraining
             : comfortable >= ComfortableSessions ? "ReviewProgression" : "KeepSteady";
         var reasons = new List<string>
         {
-            FormattableString.Invariant($"Reviewed {runs.Count} available recordings across the last {WindowDays} days. Longest run {longest:0.#} km; typical complete-week distance {weekly:0.#} km."),
+            FormattableString.Invariant($"Reviewed {runs.Count} available recordings across the last {WindowDays} days. Longest run {longest:0.#} km; typical week {weekly:0.#} km, from {complete.Count} full weeks with runs on record. Weeks with nothing on record are left out, not counted as zero."),
             "Easy and long runs inform training consistency and endurance, not an all-out race pace. Missing recordings are not missed workouts.",
             "Advice is read-only. Your plan, paces and sessions stay as written until you accept a change."
         };
@@ -163,7 +168,9 @@ public static class PrivateObservedTraining
             || training.LongestRunKm < raceKm * .5;
         if (thin)
         {
-            reasons.Add("The available training does not establish race-distance durability. This is a low-confidence speed projection; the slower end is widened rather than assuming endurance from a short fast result.");
+            reasons.Add(training.CompleteWeeks < RequiredCompleteWeeks
+                ? "There are too few weeks on record to judge endurance, so the slower end is widened. That is a gap in the records, not a judgement on your training."
+                : "The available training does not establish race-distance durability. This is a low-confidence speed projection; the slower end is widened rather than assuming endurance from a short fast result.");
             var upper = (int)Math.Ceiling(outlook.UpperSeconds!.Value * 1.1);
             return outlook with
             {
@@ -176,6 +183,22 @@ public static class PrivateObservedTraining
 
         }
         return outlook with { Reasons = reasons };
+    }
+
+    /// <summary>What was run on a day: the recordings, or what the runner typed in when that's more. Never both added up.</summary>
+    private static double KmOn(DateOnly day, List<Activity> runs, IReadOnlyList<SessionCheckIn> checkIns) =>
+        Math.Max(runs.Where(a => a.LocalDate == day).Sum(a => a.DistanceKm), checkIns.Where(c => c.Date == day).Sum(ReportedKm));
+
+    private static double ReportedKm(SessionCheckIn entry) =>
+        entry.Status != CheckInStatus.Skipped && entry.DistanceKm is { } km && double.IsFinite(km) ? km : 0;
+
+    /// <summary>A run, a typed distance, or a week the runner said they skipped entirely.</summary>
+    private static bool IsKnown(DateOnly start, List<Activity> runs, IReadOnlyList<SessionCheckIn> checkIns)
+    {
+        var end = start.AddDays(6);
+        var answers = checkIns.Where(c => c.Date >= start && c.Date <= end).ToList();
+        return runs.Any(a => a.LocalDate >= start && a.LocalDate <= end) || answers.Any(c => ReportedKm(c) > 0)
+            || answers.Count > 0 && answers.All(c => c.Status == CheckInStatus.Skipped);
     }
 
     private static bool Usable(Activity a) => a.Kind != ActivityKind.Other && double.IsFinite(a.DistanceKm) && a.DistanceKm >= .2

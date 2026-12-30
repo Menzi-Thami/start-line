@@ -189,6 +189,14 @@ public sealed record PrivateTrainingOutlook(
         { EvidenceRequirement = requirement, ProjectionOnly = largestDistanceRatio > DistanceMarginScaleRatio };
     }
 
+    /// <summary>
+    /// How another finish time compares with this estimate, by the same rule as the plan's own goal. Not assessed when the
+    /// training on record is too thin to judge any goal.
+    /// </summary>
+    public GoalVerdict VerdictOn(TimeSpan? finish) => finish is { } time && Status == "Estimate" && !ProjectionOnly
+        && LowerSeconds is { } lower && CentralSeconds is { } central && UpperSeconds is { } upper
+        ? CompareGoal((int)time.TotalSeconds, lower, central, upper) : GoalVerdict.NotAssessed;
+
     /// <summary>Whether a result over this distance can say anything about a race over that one.</summary>
     public static bool CanProject(double resultKm, double raceKm) => raceKm is >= MinimumRaceKm and <= MaximumRaceKm
         && resultKm is >= MinimumResultKm and <= MaximumRaceKm && Math.Max(raceKm / resultKm, resultKm / raceKm) <= MaximumDistanceRatio;

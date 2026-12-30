@@ -16,17 +16,27 @@ has no outline: a synced run gains one the next time it is fetched; an upload st
 ## What may inform a race time
 
 Only one sustained effort: at least 3 km and 12 minutes without a break, hard for the runner and within 3% of their best recent
-running. Easy runs, recoveries and single repetitions never do. The runner's own word always wins: a run they called easy,
+running. Easy runs and recoveries never do, nor does a repetition of any length: with another fast stretch at least a quarter as
+long in the same run, each one had a rest before it. The runner's own word always wins: a run they called easy,
 unfinished, painful or "training only" is out. An outlook resting only on detected efforts keeps low confidence, because a fast
 run is not proof of an all-out one.
 
 `GET /me/plans/{id}/outlook` gives this to every runner. It is worked out on each read, sent no-store and never kept, because a
 synced run is a 7-day cache ([strava-sync.md](strava-sync.md)). It never feeds coaching calls, paces or an AI.
 
+## Weekly distance
+
+A week with nothing on record is unknown, not zero, and stays out of the typical week. A distance the runner typed in counts on days
+with no longer recording; a week they said they skipped is a real zero. With fewer than three known weeks the outlook says the
+records are too thin to judge endurance.
+
+While Strava stays connected, each held run is fetched again before its 7 days are up, so the six weeks stay available. After a
+disconnect or a week of failed refreshes they go, and only uploads and typed distances remain.
+
 ## Race goal and training target
 
 `SavedPlan.RaceAim` is the finish the runner dreams of; `GoalTime` is what the plan trains for. Setting the first changes
-nothing in training. The target only moves when the runner accepts a suggestion.
+nothing in training. The outlook judges both against the same estimate, once there is enough training on record. The target only moves when the runner accepts a suggestion.
 
 ## Not covered yet
 

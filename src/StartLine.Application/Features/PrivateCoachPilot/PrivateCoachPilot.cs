@@ -65,6 +65,8 @@ public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent 
     /// <summary>The finish the runner dreams of, beside the goal the plan trains for. Owner app only, like the evidence above.</summary>
     public TimeSpan? RaceAim { get; init; }
 
+    public GoalVerdict RaceAimVerdict { get; init; } = GoalVerdict.NotAssessed;
+
     /// <summary>The weekly coach's current verdict, the same one Home shows, for the owner and the MCP tools alike.</summary>
     public PersonalCoach.WeeklyCoachView? WeeklyCoach { get; init; }
 }
@@ -377,6 +379,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         {
             ImportedTraining = observed?.Training,
             RaceAim = assistant ? null : access.Saved.RaceAim,
+            RaceAimVerdict = assistant ? GoalVerdict.NotAssessed : outlook.VerdictOn(access.Saved.RaceAim),
             GarminWeeks = weeks,
             WeeklyCoach = await PersonalCoach.WeeklyCoachConsistency.ViewAsync(db, access.Saved, access.Today, cancellationToken),
         };

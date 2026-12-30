@@ -53,6 +53,40 @@ public sealed class PrivateObservedTrainingTests
     }
 
     [Fact]
+    public void Weeks_with_nothing_on_record_are_unknown_not_zero()
+    {
+        // Today is a Sunday, so 5 to 11 October is the last full week.
+        var training = Assess([.. new[] { 7, 9, 11, 13 }.Select(day => Run(daysAgo: day, km: 14))]).Training;
+        training.TypicalWeeklyKm.ShouldBe(56, 0.1);
+        training.CompleteWeeks.ShouldBe(1);
+        training.Weeks.Count(w => w.Complete && !w.Known).ShouldBeGreaterThan(3);
+    }
+
+    [Fact]
+    public void Typed_distances_count_without_adding_to_a_recording_and_a_skipped_week_is_a_real_zero()
+    {
+        var recorded = Run(daysAgo: 7, km: 14);
+        var training = Assess([recorded], [Typed(7, 14), Typed(9, 30), Rating(Run(daysAgo: 16), null, CheckInStatus.Skipped)]).Training;
+        var known = training.Weeks.Where(w => w.Complete && w.Known).ToList();
+        known.Select(w => Math.Round(w.DistanceKm)).ShouldBe([0, 44]);
+        training.LongestRunKm.ShouldBe(30);
+
+        static SessionCheckIn Typed(int daysAgo, double km) => SessionCheckIn.Create(Guid.NewGuid(), Today.AddDays(-daysAgo), SessionType.Easy,
+            new(CheckInStatus.Done, null, DistanceKm: km));
+    }
+
+    [Fact]
+    public void A_dream_time_is_judged_beside_the_training_target()
+    {
+        var outlook = new PrivateTrainingOutlook("Estimate", GoalVerdict.OnTrack, 14340, 13800, 14400, 14160, "Moderate", 2, Today, "", []);
+        outlook.VerdictOn(TimeSpan.FromMinutes(239)).ShouldBe(GoalVerdict.OnTrack);
+        outlook.VerdictOn(TimeSpan.FromMinutes(232)).ShouldBe(GoalVerdict.Stretch);
+        outlook.VerdictOn(TimeSpan.FromMinutes(225)).ShouldBe(GoalVerdict.AtRisk);
+        outlook.VerdictOn(null).ShouldBe(GoalVerdict.NotAssessed);
+        (outlook with { ProjectionOnly = true }).VerdictOn(TimeSpan.FromMinutes(225)).ShouldBe(GoalVerdict.NotAssessed);
+    }
+
+    [Fact]
     public void Easy_runs_and_repetitions_never_become_a_race_time()
     {
         var reps = new RunBuilder().Run(2000, 420);

@@ -6,6 +6,26 @@ namespace StartLine.Domain.Tests.Coaching;
 
 public sealed class PrivateTrainingOutlookTests
 {
+    [Theory]
+    [InlineData(50)]
+    [InlineData(56)]
+    [InlineData(90)]
+    [InlineData(100)]
+    public void Ultras_only_compare_similar_recent_full_results(double km)
+    {
+        var elapsed = (int)(km * 420);
+        var comparable = Result(km * 1.01, elapsed, kind: PrivateBenchmarkKind.Race);
+        var reference = PrivateTrainingOutlook.Assess(km, elapsed, Today, [comparable, Result()]);
+        reference.CentralSeconds.ShouldBe(elapsed);
+        reference.EvidenceCount.ShouldBe(1);
+        reference.Confidence.ShouldBe("Low");
+        reference.ProjectionOnly.ShouldBeTrue();
+        reference.VerdictOn(TimeSpan.FromSeconds(elapsed)).ShouldBe(GoalVerdict.NotAssessed);
+        PrivateTrainingOutlook.Assess(km, elapsed, Today,
+            [Result(km * 0.95, elapsed), Result(km, elapsed, daysAgo: 43), Result(km, elapsed, effort: 5)])
+            .CentralSeconds.ShouldBeNull();
+    }
+
     private static readonly DateOnly Today = new(2026, 11, 2);
 
     private static PrivateBenchmarkResult Result(double km = 10, int seconds = 3000, int daysAgo = 1,

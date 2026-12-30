@@ -262,6 +262,7 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
           <label className="field-label" htmlFor={`${id}-note`}>Anything else? <span className="field-help">(optional)</span></label>
           <textarea id={`${id}-note`} className="input" rows={2} maxLength={280} value={note} onChange={event => setNote(event.target.value)} disabled={busy} />
         </div>
+        {onFullForm && !skipped && <p className="field-help">Your rating stays saved. Add your own distance and time to keep a training record if sync stops.</p>}
         <div className="post-run-rating-actions">
           {onFullForm && <button type="button" className="link-button" onClick={onFullForm} disabled={busy}>Add your own distance and time</button>}
           {quickTick && !existing && (

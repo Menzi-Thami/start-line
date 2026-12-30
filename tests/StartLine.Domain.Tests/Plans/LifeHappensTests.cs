@@ -83,7 +83,7 @@ public sealed class LifeHappensTests
     }
 
     [Fact]
-    public void A_hard_workout_still_cannot_move_to_race_eve()
+    public void An_explicit_move_can_put_a_hard_workout_on_race_eve_but_never_race_day()
     {
         var raceDay = Monday.AddDays(5);
         var plan = new TrainingPlan(Distance.FromKilometres(21.0975), DistanceCategory.HalfMarathon,
@@ -97,9 +97,10 @@ public sealed class LifeHappensTests
         var thursday = Monday.AddDays(3);
         var friday = Monday.AddDays(4);
         var choice = LifeHappens.Propose(plan, thursday, new(LifeSituation.MoveRun, Date: thursday), []);
-        choice.MoveTargets.ShouldNotContain(friday);
+        choice.MoveTargets.ShouldContain(friday);
+        LifeHappens.Propose(plan, thursday, new(LifeSituation.MoveRun, Date: thursday, MoveTo: friday), []).Changes.ShouldNotBeEmpty();
         Should.Throw<DomainException>(() => LifeHappens.Propose(plan, thursday,
-            new(LifeSituation.MoveRun, Date: thursday, MoveTo: friday), []));
+            new(LifeSituation.MoveRun, Date: thursday, MoveTo: raceDay), []));
     }
 
     [Fact]
@@ -201,17 +202,17 @@ public sealed class LifeHappensTests
     }
 
     [Fact]
-    public void A_swap_never_puts_a_run_on_race_day_or_a_hard_one_on_race_eve_and_only_offers_runs()
+    public void A_swap_can_reach_race_eve_but_never_race_day_and_only_offers_runs()
     {
-        // Saturday race: Thursday's intervals can't trade with Friday's shakeout (it would sit on race eve).
+        // Saturday race: Thursday's intervals can trade with Friday's shakeout (it would sit on race eve).
         var raceDay = Monday.AddDays(5);
         var plan = new TrainingPlan(Distance.FromKilometres(21.0975), DistanceCategory.HalfMarathon, raceDay, TimeSpan.FromMinutes(110), Monday,
             new Dictionary<PaceZone, PaceRange> { [PaceZone.Easy] = new(Pace.FromSecondsPerKilometre(330), Pace.FromSecondsPerKilometre(360)) },
             [new PlanWeek(1, Monday, TrainingPhase.Taper, false,
                 [Run(1, SessionType.Easy, 5), Run(3, SessionType.Intervals, 4.5), Run(4, SessionType.Shakeout, 3), Run(5, SessionType.Race, 21.0975)])], []);
         var thursday = Monday.AddDays(3);
-        LifeHappens.Propose(plan, Monday, new(LifeSituation.SwapRuns, Date: thursday), []).MoveTargets.ShouldBe([Monday.AddDays(1)]);
-        Should.Throw<DomainException>(() => LifeHappens.Propose(plan, Monday, new(LifeSituation.SwapRuns, Date: thursday, MoveTo: Monday.AddDays(4)), []));
+        LifeHappens.Propose(plan, Monday, new(LifeSituation.SwapRuns, Date: thursday), []).MoveTargets.ShouldBe([Monday.AddDays(1), Monday.AddDays(4)]);
+        LifeHappens.Propose(plan, Monday, new(LifeSituation.SwapRuns, Date: thursday, MoveTo: Monday.AddDays(4)), []).Changes.ShouldNotBeEmpty();
         Should.Throw<DomainException>(() => LifeHappens.Propose(plan, Monday, new(LifeSituation.SwapRuns, Date: thursday, MoveTo: raceDay), []));
         // A free day isn't a swap: that's Move run.
         Should.Throw<DomainException>(() => LifeHappens.Propose(Plan(), Monday, new(LifeSituation.SwapRuns, Date: Monday.AddDays(1), MoveTo: Monday.AddDays(2)), []));

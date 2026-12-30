@@ -104,6 +104,27 @@ describe('Move Run confirmation dialog', () => {
     expect(dialog.parentElement?.parentElement).toBe(document.body)
   })
 
+  it('allows a private runner to reconsider race eve and gym conflicts without saving', async () => {
+    const base = planFixture.weeks[0]!.sessions[0]!
+    const race = { ...planFixture.race, date: new Date(Date.parse(target) + 86400000).toISOString().slice(0, 10) }
+    const gym = { ...base, type: 'Strength' as const, gym: 'Lower' as const }
+    const plan = { ...planFixture, race, isPrivate: true, weeks: [{ ...planFixture.weeks[0]!, sessions: [
+      { ...gym, date: from }, { ...gym, date: target }, { ...base, type: 'Intervals' as const, date: from },
+    ] }] }
+    const preview = vi.fn(async (change: LifeChange) => change.moveTo
+      ? { ...proposed([{ ...moved[0]!, originalType: 'Intervals' as const }]), proposed: plan }
+      : proposed([], [target]))
+    const apply = vi.fn(async () => {})
+    render(<MoveRunDialog from={from} to={target} plan={plan} units="km" actions={{ preview, apply, restore: async () => {} }} onClose={() => {}} />)
+    const warning = await screen.findByRole('note')
+    expect(warning).toHaveTextContent('day before your race')
+    expect(warning).toHaveTextContent('lower-body training')
+    expect(warning).toHaveTextContent('also have strength')
+    fireEvent.click(screen.getByText('Choose another day'))
+    expect(await screen.findByRole('group', { name: 'Available dates' })).toBeVisible()
+    expect(apply).not.toHaveBeenCalled()
+  })
+
   // R17: a long run moved next to a hard session keeps the runner's chosen day, with a warning, and nothing moves twice.
   it('warns about back-to-back hard sessions but keeps the day the runner chose', async () => {
     const base = planFixture.weeks[0]!.sessions.find(s => s.type !== 'Race' && s.type !== 'Strength')!
@@ -117,7 +138,10 @@ describe('Move Run confirmation dialog', () => {
     render(<MoveRunDialog from={from} to={target} plan={planFixture} units="km" actions={{ preview, apply, restore: async () => {} }} onClose={() => {}} />)
 
     expect(await screen.findByRole('note')).toHaveTextContent('This creates back-to-back hard sessions.')
-    fireEvent.click(screen.getByRole('button', { name: 'Move run' }))
+    expect(screen.getByRole('note')).toHaveTextContent('Tempo run')
+    expect(screen.getByRole('note')).toHaveTextContent('Long run')
+    expect(apply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Move anyway' }))
     await waitFor(() => expect(apply).toHaveBeenCalledWith({ situation: 'MoveRun', date: from, moveTo: target, canRun: true }, 'A'.repeat(64)))
     expect(apply).toHaveBeenCalledTimes(1)
   })

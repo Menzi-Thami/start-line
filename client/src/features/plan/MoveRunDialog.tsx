@@ -73,8 +73,12 @@ export function MoveRunDialog({ from, to, plan, units, actions, onClose }: Props
       try {
         const result = await preview(initial)
         if (!cancelled()) setProposal({ change: initial, result })
+        if (!to && !cancelled()) {
+          const swaps = await preview(makeSwap(from)).catch(() => null)
+          if (!cancelled()) setSwapTargets(swaps?.moveTargets ?? [])
+        }
       } catch (reason) {
-        // A drop can land on a day the domain cannot use (past, race-adjacent, or a run that can't swap).
+        // A drop can land on a day the domain cannot use (past, race day, or a run that can't swap).
         // Ask the server for the free days and the runs this one can trade with.
         try {
           const [offered, swaps] = await Promise.all([
@@ -117,6 +121,18 @@ export function MoveRunDialog({ from, to, plan, units, actions, onClose }: Props
     }
   }
 
+  const otherDates = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const [free, swaps] = await Promise.all([preview(makeMove(from)), preview(makeSwap(from)).catch(() => null)])
+      setProposal({ change: makeMove(from), result: free })
+      setSwapTargets(swaps?.moveTargets ?? [])
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load available dates.')
+    } finally { setBusy(false) }
+  }
+
   const confirm = async () => {
     if (!proposal?.result.changes.length || busy) return
     setBusy(true)
@@ -153,8 +169,26 @@ export function MoveRunDialog({ from, to, plan, units, actions, onClose }: Props
   const partner = swapping ? runOn(destination) : undefined
   // Any hard session that lands next to another hard one gets a warning; the runner decides.
   const sessions = result?.proposed.weeks.flatMap(w => w.sessions) ?? []
-  const hardOn = (date: string) => sessions.some(s => s.date === date && !GENTLE.includes(s.type))
-  const adjacent = result?.changes.some(c => c.movedFrom && !GENTLE.includes(c.originalType) && (hardOn(addDays(c.date, -1)) || hardOn(addDays(c.date, 1))))
+  const warnings = new Set<string>()
+  for (const change of result?.changes ?? []) {
+    if (!change.movedFrom) continue
+    const day = change.date
+    const previous = addDays(day, -1)
+    const next = addDays(day, 1)
+    const hard = !GENTLE.includes(change.originalType)
+    if (hard && next === plan.race.date) warnings.add('This hard workout falls the day before your race. Consider a rest day instead.')
+    for (const other of sessions) {
+      if (other.type === 'Strength') {
+        if (other.date === day) warnings.add(`You also have strength training on ${formatDate(day)}.`)
+        if (other.date === previous && other.gym === 'Lower') warnings.add(`This run follows lower-body training on ${formatDate(previous)}.`)
+      } else if (hard && !GENTLE.includes(other.type) && (other.date === previous || other.date === next)) {
+        const pair = [`${formatDate(day)} · ${change.originalTitle}`, `${formatDate(other.date)} · ${other.title}`]
+        if (other.date === previous) pair.reverse()
+        warnings.add(`This creates back-to-back hard sessions. ${pair.join(' then ')}.`)
+      }
+    }
+  }
+  const caution = warnings.size > 0
   const offering = !complete && !busy && result?.changes.length === 0 && (result.moveTargets.length > 0 || swapTargets.length > 0)
 
   // Rendered under <body>, not inside the plan: anything around the plan (its build-reveal rule gave every child
@@ -191,11 +225,14 @@ export function MoveRunDialog({ from, to, plan, units, actions, onClose }: Props
         )}
         {!complete && result && result.changes.length > 0 && (
           <>
-            {adjacent && <p className="move-run-warning" role="note">This creates back-to-back hard sessions. Consider making the other session easy.</p>}
+            {caution && <div className="move-run-warning" role="note" aria-live="polite">
+              {[...warnings].map(warning => <p key={warning}>{warning}</p>)}
+              <button type="button" className="button button-quiet" disabled={busy} onClick={() => void otherDates()}>Choose another day</button>
+            </div>}
             <p className="field-help">{swapping ? 'Both workouts stay the same. They trade days.' : 'Your workout stays the same. The original day becomes a rest day.'}</p>
             <div className="move-run-actions">
               <button type="button" className="button button-quiet" disabled={busy} onClick={onClose}>Cancel</button>
-              <button type="button" className="button" disabled={busy} onClick={() => void confirm()} aria-busy={busy}>{busy ? (swapping ? 'Swapping…' : 'Moving…') : swapping ? 'Swap runs' : 'Move run'}</button>
+              <button type="button" className="button" disabled={busy} onClick={() => void confirm()} aria-busy={busy}>{busy ? (swapping ? 'Swapping…' : 'Moving…') : caution ? (swapping ? 'Swap anyway' : 'Move anyway') : swapping ? 'Swap runs' : 'Move run'}</button>
             </div>
           </>
         )}

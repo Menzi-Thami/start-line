@@ -20,7 +20,7 @@ test('dragging a workout opens a compact confirmation that does not auto-save @p
   await page.goto(fixture)
   const source = page.locator('.week-day-button[draggable="true"]').first()
   const from = await source.getAttribute('data-date')
-  // A free day (nothing draggable there): a plain move.
+  // Desktop drops on Monday strength. The mobile picker offers an empty Wednesday.
   const target = page.locator('.week-day-button[data-date]:not([draggable="true"])').first()
   const to = await target.getAttribute('data-date')
   if (!from || !to || from === to) throw new Error('Fixture must expose distinct source and destination')
@@ -34,8 +34,12 @@ test('dragging a workout opens a compact confirmation that does not auto-save @p
   if (test.info().project.name === 'phone') {
     await dialog.getByRole('group', { name: 'Available dates' }).getByRole('button').first().click()
   }
-  await expect(dialog.getByRole('button', { name: 'Move run', exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Move run', exact: true }).click()
+  const phone = test.info().project.name === 'phone'
+  if (!phone) await expect(dialog.getByRole('note')).toContainText('also have strength training')
+  const confirm = dialog.getByRole('button', { name: phone ? 'Move run' : 'Move anyway', exact: true })
+  await expect(confirm).toBeVisible()
+  await expect(page.locator('#saved-state')).toHaveText('Not saved')
+  await confirm.click()
   await expect(page.locator('#saved-state')).toHaveText('Saved')
   await expect(page.getByRole('dialog', { name: 'Run moved' }).getByText('Saved! Your training calendar has been updated.')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)

@@ -234,8 +234,8 @@ export function CheckInCard({
           </div>
           {activityId && (
             <p className="field-help">
-              This entry links to the imported run without duplicating it. Strava details are only kept for seven days; enter your own
-              distance and time manually to keep a lasting record.
+              This links to the recording. Strava details can disappear if sync stops. Choose Enter manually to save your own
+              distance and time with this check-in.
             </p>
           )}
           {!activityId && originalActivityId && <p className="field-help">Enter your own measurements below. This run is linked, so it isn’t counted twice. Numbers from the recording aren’t copied.</p>}

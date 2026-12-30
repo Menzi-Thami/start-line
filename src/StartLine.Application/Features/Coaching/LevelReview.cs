@@ -321,8 +321,9 @@ internal sealed class GetPlanLevelHandler(IApplicationDbContext db, CurrentRunne
             .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today).ToListAsync(cancellationToken);
         var runs = await db.Activities.AsNoTracking().Visible(now)
             .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
+        var history = await RunnerHistory.PreviousAsync(db, runner.Id, saved.Id, from, today, cancellationToken);
         var parameters = builder.ParametersOf(SavedPlanMapping.ToQuery(saved));
-        var training = PrivateObservedTraining.Assess(parameters.RaceDistance.Kilometres, today, now, runs, checkIns, [], []).Training;
+        var training = PrivateObservedTraining.Assess(parameters.RaceDistance.Kilometres, today, now, runs, checkIns, [], [], history).Training;
         return Suggest(parameters, training);
     }
 

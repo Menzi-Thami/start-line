@@ -30,6 +30,12 @@ public sealed record PrivateTrainingOutlook(
     public const double MinimumResultKm = 3;
     public const double MinimumRaceKm = 5;
     public const double MaximumRaceKm = 42.195;
+    public const double MaximumUltraKm = 100;
+    public const double UltraTolerance = 0.02;
+
+    public static bool ComparableUltra(double measured, double target) =>
+        target is > MaximumRaceKm and <= MaximumUltraKm && measured > MaximumRaceKm
+        && Math.Abs(measured - target) <= target * UltraTolerance;
     public const double MaximumDistanceRatio = 8.5;
     public const double DistanceMarginScaleRatio = 4.25;
     public const double MinimumSecondsPerKm = 120;
@@ -61,15 +67,17 @@ public sealed record PrivateTrainingOutlook(
         IReadOnlyList<PrivateOutlookObservation> results)
     {
         ArgumentNullException.ThrowIfNull(results);
-        if (!double.IsFinite(raceKm) || raceKm < MinimumRaceKm || raceKm > MaximumRaceKm)
+        if (!double.IsFinite(raceKm) || raceKm < MinimumRaceKm || raceKm > MaximumUltraKm)
         {
             return Insufficient(goalSeconds,
-                [EvidenceRule, "Race-time estimates currently support distances from 5 km to the marathon."], "Race-time estimates currently support distances from 5 km to the marathon.");
+                [EvidenceRule, "Race-time estimates currently support distances from 5 to 100 km."], "Race-time estimates currently support distances from 5 to 100 km.");
         }
 
         var minimumKm = Math.Ceiling(Math.Max(MinimumResultKm, raceKm / MaximumDistanceRatio) * 10) / 10;
         var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, from a declared race or an effort rated 8–10/10. Taperday looks for one in your recordings, so nothing needs marking. Easy runs and individual interval repetitions are not race results.");
-        var race = Distance.FromKilometres(raceKm);
+        var ultra = raceKm > MaximumRaceKm;
+        if (ultra)
+            requirement = FormattableString.Invariant($"For {raceKm:0.##} km, use a recent race or confirmed hard effort within 2% of that distance from the last {EvidenceWindowDays} days. Shorter workouts still count towards training.");
         var predictions = new List<Prediction>();
         var rejectedReasons = new HashSet<string>(StringComparer.Ordinal);
         var seenIds = new HashSet<Guid>();
@@ -91,8 +99,9 @@ public sealed record PrivateTrainingOutlook(
                 continue;
             }
 
-            var seconds = RaceTimePredictor.Predict(Distance.FromKilometres(result.DistanceKm),
-                TimeSpan.FromSeconds(result.ElapsedSeconds), race).TotalSeconds;
+            // A near-distance ultra is a reference result. Never extrapolate short-distance speed to an ultra.
+            var seconds = ultra ? result.ElapsedSeconds : RaceTimePredictor.Predict(Distance.FromKilometres(result.DistanceKm),
+                TimeSpan.FromSeconds(result.ElapsedSeconds), Distance.FromKilometres(raceKm)).TotalSeconds;
             if (!double.IsFinite(seconds) || seconds < 1 || seconds > MaximumForecastSeconds)
             {
                 rejectedReasons.Add("A result outside safe race-time bounds was ignored.");
@@ -146,7 +155,7 @@ public sealed record PrivateTrainingOutlook(
         var lowerSeconds = (int)lower;
         var upperSeconds = (int)upper;
         var allDetected = predictions.All(p => p.Detected);
-        var moderate = !allDetected && predictions.Select(p => p.Date).Distinct().Count() >= 2
+        var moderate = !ultra && !allDetected && predictions.Select(p => p.Date).Distinct().Count() >= 2
             && averageAge <= RecentDays && largestDistanceRatio <= ModerateDistanceRatio && !conflicting;
         var verdict = CompareGoal(goalSeconds, lowerSeconds, centralSeconds, upperSeconds);
         var reasons = new List<string>
@@ -159,6 +168,11 @@ public sealed record PrivateTrainingOutlook(
         if (predictions.Count == 1)
         {
             reasons.Add("One result gives limited evidence, so confidence is low and the range is wider.");
+        }
+        if (ultra)
+        {
+            verdict = GoalVerdict.NotAssessed;
+            reasons.Add("The ultra estimate uses elapsed times from comparable distances. Terrain, stops and conditions can vary widely, so confidence stays low.");
         }
         if (allDetected)
         {
@@ -186,7 +200,7 @@ public sealed record PrivateTrainingOutlook(
             moderate ? "Moderate" : "Low", predictions.Count, latest,
             "Your recent hard results suggest this range for current race fitness. Your goal is a comparison, not an input to the estimate.",
             reasons.AsReadOnly())
-        { EvidenceRequirement = requirement, ProjectionOnly = largestDistanceRatio > DistanceMarginScaleRatio };
+        { EvidenceRequirement = requirement, ProjectionOnly = ultra || largestDistanceRatio > DistanceMarginScaleRatio };
     }
 
     /// <summary>
@@ -205,12 +219,15 @@ public sealed record PrivateTrainingOutlook(
     {
         if (result is null || !Enum.IsDefined(result.Kind)
             || !double.IsFinite(result.DistanceKm) || result.DistanceKm < MinimumResultKm
-            || result.DistanceKm > MaximumRaceKm || result.ElapsedSeconds <= 0
+            || result.ElapsedSeconds <= 0 || (result.DistanceKm > MaximumRaceKm && !ComparableUltra(result.DistanceKm, raceKm))
             || !(result.Effort is >= MinimumHardEffort and <= MaximumEffort
                 || result.Effort is null && (result.Detected || result.DeclaredRace && result.Kind == PrivateBenchmarkKind.Race)))
         {
             return "Invalid, easy or unmeasured results were ignored; a hard elapsed-time measurement is required.";
         }
+
+        if (raceKm > MaximumRaceKm && (result.Detected || !ComparableUltra(result.DistanceKm, raceKm)))
+            return "Ultra estimates need a comparable full-distance result.";
 
         var age = today.DayNumber - result.Date.DayNumber;
         if (age < 0 || age > EvidenceWindowDays)

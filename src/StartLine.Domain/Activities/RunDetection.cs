@@ -103,18 +103,24 @@ public static class RunDetection
 
     private const double ComparisonKm = 10;
 
-    public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns)
+    public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns) => Of(run, runnersRuns, []);
+
+    public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns, IReadOnlyList<(double Km, double Pace)> reported, int? consentedMaxHeartRate = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(runnersRuns);
-        if (run.PaceBlocks is not { Count: > 0 } blocks) return DetectedRun.Unclear;
         var others = runnersRuns.Where(o => o.Id != run.Id && o.Kind != ActivityKind.Other
             && Math.Abs(o.LocalDate.DayNumber - run.LocalDate.DayNumber) <= WindowDays && o.PaceSecondsPerKm is > 0 and < double.PositiveInfinity).ToList();
-        double? usual = others.Count >= FewestOtherRuns ? UsualPace(others) : null;
-        var work = Work(run, blocks, usual);
+        var samples = others.Select(o => (Km: o.DistanceKm, Pace: o.PaceSecondsPerKm)).ToList();
+        if (samples.Count < FewestOtherRuns) samples.AddRange(reported);
+        double? usual = samples.Count >= FewestOtherRuns ? UsualPace(samples) : null;
         var longRun = usual is not null && run.MovingTime.TotalMinutes >= ShortestLongRunMinutes
-            && run.DistanceKm >= Median(others.Select(o => o.DistanceKm)) * LongRunShare;
+            && run.DistanceKm >= Median(samples.Select(o => o.Km)) * LongRunShare;
 
+        if (run.PaceBlocks is not { Count: > 0 } blocks)
+            return FromSplits(run, usual, longRun, consentedMaxHeartRate);
+
+        var work = Work(run, blocks, usual);
         if (work.Count >= FewestIntervals && Median(work.Select(b => b.Seconds)) < LongestIntervalSeconds)
             return Describe(DetectedRunType.Intervals, work);
 
@@ -124,6 +130,11 @@ public static class RunDetection
         if (effort is not null && effort.DistanceMetres >= run.DistanceMetres * TimeTrialShare)
             return new(DetectedRunType.TimeTrial, 1, effort.DistanceMetres, effort.Elapsed.TotalSeconds * 1000 / effort.DistanceMetres, effort);
 
+        // A sustained climb can be demanding even at easy pace. Never turn pulse into a faster race time.
+        if (effort is null && blocks.Count == 1 && blocks[0].Seconds >= ShortestTempoSeconds
+            && blocks[0].NetClimbMetres >= blocks[0].Metres * SustainedGrade && ElevatedEffort(run, consentedMaxHeartRate))
+            return Describe(DetectedRunType.Tempo, [blocks[0]]);
+
         var sustained = work.Where(b => b.Seconds >= (work.Count > 1 ? LongestIntervalSeconds : ShortestTempoSeconds)).ToList();
         if (sustained.Count == 0) return new(longRun ? DetectedRunType.LongRun : work.Count > 1 ? DetectedRunType.Unclear : DetectedRunType.Easy);
         if (longRun && sustained.Sum(b => b.Metres) < run.DistanceMetres * LongRunWorkShare) return Describe(DetectedRunType.LongRun, sustained) with { Effort = effort };
@@ -131,6 +142,33 @@ public static class RunDetection
         // Quicker than usual the whole way, but over a long distance and not hard: still their long run.
         if (longRun && !hard) return new(DetectedRunType.LongRun);
         return Describe(hard ? DetectedRunType.Tempo : DetectedRunType.Steady, sustained) with { Effort = effort };
+    }
+
+    private const double SustainedGrade = 0.02;
+    private const double HighEffortShare = 0.85;
+
+    private static bool ElevatedEffort(Activity run, int? maximum) =>
+        run.Source == ActivitySource.Upload && maximum is > 0 && run.AverageHeartRate is { } average
+        && average <= maximum.Value && average >= maximum.Value * HighEffortShare;
+
+    // Legacy kilometre splits contain moving times. They support broad labels only, never an elapsed race result.
+    private static DetectedRun FromSplits(Activity run, double? usual, bool longRun, int? maximum)
+    {
+        if (usual is not { } pace || run.ElapsedTime.TotalSeconds > run.MovingTime.TotalSeconds * 1.05)
+            return DetectedRun.Unclear;
+        var full = run.Splits.Where(s => s.IsFullKilometre).ToList();
+        if (full.Count < 3 || full.Count * 1000 < run.DistanceMetres * 0.8
+            || full.Any(s => !IsBelievable(s.PaceSecondsPerKm))
+            || full.Max(s => s.PaceSecondsPerKm) > full.Min(s => s.PaceSecondsPerKm) * 1.12)
+            return DetectedRun.Unclear;
+        if (full.All(s => s.ElevationChangeMetres >= s.DistanceMetres * SustainedGrade) && ElevatedEffort(run, maximum))
+            return new(DetectedRunType.Tempo);
+        if (longRun) return new(DetectedRunType.LongRun);
+        var ratio = pace / run.PaceSecondsPerKm;
+        if (ratio < FasterRatio) return new(DetectedRunType.Easy);
+        if (full.Any(s => s.ElevationChangeMetres < -s.DistanceMetres * PaceBlocks.DownhillShare))
+            return DetectedRun.Unclear;
+        return new(ratio >= HardRatio ? DetectedRunType.Tempo : DetectedRunType.Steady);
     }
 
     /// <summary>The stretches run clearly quicker than usual. Coming down a hill doesn't count.</summary>
@@ -186,17 +224,17 @@ public static class RunDetection
         RaceTimePredictor.Predict(Distance.FromKilometres(metres / 1000), TimeSpan.FromSeconds(seconds), Distance.FromKilometres(ComparisonKm)).TotalSeconds;
 
     /// <summary>The pace half of their kilometres are run at or slower, so one fast session doesn't move it.</summary>
-    private static double UsualPace(List<Activity> runs)
+    private static double UsualPace(List<(double Km, double Pace)> runs)
     {
-        var half = runs.Sum(r => r.DistanceKm) / 2;
+        var half = runs.Sum(r => r.Km) / 2;
         var km = 0d;
-        foreach (var run in runs.OrderByDescending(r => r.PaceSecondsPerKm))
+        foreach (var run in runs.OrderByDescending(r => r.Pace))
         {
-            km += run.DistanceKm;
-            if (km >= half) return run.PaceSecondsPerKm;
+            km += run.Km;
+            if (km >= half) return run.Pace;
         }
 
-        return runs[^1].PaceSecondsPerKm;
+        return runs[^1].Pace;
     }
 
     private static double Median(IEnumerable<double> source)

@@ -362,8 +362,9 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             var available = await db.Activities.AsNoTracking().Visible(access.Now).Include(a => a.Splits)
                 .Where(a => a.RunnerId == access.Runner.Id && (a.Source == ActivitySource.Upload || connection != null) && a.LocalDate >= from && a.LocalDate <= access.Today)
                 .OrderByDescending(a => a.LocalDate).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
+            var history = await RunnerHistory.PreviousAsync(db, access.Runner.Id, access.Saved.Id, from, access.Today, cancellationToken);
             observed = PrivateObservedTraining.Assess(access.Saved.Inputs.DistanceKm!.Value, access.Today, access.Now,
-                available, entries, access.Saved.PilotRecordingFeedback, access.Saved.Prescription!.Sessions);
+                available, entries, access.Saved.PilotRecordingFeedback, access.Saved.Prescription!.Sessions, history);
             observed = observed with { Training = observed.Training with { StravaStatus = connection?.ToString() ?? "NotConnected" } };
         }
         var manual = access.Saved.PilotBenchmarks.Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind));

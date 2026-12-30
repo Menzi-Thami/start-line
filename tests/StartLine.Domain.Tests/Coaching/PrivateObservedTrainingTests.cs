@@ -9,6 +9,28 @@ namespace StartLine.Domain.Tests.Coaching;
 
 public sealed class PrivateObservedTrainingTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(180)]
+    [InlineData(600)]
+    public void Declared_ultra_keeps_aid_stops_in_elapsed_time(int pause)
+    {
+        var race = Run(km: 56, pace: 400, race: true, pause: pause);
+        var observed = PrivateObservedTraining.Assess(56, Today, Now, [race], [], [], []);
+        observed.Results.ShouldHaveSingleItem().ElapsedSeconds.ShouldBe(22400 + pause);
+        PrivateTrainingOutlook.AssessObservations(56, 22000, Today, observed.Results).CentralSeconds.ShouldBe(22400 + pause);
+        Assess([race]).Results.ShouldBeEmpty();
+        PrivateObservedTraining.Assess(56, Today, Now, [Run(km: 10, race: true)], [], [], []).Results.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Ultra_allowance_is_limited_to_declared_races_and_five_percent_of_elapsed_time()
+    {
+        PrivateObservedTraining.BenchmarkProblem(Run(km: 56, pace: 400, race: true, pause: 1200)).ShouldNotBeNull();
+        PrivateObservedTraining.BenchmarkProblem(Run(km: 56, pace: 400, pause: 600)).ShouldNotBeNull();
+        PrivateObservedTraining.BenchmarkProblem(Run(km: 42.195, pace: 400, race: true, pause: 180)).ShouldNotBeNull();
+    }
+
     private static readonly DateOnly Today = new(2026, 10, 18);
     private static readonly DateTimeOffset Now = new(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);
     private static Activity Run(int daysAgo = 1, double km = 5, double pace = 300, bool race = false,
@@ -63,16 +85,59 @@ public sealed class PrivateObservedTrainingTests
     }
 
     [Fact]
-    public void Typed_distances_count_without_adding_to_a_recording_and_a_skipped_week_is_a_real_zero()
+    public void Typed_distances_count_once_and_one_skip_does_not_establish_a_zero_week()
     {
         var recorded = Run(daysAgo: 7, km: 14);
         var training = Assess([recorded], [Typed(7, 14), Typed(9, 30), Rating(Run(daysAgo: 16), null, CheckInStatus.Skipped)]).Training;
         var known = training.Weeks.Where(w => w.Complete && w.Known).ToList();
-        known.Select(w => Math.Round(w.DistanceKm)).ShouldBe([0, 44]);
+        known.Select(w => Math.Round(w.DistanceKm)).ShouldBe([44]);
         training.LongestRunKm.ShouldBe(30);
 
         static SessionCheckIn Typed(int daysAgo, double km) => SessionCheckIn.Create(Guid.NewGuid(), Today.AddDays(-daysAgo), SessionType.Easy,
             new(CheckInStatus.Done, null, DistanceKm: km));
+    }
+
+    private static SessionCheckIn SavedRun(int daysAgo, double km = 8, int seconds = 3240) =>
+        SessionCheckIn.Create(Guid.NewGuid(), Today.AddDays(-daysAgo), SessionType.Easy,
+            new(CheckInStatus.Done, 3, DistanceKm: km, Duration: TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void Owner_history_survives_loss_of_the_recording_without_copying_its_distance()
+    {
+        var saved = SavedRun(8);
+        var recording = Run(daysAgo: 8, km: 8);
+        var before = Assess([recording], [saved]).Training;
+        var after = Assess([], [saved]).Training;
+        before.Runs.ShouldBe(1);
+        after.Runs.ShouldBe(1);
+        after.DistanceKm.ShouldBe(8);
+        after.TypicalWeeklyKm.ShouldBe(8);
+        after.StravaRuns.ShouldBe(0);
+        after.Recordings.ShouldBeEmpty();
+        after.ExpiresAt.ShouldBeNull();
+        Assess([], [Rating(recording, 3)]).Training.DistanceKm.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Previous_plan_entries_support_uploads_without_becoming_race_results()
+    {
+        var prior = new[] { SavedRun(2), SavedRun(6), SavedRun(10), SavedRun(43), SavedRun(-1) };
+        var run = Run(km: 5, pace: 290, origin: ActivityOrigin.Upload);
+        var result = PrivateObservedTraining.Assess(42.195, Today, Now, [run], [], [], [], prior);
+        result.Training.Runs.ShouldBe(4);
+        result.Training.DistanceKm.ShouldBe(29, 0.1);
+        result.Results.ShouldHaveSingleItem().Id.ShouldBe(run.Id);
+        PrivateObservedTraining.Assess(42.195, Today, Now, [], [], [], [], prior).Results.ShouldBeEmpty();
+        PrivateObservedTraining.Assess(42.195, Today, Now, [run], [], [], [], prior[..2]).Results.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Replacement_and_archived_copies_never_multiply_the_same_day()
+    {
+        var result = PrivateObservedTraining.Assess(42.195, Today, Now, [], [SavedRun(2)], [], [],
+            [SavedRun(2), SavedRun(3), SavedRun(3)]);
+        result.Training.Runs.ShouldBe(2);
+        result.Training.DistanceKm.ShouldBe(16);
     }
 
     [Fact]

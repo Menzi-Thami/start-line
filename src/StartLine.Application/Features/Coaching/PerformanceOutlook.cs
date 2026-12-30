@@ -44,7 +44,8 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
             .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today).ToListAsync(cancellationToken);
         var runs = await db.Activities.AsNoTracking().Visible(now)
             .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
-        var observed = PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, []);
+        var history = await RunnerHistory.PreviousAsync(db, runner.Id, saved.Id, from, today, cancellationToken);
+        var observed = PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, [], history);
         var outlook = PrivateObservedTraining.WithContext(
             PrivateTrainingOutlook.AssessObservations(raceKm, (int)saved.Inputs.GoalTime.TotalSeconds, today, observed.Results), observed.Training, raceKm);
         var training = observed.Training;
@@ -75,5 +76,33 @@ internal sealed class SetRaceAimHandler(IApplicationDbContext db, CurrentRunner 
         saved.SetRaceAim(request.Aim is { } aim ? TimeSpan.FromSeconds(Math.Round(aim.TotalSeconds)) : null);
         await db.SaveChangesAsync(cancellationToken);
         return new(saved.RaceAim);
+    }
+}
+
+internal static class RunnerHistory
+{
+    internal static async Task<IReadOnlyList<(double Km, double Pace)>> SamplesAsync(IApplicationDbContext db, Guid runnerId,
+        DateOnly today, IReadOnlyList<Activity> activities, CancellationToken cancellationToken)
+    {
+        var from = today.AddDays(-PrivateObservedTraining.WindowDays);
+        if (!activities.Any(a => a.LocalDate >= from && a.LocalDate <= today)) return [];
+        var active = await db.SavedPlans.Where(p => p.RunnerId == runnerId && p.Status == SavedPlanStatus.Active)
+            .Select(p => p.Id).FirstOrDefaultAsync(cancellationToken);
+        var current = await db.SessionCheckIns.AsNoTracking()
+            .Where(c => c.SavedPlanId == active && c.Date >= from && c.Date <= today).ToListAsync(cancellationToken);
+        var previous = await PreviousAsync(db, runnerId, active, from, today, cancellationToken);
+        return PrivateObservedTraining.PaceSamples(PrivateObservedTraining.History(current, previous, from, today),
+            activities.Select(a => a.LocalDate).ToHashSet());
+    }
+
+    // Never carry an old plan's workout match, rating or provider link into today's prescription.
+    internal static async Task<List<SessionCheckIn>> PreviousAsync(IApplicationDbContext db, Guid runnerId,
+        Guid currentPlan, DateOnly from, DateOnly today, CancellationToken cancellationToken)
+    {
+        var owned = db.SavedPlans.Where(p => p.RunnerId == runnerId && p.Id != currentPlan).Select(p => p.Id);
+        return await db.SessionCheckIns.AsNoTracking()
+            .Where(c => owned.Contains(c.SavedPlanId) && c.Date >= from && c.Date <= today
+                && c.ActivityId == null && c.DistanceKm > 0 && !c.DistanceUnreported && c.Status != CheckInStatus.Skipped)
+            .ToListAsync(cancellationToken);
     }
 }

@@ -37,6 +37,21 @@ describe('the private training outlook', () => {
     expect(screen.getByText('1:00:00')).toBeVisible()
   })
 
+  it.each([
+    ['1:04:59', 'beyond your current form'],
+    ['1:05:00', 'a stretch right now'],
+    ['1:07:30', 'on track'],
+    ['1:10:01', 'you’re already quicker than this'],
+  ])('updates the verdict immediately after saving %s', async (value, expected) => {
+    server.use(http.put('*/api/v1/me/plans/first/race-aim', () => HttpResponse.json({ aim: '0' + value })))
+    const user = userEvent.setup()
+    render(<Signed><TrainingOutlookBanner planId="first" outlook={outlook()} /></Signed>)
+    await user.click(screen.getByText('Set race goal'))
+    await user.type(screen.getByLabelText(/Finish under/), value)
+    await user.click(screen.getByText('Save race goal'))
+    expect((await screen.findByText('Sub ' + value)).parentElement).toHaveTextContent(expected)
+  })
+
   it('judges the race goal beside the training target, and says nothing when it cannot', () => {
     const view = render(<Signed><TrainingOutlookBanner planId="first" raceAim="03:45:00" raceAimVerdict="Stretch" outlook={outlook({ goalVerdict: 'OnTrack' })} /></Signed>)
     expect(screen.getByText('Sub 3:45:00').parentElement).toHaveTextContent('Race goal Sub 3:45:00 · a stretch right now')

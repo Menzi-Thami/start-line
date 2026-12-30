@@ -6,6 +6,39 @@ namespace StartLine.Domain.Tests.Activities;
 /// <summary>Every run here is unmarked and unplanned: the type has to come from the recording and the runner's other runs.</summary>
 public sealed class RunDetectionTests
 {
+    [Fact]
+    public void Legacy_splits_can_label_a_run_but_never_produce_race_evidence()
+    {
+        static DetectedRun Legacy(RunBuilder builder)
+        {
+            var run = Record(builder);
+            typeof(Activity).GetProperty(nameof(Activity.PaceBlocks))!.SetValue(run, null);
+            return RunDetection.Of(run, Usual());
+        }
+
+        Legacy(new RunBuilder().Run(8000, 405)).Type.ShouldBe(DetectedRunType.Easy);
+        Legacy(new RunBuilder().Run(18000, 405)).Type.ShouldBe(DetectedRunType.LongRun);
+        var fast = Legacy(new RunBuilder().Run(5000, 300));
+        fast.Type.ShouldBe(DetectedRunType.Tempo);
+        fast.Effort.ShouldBeNull();
+        Legacy(new RunBuilder().Run(3000, 300).Run(2000, 440)).Type.ShouldBe(DetectedRunType.Unclear);
+        Legacy(new RunBuilder().Run(5000, 300).Stand(240)).Type.ShouldBe(DetectedRunType.Unclear);
+    }
+
+    [Fact]
+    public void Uphill_work_requires_a_consented_max_and_a_direct_upload_and_does_not_predict_a_race()
+    {
+        static RunBuilder Hill() => new RunBuilder().Run(5000, 410, climbMetres: 160, heartRate: 172);
+        var hill = Activity.Record(Guid.NewGuid(), Hill().Build(), Today, [], ActivityOrigin.Upload);
+        RunDetection.Of(hill, Usual()).Type.ShouldBe(DetectedRunType.Easy);
+        RunDetection.Of(Record(Hill()), Usual(), [], 190).Type.ShouldBe(DetectedRunType.Easy);
+        var result = RunDetection.Of(hill, Usual(), [], 190);
+        result.Type.ShouldBe(DetectedRunType.Tempo);
+        result.Effort.ShouldBeNull();
+        hill.ForgetHeartRate();
+        RunDetection.Of(hill, Usual(), [], 190).Type.ShouldBe(DetectedRunType.Easy);
+    }
+
     private static readonly DateOnly Today = new(2026, 12, 30);
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
 

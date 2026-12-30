@@ -113,7 +113,7 @@ internal sealed class ListMyActivitiesHandler(IApplicationDbContext db, CurrentR
         var ambiguousDays = activities.GroupBy(a => a.LocalDate).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         return [.. activities.Select(a =>
         {
-            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent) with { Detected = DetectedRunDto.From(a, activities, a.LocalDate >= today.AddDays(-RunDetection.WindowDays) && a.LocalDate <= today ? samples : []) };
+            var summary = ActivitySummaryDto.From(a, worn.GetValueOrDefault(a.Id), runner.MaxHeartRate, runner.HeartRateConsent) with { Detected = DetectedRunDto.From(a, activities, a.LocalDate >= today.AddDays(-RunDetection.WindowDays) && a.LocalDate <= today ? samples : [], runner.HeartRateConsent ? runner.MaxHeartRate : null) };
             return ambiguousDays.Contains(a.LocalDate)
                 ? summary with { SessionAssessment = SessionAssessment.Assess(a, allowWindows: false), RatingLevel = RunRatingLevel.NotRated } : summary;
         })];
@@ -149,7 +149,7 @@ internal sealed class GetMyActivityHandler(IApplicationDbContext db, CurrentRunn
         var samples = await RunnerHistory.SamplesAsync(db, runner.Id, today, around, cancellationToken);
         var result = ActivityDto.From(activity, bests.FromRunsOtherThan(activity.Id), runner.MaxHeartRate, runner.HeartRateConsent, worn.GetValueOrDefault(activity.Id))
             with
-        { Detected = DetectedRunDto.From(activity, around, activity.LocalDate >= today.AddDays(-RunDetection.WindowDays) && activity.LocalDate <= today ? samples : []) };
+        { Detected = DetectedRunDto.From(activity, around, activity.LocalDate >= today.AddDays(-RunDetection.WindowDays) && activity.LocalDate <= today ? samples : [], runner.HeartRateConsent ? runner.MaxHeartRate : null) };
         return await WorkoutEvidenceVisibility.FilterAsync(db, activity, result, time.GetUtcNow(), cancellationToken);
     }
 }

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { AuthContext, accountsOff } from '../../app/auth-context'
 import type { PrivateTrainingOutlook } from '../../lib/types'
-import { server } from '../../test/server'
+import { planFixture, server } from '../../test/server'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
 
 const signedIn = { ...accountsOff, enabled: true, getToken: async () => 'token' }
@@ -82,6 +82,33 @@ describe('the private training outlook', () => {
     await user.click(screen.getByText('Set race goal'))
     await user.click(screen.getByText('Preview training'))
     expect(await screen.findByRole('alert')).toHaveTextContent('That time is faster than the world record.')
+  })
+
+  it('compares the saved workouts and lets the runner reopen the result', async () => {
+    const user = userEvent.setup()
+    server.use(http.put('*/api/v1/me/plans/first/race-aim', () => HttpResponse.json({ aim: '03:40:00' })))
+    const plan = (goalTime: string, pace: number) => {
+      const week = planFixture.weeks[0]!
+      const session = week.sessions[0]!
+      const band = { zone: 'Race' as const, fastestSecondsPerKm: pace, slowestSecondsPerKm: pace + 5 }
+      const block = { ...band, kind: 'Run' as const, times: 1, distanceKm: 4, durationSeconds: null, effort: null, steps: [] }
+      return { ...planFixture, goalTime, paces: [band], weeks: [{ ...week, sessions: [
+        { ...session, title: 'Sunday finish', type: 'LongRunFastFinish' as const, steps: [{ ...block, kind: 'Repeat' as const, zone: null, steps: [block] }] },
+        { ...session, prescriptionId: 'unchanged', title: 'Protected trial', steps: [] },
+      ] }] }
+    }
+    render(<Signed><TrainingOutlookBanner planId="first" marathon raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })}
+      privatePlan={plan('03:59:00', 339)} onTrain={async () => plan('03:39:59', 312)} /></Signed>)
+    await user.click(screen.getByText('Edit race goal'))
+    await user.click(screen.getByText('Train for this goal'))
+    expect(await screen.findByText('Training updated')).toBeVisible()
+    const summary = screen.getByRole('dialog')
+    expect(summary).toHaveTextContent('Sunday finish')
+    expect(summary).toHaveTextContent('1 workout with new pace targets')
+    expect(summary).not.toHaveTextContent('Protected trial')
+    await user.click(within(summary).getByText('Done'))
+    await user.click(screen.getByText('Review training changes'))
+    expect(screen.getByText('Training updated')).toBeVisible()
   })
 
   it('lets a marathon runner train for the saved aim and refreshes the prescription', async () => {

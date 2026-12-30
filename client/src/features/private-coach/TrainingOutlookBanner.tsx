@@ -1,9 +1,10 @@
-import { useId, useState } from 'react'
+import { TrainingChange, trainingChanges, type Update } from './TrainingChange'
+import { useCallback, useId, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api, ApiError } from '../../lib/api-client'
 import { type Units, formatDistance, formatPace, formatPaceRange, formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
 import { count } from '../../lib/plural'
-import type { GoalReview, GoalVerdict, PrivateTrainingOutlook, PrivateTrainingSnapshot } from '../../lib/types'
+import type { TrainingPlan, GoalReview, GoalVerdict, PrivateTrainingOutlook, PrivateTrainingSnapshot } from '../../lib/types'
 import { PHASES, ZONES } from '../plan/copy'
 import { PoweredByStrava } from '../sync/StravaBrand'
 import './training-outlook.css'
@@ -38,7 +39,7 @@ function resultDate(value: string | null | undefined): string | null {
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
 type StandardPlan = { units?: Units; today: string; applied: () => void }
 
-export function TrainingOutlookBanner({ standard, suggestedSeconds, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; suggestedSeconds?: number | null; onTrain?: () => Promise<void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ privatePlan, displayUnits, standard, suggestedSeconds, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; suggestedSeconds?: number | null; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -54,7 +55,7 @@ export function TrainingOutlookBanner({ standard, suggestedSeconds, onTrain, mar
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim standard={standard} suggestedSeconds={standard ? suggestedSeconds : hasEstimate && !outlook.projectionOnly && training?.stravaRuns === 0 ? outlook.centralSeconds : null} onTrain={onTrain} marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim privatePlan={privatePlan} displayUnits={displayUnits} standard={standard} suggestedSeconds={standard ? suggestedSeconds : hasEstimate && !outlook.projectionOnly && training?.stravaRuns === 0 ? outlook.centralSeconds : null} onTrain={onTrain} marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
@@ -87,8 +88,11 @@ function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook 
   return seconds <= estimate.upperSeconds ? 'OnTrack' : 'AheadOfGoal'
 }
 
-export function RaceAim({ standard, suggestedSeconds, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; suggestedSeconds?: number | null; onTrain?: () => Promise<void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
+export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; suggestedSeconds?: number | null; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
+  const [update, setUpdate] = useState<Update | null>(null)
+  const [visible, setVisible] = useState(false)
+  const dismiss = useCallback(() => setVisible(false), [])
   const [draft, setDraft] = useState(() => bounded((saved && parseTimeSpan(saved)) || trainingSeconds))
   const [aim, setAim] = useState(saved)
   const [lastSaved, setLastSaved] = useState(saved)
@@ -136,20 +140,36 @@ export function RaceAim({ standard, suggestedSeconds, onTrain, marathon, progres
         }
         return
       }
+      const pending = train && value != null && privatePlan ? { previous: trainingSeconds, target: value - 1 } : null
+      setUpdate(pending)
+      setVisible(!!pending)
       const result = await api.me.setRaceAim(token, planId, value == null ? null : toTimeSpan(value), train ? toTimeSpan(trainingSeconds) : undefined)
       setAim(result.aim)
       setDraft(bounded((result.aim && parseTimeSpan(result.aim)) || trainingSeconds))
       if (train && onTrain) {
-        try { await onTrain() } catch { setProblem('Training saved. Reload to see the updated workouts.'); return }
+        try {
+          const next = await onTrain()
+          if (pending && privatePlan) {
+            if (!next || parseTimeSpan(next.goalTime) !== pending.target) throw new Error('Unverified target')
+            setUpdate({ ...pending, report: trainingChanges(privatePlan, next, displayUnits ?? 'km') })
+          }
+        } catch {
+          setUpdate(null)
+          setProblem('Training saved. Reload to check the latest target and workouts.')
+          return
+        }
       }
       form.closest('details')?.removeAttribute('open')
     } catch (reason) {
+      setUpdate(null)
       setReview(null)
       setProblem((reason instanceof ApiError && reason.fieldErrors.chosenAim?.[0]) || (reason instanceof Error ? reason.message : 'Your race goal could not be saved.'))
     } finally { setBusy(false) }
   }
 
   return <>
+    {visible && update && <TrainingChange update={update} dismiss={dismiss} />}
+    {!visible && update?.report && <button type="button" className="link-button" onClick={() => setVisible(true)}>Review training changes</button>}
     {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
     <p>Training target <strong>{target}</strong></p>
     {marathon && seconds != null && <p>Goal pace <strong>{formatDuration(Math.floor((seconds - 1) / 42.195))}/km</strong> or faster</p>}

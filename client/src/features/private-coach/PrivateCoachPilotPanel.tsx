@@ -24,10 +24,12 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   const data = pilot.state.data
   const refreshTraining = async () => {
     const next = await pilot.run((token, signal) => api.me.privateCoachPilot.get(token, signal))
-    if (pilot.replace(next)) onPlanChanged?.(next.plan)
+    if (!pilot.replace(next)) throw new Error('Plan changed.')
+    onPlanChanged?.(next.plan)
+    return next.plan
   }
   return <>
-    <TrainingOutlookBanner onTrain={Date.parse(data.plan.race.date) - Date.parse(today) >= 28 * 86400000 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
+    <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={Date.parse(data.plan.race.date) - Date.parse(today) >= 28 * 86400000 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}

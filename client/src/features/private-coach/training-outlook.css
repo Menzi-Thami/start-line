@@ -43,3 +43,24 @@
   .training-outlook-main { flex-direction: column; align-items: stretch; }
   .training-outlook-goal { width: 100%; }
 }
+
+.training-change {
+  margin: auto;
+  width: min(90vw, 26rem);
+  max-height: 85dvh;
+  overflow: auto;
+  padding: var(--space-5);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 1rem 4rem rgb(0 0 0 / 25%);
+}
+.training-change::backdrop { background: rgb(0 0 0 / 52%); }
+.training-change[open] { display: grid; gap: var(--space-3); }
+.training-change h2 { margin: 0; font: 400 var(--text-xl)/1.15 var(--font-display); }
+.training-change ul { margin: 0; padding: 0; list-style: none; max-height: 32dvh; overflow: auto; }
+.training-change li { padding-block: .6rem; border-top: 1px solid var(--line-strong); }
+.training-change-timer { height: 3px; background: var(--accent); transform-origin: left; animation: training-countdown 10s linear forwards; }
+@keyframes training-countdown { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .training-change-timer { display: none; } }

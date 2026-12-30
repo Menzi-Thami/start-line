@@ -141,7 +141,8 @@ public static class PrivateObservedTraining
         return new(new(from, today, runs.Count, runs.Count(a => a.Source == ActivitySource.Strava), runs.Count(a => a.Source == ActivitySource.Upload),
             Math.Round(runs.Sum(a => a.DistanceKm), 2), Math.Round(longest, 2), Math.Round(weekly, 2), complete.Count, longRuns, quality,
             rated, runs.Count(a => a.AverageHeartRate != null), drifts.Count == 0 ? null : Math.Round(Median(drifts), 1), advice, reasons, weeks,
-            candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires) { PaceReference = best }, results);
+            candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires)
+        { PaceReference = best }, results);
     }
 
     private static TrainingPaceReference? Reference(Activity run, double raceKm)

@@ -11,10 +11,10 @@ namespace StartLine.Application.Features.Activities;
 /// </summary>
 public sealed record DetectedRunDto(DetectedRunType Type, bool FitsPlan, int WorkParts, double WorkKm, double? WorkPaceSecondsPerKm)
 {
-    public static DetectedRunDto From(Activity run, IEnumerable<Activity> runnersRuns)
+    public static DetectedRunDto From(Activity run, IEnumerable<Activity> runnersRuns, IReadOnlyList<(double Km, double Pace)>? samples = null)
     {
         ArgumentNullException.ThrowIfNull(run);
-        var detected = RunDetection.Of(run, runnersRuns);
+        var detected = RunDetection.Of(run, runnersRuns, samples ?? []);
         return new(detected.Type, run.PlannedSession is not { } planned || detected.Fits(planned.SessionType), detected.WorkParts,
             ActivitySummaryDto.Round(detected.WorkMetres / 1000, 2), detected.WorkPaceSecondsPerKm);
     }

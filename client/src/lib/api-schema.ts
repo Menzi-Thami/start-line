@@ -2484,9 +2484,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ApplyGoalTimeRequest"];
-                    "text/json": components["schemas"]["ApplyGoalTimeRequest"];
-                    "application/*+json": components["schemas"]["ApplyGoalTimeRequest"];
+                    "application/json": components["schemas"]["ChosenFinishRequest"];
+                    "text/json": components["schemas"]["ChosenFinishRequest"];
+                    "application/*+json": components["schemas"]["ChosenFinishRequest"];
                 };
             };
             responses: {
@@ -6619,10 +6619,6 @@ export interface components {
         ApplyGoalRequest: {
             token: string;
         };
-        ApplyGoalTimeRequest: {
-            token?: null | string;
-            chosenAim?: null | string;
-        };
         ApplyLifeChangeRequest: {
             change: components["schemas"]["LifeChange"];
             token: string;
@@ -6876,6 +6872,10 @@ export interface components {
         };
         /** @enum {unknown} */
         CheckInStatus: "Done" | "CutShort" | "SwappedForEasy" | "Skipped";
+        ChosenFinishRequest: {
+            token?: null | string;
+            chosenAim?: null | string;
+        };
         CoachChange: {
             kind: components["schemas"]["CoachChangeKind"];
             /** Format: date */

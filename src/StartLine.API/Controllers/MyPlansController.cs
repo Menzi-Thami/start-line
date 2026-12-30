@@ -104,7 +104,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     [ProducesResponseType<GoalReviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ApplyGoalTimeRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> ApplyGoal(Guid id, [FromBody] ChosenFinishRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Token is null && request.ChosenAim is null) return BadRequest();
@@ -343,4 +343,4 @@ public sealed record RestoreSessionsRequest([Required] IReadOnlyList<DateOnly> D
 
 public sealed record ApplySessionAdjustmentRequest([Required] SessionAdjustmentRequest Request, [Required, StringLength(64, MinimumLength = 64)] string Token);
 
-public sealed record ApplyGoalTimeRequest([StringLength(64, MinimumLength = 64)] string? Token = null, TimeSpan? ChosenAim = null);
+public sealed record ChosenFinishRequest([StringLength(64, MinimumLength = 64)] string? Token = null, TimeSpan? ChosenAim = null);

@@ -8143,6 +8143,7 @@ export interface components {
         ProposalSource: "Rules" | "Provider";
         RaceAimDto: {
             aim: null | string;
+            trainFrom?: null | string;
         };
         RaceDto: {
             slug: string;

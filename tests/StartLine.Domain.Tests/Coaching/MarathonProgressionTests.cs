@@ -48,6 +48,16 @@ public class MarathonProgressionTests
         var faster = Suggest(week with { TimeTrial = trial }).ShouldNotBeNull();
         faster.Kind.ShouldBe(CoachChangeKind.MarathonGoal);
         faster.GoalSeconds.ShouldBe(13200);
+        var goalReview = week with { TimeTrial = trial };
+        var aim = TimeSpan.FromMinutes(225);
+        var first = MarathonProgression.NextTarget(TimeSpan.FromMinutes(239), aim);
+        first.ShouldBe(14040);
+        var second = MarathonProgression.NextTarget(TimeSpan.FromSeconds(first), aim);
+        second.ShouldBe(13740);
+        var final = MarathonProgression.Propose(plan, goalReview, previous, today, blocked, TimeSpan.FromSeconds(second), aim);
+        final.ShouldNotBeNull().GoalSeconds.ShouldBe(13499);
+        MarathonProgression.Propose(plan, goalReview, previous, today, blocked, TimeSpan.FromSeconds(13499), aim).ShouldBeNull();
+        MarathonProgression.NextTarget(goal, TimeSpan.FromHours(4)).ShouldBe((int)goal.TotalSeconds);
         var calibrated = PrescriptionRevision.Apply(plan, faster, today, blocked);
         calibrated.Paces.Single().FastestSecondsPerKm.ShouldBe(312);
         calibrated.Sessions[0].ShouldBe(past);

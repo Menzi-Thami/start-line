@@ -75,6 +75,15 @@ describe('the private training outlook', () => {
     expect(applied).toBe(moved)
   })
 
+  it('says why a time is refused', async () => {
+    const user = userEvent.setup()
+    server.use(http.post('*/api/v1/me/plans/first/goal/apply', () => HttpResponse.json({ title: 'One or more fields are invalid.', errors: { chosenAim: ['That time is faster than the world record.'] } }, { status: 400 })))
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => {} }} outlook={outlook()} /></Signed>)
+    await user.click(screen.getByText('Set race goal'))
+    await user.click(screen.getByText('Preview training'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That time is faster than the world record.')
+  })
+
   it('lets a marathon runner train for the saved aim and refreshes the prescription', async () => {
     const user = userEvent.setup()
     let refreshed = false

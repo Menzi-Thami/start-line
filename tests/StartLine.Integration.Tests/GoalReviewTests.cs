@@ -101,7 +101,7 @@ public sealed class GoalReviewTests
         var (client, plan) = await HalfMarathoner(factory);
         var response = await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/goal/apply"), new { chosenAim });
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("faster than the world record");
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").GetProperty("chosenAim")[0].GetString().ShouldNotBeNull().ShouldContain("faster than the world record");
     }
 
     [Fact]

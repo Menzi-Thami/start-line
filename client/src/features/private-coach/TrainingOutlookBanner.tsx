@@ -145,7 +145,7 @@ export function RaceAim({ standard, suggestedSeconds, onTrain, marathon, progres
       form.closest('details')?.removeAttribute('open')
     } catch (reason) {
       setReview(null)
-      setProblem(reason instanceof Error ? reason.message : 'Your race goal could not be saved.')
+      setProblem((reason instanceof ApiError && reason.fieldErrors.chosenAim?.[0]) || (reason instanceof Error ? reason.message : 'Your race goal could not be saved.'))
     } finally { setBusy(false) }
   }
 

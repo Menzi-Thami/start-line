@@ -204,8 +204,13 @@ public static class WeeklyCoach
         }
 
         var hard = known.Where(e => ExpectedEffort.IsHard(e.Session.Type)).ToList();
-        var ranItAll = completeVolume && plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
-        if (ranItAll && hard.Count > 0 && hard.All(e => e.CompletedAsPlanned && (FeltEasier(e) || e.Pace == PaceVerdict.Faster)))
+        // One unanswered easy run may be absent. Measure only known volume and never infer completion.
+        // A skipped, shortened or unmeasured key session cannot use this exception.
+        var oneEasyMissing = volumeKnown.Count == runs.Count - 1
+            && runs.Any(e => !e.IsKnown && e.Session.Type == SessionType.Easy)
+            && volumeKnown.All(e => e.CompletedAsPlanned);
+        var strongVolume = (completeVolume || oneEasyMissing) && plannedKm > 0 && ranKm >= plannedKm * FullVolumeShare;
+        if (strongVolume && hard.Count > 0 && hard.All(e => e.CompletedAsPlanned && (FeltEasier(e) || e.Pace == PaceVerdict.Faster)))
         {
             var reasons = new List<CoachReason>
             {

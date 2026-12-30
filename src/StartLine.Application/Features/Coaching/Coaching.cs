@@ -194,15 +194,33 @@ internal sealed class PlanCoach(IApplicationDbContext db, PlanBuilder builder, T
             LongRunChoice.IsSizedToTheRunner(plan.Weeks.FirstOrDefault(w => w.StartDate == week.StartDate.AddDays(7))?.Sessions.FirstOrDefault(s => WeeklyAssessments.IsLong(s.Type)))));
         var guided = WeeklyReview.Guide(call, evidence, calls, facts) with { Durability = durability };
 
+        return WithoutEmptySteps(guided, call.DoseStep, week, lastWeek,
+            tried => builder.BuildPlan(saved, [.. calls, tried], saved.Adjustments, today).Weeks.First(w => w.StartDate == week.StartDate));
+    }
+
+    /// <summary>A step up the plan has no room for changes nothing, so it's never offered as one.</summary>
+    /// <param name="doseStep">What the hard session would have done, had the distance not come first.</param>
+    /// <param name="week">The week as the plan has it now.</param>
+    /// <param name="built">The week as a call would have it.</param>
+    internal static CoachDecision WithoutEmptySteps(CoachDecision guided, int doseStep, PlanWeek week, PlanWeek lastWeek, Func<CoachDecision, PlanWeek> built)
+    {
+        ArgumentNullException.ThrowIfNull(guided);
         // Easy runs have a longest length, so a plan can have no room for more distance. The hard session steps up instead.
-        if (guided is { WeeklyKm: { } km, HoldVolume: false } && WeekKm(guided) < Math.Min(km, week.PlannedKm + WeeklyMileage.SmallestStepKm) - 0.5)
+        if (guided is { WeeklyKm: { } km, HoldVolume: false } && built(guided).PlannedKm < Math.Min(km, week.PlannedKm + WeeklyMileage.SmallestStepKm) - 0.5)
         {
-            guided = guided with { WeeklyKm = null, DoseStep = Math.Max(0, call.DoseStep) };
+            guided = guided with { WeeklyKm = null, DoseStep = Math.Max(0, doseStep) };
+        }
+
+        // A hard session has one too. Then nothing asks for more this week, unless the week was growing anyway.
+        if (guided.DoseStep > 0 && HardSessions(guided) == HardSessions(guided with { DoseStep = 0 }))
+        {
+            guided = guided with { DoseStep = 0 };
+            if (week.PlannedKm <= lastWeek.PlannedKm + 0.1) guided = guided with { Reasons = [.. guided.Reasons.Where(r => r != CoachReason.OneDemandAtATime)] };
         }
 
         return guided;
 
-        double WeekKm(CoachDecision tried) => builder.BuildPlan(saved, [.. calls, tried], saved.Adjustments, today).Weeks.First(w => w.StartDate == week.StartDate).PlannedKm;
+        string HardSessions(CoachDecision tried) => string.Join('|', built(tried).Sessions.Where(s => ExpectedEffort.IsHard(s.Type)).Select(s => $"{s.Date} {s.Type} {s.DistanceKm} {s.Detail}"));
     }
 
     /// <summary>

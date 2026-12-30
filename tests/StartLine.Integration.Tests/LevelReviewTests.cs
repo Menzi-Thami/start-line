@@ -18,6 +18,7 @@ public sealed class LevelReviewTests
     // Thursday of week 7 of a plan that started on Monday 12 October, so a change starts on the 30th.
     private static readonly DateTimeOffset Thursday = new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero);
     private const string NextMonday = "2026-11-30";
+    private const string SavedOver = "Saving over your plan for this race can’t make it easier or harder. Open your saved plan and use Change my plan to see what you can change.";
     private static long nextRun = 7_000_000;
 
     private static Uri Url(string path) => new(path, UriKind.Relative);
@@ -122,6 +123,7 @@ public sealed class LevelReviewTests
         await Json(await client.PutAsJsonAsync(Url($"{Plans}/{plan}/check-ins/{date}/{type}"), new { status = "Done", effort = 4, note = "Felt fine" }));
         var row = await Stored(factory, plan);
 
+        var choices = await Level(client, plan);
         var preview = await Json(await Preview(client, plan, level, workouts));
 
         // Looking changes nothing.
@@ -149,6 +151,16 @@ public sealed class LevelReviewTests
         (after.GetProperty("inputs").GetProperty("level").GetString(), after.GetProperty("inputs").GetProperty("workouts").GetString()).ShouldBe((level, workouts));
         var entry = (await Json(await client.GetAsync(Url($"{Plans}/{plan}/check-ins")))).EnumerateArray().ShouldHaveSingleItem();
         (entry.GetProperty("date").GetString(), entry.GetProperty("note").GetString()).ShouldBe((date, "Felt fine"));
+
+        // What the choice showed for it was the same weeks.
+        JsonElement Offered(string which) => choices.GetProperty("levels").EnumerateArray().Single(l => l.GetProperty("level").GetString() == which);
+        choices.GetProperty("levels").EnumerateArray().Select(l => l.GetProperty("level").GetString()).ShouldBe(["Easy", "Medium", "Hard"]);
+        Offered("Medium").GetProperty("effort").ToString().ShouldBe(preview.GetProperty("before").ToString());
+        if (workouts is null)
+        {
+            Offered(level).GetProperty("effort").ToString().ShouldBe(preview.GetProperty("after").ToString());
+            Offered(level).GetProperty("warnings").ToString().ShouldBe(preview.GetProperty("warnings").ToString());
+        }
 
         // The old preview can't be taken twice.
         await Refused(await Apply(client, plan, level, preview.GetProperty("token").GetString(), workouts), HttpStatusCode.Conflict,
@@ -207,6 +219,7 @@ public sealed class LevelReviewTests
             factory.Time.SetUtcNow(new(DateOnly.ParseExact(building[^left], "yyyy-MM-dd", CultureInfo.InvariantCulture).AddDays(-4).ToDateTime(new(6, 0)), TimeSpan.Zero));
             var level = await Level(client, plan);
             level.GetProperty("canChange").GetBoolean().ShouldBe(left > 1);
+            level.GetProperty("levels").ValueKind.ShouldBe(left > 1 ? JsonValueKind.Array : JsonValueKind.Null);
             level.GetProperty("whyNot").GetString().ShouldBe(left > 1 ? null : "You’re too close to race day to change this now.");
             if (left == 4) (await Preview(client, plan, "Hard")).StatusCode.ShouldBe(HttpStatusCode.OK);
             else await Refused(await Preview(client, plan, "Hard"), HttpStatusCode.BadRequest, left > 1 ? easierOnly : "You’re too close to race day to change this now.");
@@ -297,7 +310,7 @@ public sealed class LevelReviewTests
         await Save(client, new(Marathon(level: null, version: version)) { ["currentWeeklyKm"] = 42 }, replaceCurrent: true);
         (await Read(client, plan)).GetProperty("inputs").GetProperty("version").GetInt32().ShouldBe(version);
         await Refused(await client.PostAsJsonAsync(Url(Plans), new { plan = Marathon(), replaceCurrent = true }), HttpStatusCode.Conflict,
-            "Use Change my plan to make it easier or harder.");
+            SavedOver);
 
         before = await Read(client, plan);
         var after = await Change(client, plan, "Easy");
@@ -305,17 +318,68 @@ public sealed class LevelReviewTests
         Asked(after.GetProperty("plan"), NextMonday).ShouldBe(Asked(before.GetProperty("plan"), NextMonday));
     }
 
-    [Fact]
-    public async Task A_harder_marathon_waits_until_its_goal_pace_running_is_within_reach()
+    [Theory]
+    [InlineData(3, "03:30:00", 20, "2026-10-22", true)]
+    [InlineData(2, "04:00:00", 25, "2026-10-29", false)] // even Easy asks for more than this plan does
+    public async Task A_harder_marathon_waits_until_its_goal_pace_running_is_within_reach(int version, string goal, int weeklyKm, string today, bool canGetEasier)
     {
         await using var factory = new AutomaticTotalsFactory();
-        var (client, _) = await Runner(factory, new(2026, 10, 22, 6, 0, 0, TimeSpan.Zero));
-        // The next goal-pace long run would hold 9 km of it instead of 6, and nothing logged shows they're ready.
-        var plan = await Save(client, new(Marathon()) { ["raceDate"] = "2026-12-27", ["currentWeeklyKm"] = 25 });
+        var (client, _) = await Runner(factory, new(DateOnly.ParseExact(today, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToDateTime(new(6, 0)), TimeSpan.Zero));
+        // The next goal-pace long run would hold about twice as much of it, and nothing logged shows they're ready.
+        var plan = await Save(client, new(Marathon(level: null, version: version)) { ["raceDate"] = "2026-12-27", ["goalTime"] = goal, ["currentWeeklyKm"] = weeklyKm });
+        const string first = "The harder plan starts with more running at goal pace than you’ve logged so far. Do the long runs in your plan first.";
 
-        await Refused(await Preview(client, plan, "Hard"), HttpStatusCode.BadRequest,
-            "The harder plan starts with more running at goal pace than you’ve logged so far. Do the long runs in your plan first. You can still make it easier.");
-        (await Preview(client, plan, "Easy")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Refused(await Preview(client, plan, "Hard"), HttpStatusCode.BadRequest, canGetEasier ? first + " You can still make it easier." : first);
+        (await Preview(client, plan, "Easy")).StatusCode.ShouldBe(canGetEasier ? HttpStatusCode.OK : HttpStatusCode.BadRequest);
+        var level = await Level(client, plan);
+        (level.GetProperty("canChange").GetBoolean(), level.GetProperty("whyNot").GetString()).ShouldBe((canGetEasier, canGetEasier ? null : first));
+    }
+
+    [Theory]
+    [InlineData("late")]
+    [InlineData("niggle")]
+    public async Task An_easy_plan_with_nothing_to_change_to_says_so_before_the_runner_chooses(string reason)
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, _) = await Runner(factory);
+        var plan = await Save(client, Half("Easy"));
+        (await Level(client, plan)).GetProperty("canChange").GetBoolean().ShouldBeTrue();
+        var weeks = Weeks((await Read(client, plan)).GetProperty("plan"));
+        string message;
+        if (reason == "late")
+        {
+            message = "There isn’t enough time to build up safely.";
+            var last = weeks.Last(w => w.GetProperty("phase").GetString() == "Peak");
+            factory.Time.SetUtcNow(new(DateOnly.ParseExact(Start(last), "yyyy-MM-dd", CultureInfo.InvariantCulture).AddDays(-11).ToDateTime(new(6, 0)), TimeSpan.Zero));
+        }
+        else
+        {
+            message = "Get back to normal training first, then change this.";
+            var run = Sessions((await Read(client, plan)).GetProperty("plan"), "2026-11-26").Last(s => s.GetProperty("type").GetString() != "Strength");
+            await Json(await client.PutAsJsonAsync(Url($"{Plans}/{plan}/check-ins/{run.GetProperty("date").GetString()}/{run.GetProperty("type").GetString()}"),
+                new { status = "Done", effort = 4, pain = "Niggle", painArea = "Knee" }));
+        }
+
+        var level = await Level(client, plan);
+
+        (level.GetProperty("canChange").GetBoolean(), level.GetProperty("whyNot").GetString(), level.GetProperty("levels").ValueKind).ShouldBe((false, message, JsonValueKind.Null));
+        await Refused(await Preview(client, plan, "Medium"), HttpStatusCode.BadRequest, message);
+        await Refused(await Preview(client, plan, "Hard"), HttpStatusCode.BadRequest, message);
+    }
+
+    [Fact]
+    public async Task An_older_plan_that_has_not_started_never_gains_weeks_that_have_gone_by()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, _) = await Runner(factory, new(2026, 10, 8, 6, 0, 0, TimeSpan.Zero));
+        // The first version starts this one months later; version 5 would fill the weeks from 12 October.
+        var plan = await Save(client, new(Marathon(level: null, version: 1)) { ["raceDate"] = "2027-09-26", ["startOn"] = "2026-10-12" });
+        if (factory.Time.GetUtcNow() < Thursday) factory.Time.SetUtcNow(Thursday);
+        string.CompareOrdinal((await Read(client, plan)).GetProperty("plan").GetProperty("startDate").GetString(), "2026-11-26").ShouldBeGreaterThan(0);
+
+        const string message = "This plan can’t change difficulty. Your next plan can.";
+        (await Level(client, plan)).GetProperty("whyNot").GetString().ShouldBe(message);
+        await Refused(await Preview(client, plan, "Medium"), HttpStatusCode.BadRequest, message);
     }
 
     [Fact]
@@ -337,11 +401,11 @@ public sealed class LevelReviewTests
         var before = Weeks((await Read(client, plan)).GetProperty("plan"));
         await Change(client, plan, "Hard");
         var after = (await Read(client, plan)).GetProperty("plan").ToString();
-        // It grows from the plan's own last full week, whatever was run in it.
+        // It grows from the plan's own last full weeks, whatever was run in them.
         var stored = await Stored(factory, plan);
-        var last = before.Last(w => string.CompareOrdinal(Start(w), NextMonday) < 0 && !w.GetProperty("isCutback").GetBoolean());
-        stored.Inputs.LevelFromKm.ShouldBe(last.GetProperty("plannedKm").GetDouble());
-        stored.Inputs.LevelFromLongKm.ShouldBe(last.GetProperty("sessions").EnumerateArray().Where(s => s.GetProperty("type").GetString()!.StartsWith("LongRun", StringComparison.Ordinal)).Max(s => s.GetProperty("distanceKm").GetDouble()));
+        var last = before.Where(w => string.CompareOrdinal(Start(w), NextMonday) < 0 && !w.GetProperty("isCutback").GetBoolean()).TakeLast(2).ToList();
+        stored.Inputs.LevelFromKm.ShouldBe(last.Max(w => w.GetProperty("plannedKm").GetDouble()));
+        stored.Inputs.LevelFromLongKm.ShouldBe(last.SelectMany(w => w.GetProperty("sessions").EnumerateArray()).Where(s => s.GetProperty("type").GetString()!.StartsWith("LongRun", StringComparison.Ordinal)).Max(s => s.GetProperty("distanceKm").GetDouble()));
         stored.Inputs.CurrentWeeklyKm.ShouldBe(40);
         foreach (var recorded in new[] { "12.37", "15.93", "64" }) JsonSerializer.Serialize(stored.Inputs).ShouldNotContain(recorded);
 
@@ -376,7 +440,7 @@ public sealed class LevelReviewTests
         var edited = (await Stored(factory, plan)).Inputs;
         (edited.GeneratorVersion, edited.Level, edited.LevelChange(), edited.GoalTime).ShouldBe((5, TrainingLevel.Easy, anchored.LevelChange(), new TimeSpan(4, 10, 0)));
         await Refused(await client.PostAsJsonAsync(Url(Plans), new { plan = Marathon("Hard"), replaceCurrent = true }), HttpStatusCode.Conflict,
-            "Use Change my plan to make it easier or harder.");
+            SavedOver);
 
         // Its weeks start later now, so there's nothing for the change to start from. The level is still theirs.
         await Save(client, new(Marathon("Easy")) { ["startOn"] = "2026-12-07" }, replaceCurrent: true);
@@ -407,6 +471,69 @@ public sealed class LevelReviewTests
         Asked(after, "2026-11-26").ShouldBe(Asked(before.GetProperty("plan"), "2026-11-26"));
         Sessions(after, NextMonday).ShouldNotContain(s => string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-26") >= 0 && s.GetProperty("distanceKm").GetDouble() > 0);
         (await Read(client, plan)).GetProperty("inputs").GetProperty("level").GetString().ShouldBe("Easy");
+    }
+
+    [Fact]
+    public async Task A_break_planned_after_a_change_takes_only_its_own_days_and_gives_them_back()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, _) = await Runner(factory, new(2026, 11, 24, 6, 0, 0, TimeSpan.Zero));
+        var plan = await Save(client, Marathon("Easy"));
+        await Change(client, plan, "Hard");
+        var before = (await Read(client, plan)).GetProperty("plan");
+        var rest = new { from = "2026-11-26", back = "2026-11-27", reason = "Work", activity = "Rest" };
+        var token = (await Json(await client.PostAsJsonAsync(Url($"{Plans}/{plan}/breaks/preview"), rest))).GetProperty("token").GetString();
+        await Json(await client.PostAsJsonAsync(Url($"{Plans}/{plan}/breaks"), new { @break = rest, token }));
+
+        var away = (await Read(client, plan)).GetProperty("plan");
+        Asked(away, NextMonday).ShouldBe(Asked(before, NextMonday).Where(s => !s.StartsWith("2026-11-26", StringComparison.Ordinal)));
+
+        factory.Time.SetUtcNow(new(2026, 11, 25, 6, 0, 0, TimeSpan.Zero));
+        var id = away.GetProperty("breaks")[0].GetProperty("id").GetString();
+        await Json(await client.DeleteAsync(Url($"{Plans}/{plan}/breaks/{id}")));
+        Asked((await Read(client, plan)).GetProperty("plan"), "2027-03-01").ShouldBe(Asked(before, "2027-03-01"));
+    }
+
+    [Fact]
+    public async Task An_edit_after_a_change_starts_with_it_and_undoing_a_rebuild_brings_the_kept_days_back()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, _) = await Runner(factory, new(2026, 11, 24, 6, 0, 0, TimeSpan.Zero));
+        var plan = await Save(client, Marathon());
+        await Change(client, plan, "Easy");
+        var before = (await Read(client, plan)).GetProperty("plan");
+
+        await Save(client, new(Marathon("Easy")) { ["runDays"] = new[] { "Monday", "Wednesday", "Friday", "Sunday" } }, replaceCurrent: true);
+
+        var edited = (await Read(client, plan)).GetProperty("plan");
+        Asked(edited, NextMonday).ShouldBe(Asked(before, NextMonday));
+        Sessions(edited, "2026-12-07").Where(s => string.CompareOrdinal(s.GetProperty("date").GetString(), NextMonday) >= 0 && s.GetProperty("distanceKm").GetDouble() > 0)
+            .Select(s => s.GetProperty("date").GetString()).ShouldBe(["2026-11-30", "2026-12-02", "2026-12-04", "2026-12-06"]);
+
+        await Json(await client.PostAsJsonAsync(Url($"{Plans}/{plan}/replan"), new { replanFrom = "2026-11-25", setback = "Illness" }));
+        await Json(await client.DeleteAsync(Url($"{Plans}/{plan}/replan")));
+        Asked((await Read(client, plan)).GetProperty("plan"), "2027-03-01").ShouldBe(Asked(edited, "2027-03-01"));
+    }
+
+    [Fact]
+    public async Task Changed_in_a_short_first_week_the_next_edit_reaches_the_rest_of_it()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, _) = await Runner(factory, new(2026, 11, 24, 6, 0, 0, TimeSpan.Zero));
+        Dictionary<string, object?> Asks(string level) => new(Marathon(level)) { ["planFrom"] = "2026-11-24", ["startOn"] = "2026-11-24" };
+        var plan = await Save(client, Asks("Medium"));
+        var before = (await Read(client, plan)).GetProperty("plan");
+        await Change(client, plan, "Hard");
+        (await Stored(factory, plan)).Inputs.LevelFrom.ShouldBeNull();
+
+        // Saving the same answers isn't an edit, so the week stays as promised.
+        await Save(client, Asks("Hard"), replaceCurrent: true);
+        Asked((await Read(client, plan)).GetProperty("plan"), NextMonday).ShouldBe(Asked(before, NextMonday));
+        var edit = new Dictionary<string, object?>(Asks("Hard")) { ["runDays"] = new[] { "Monday", "Wednesday", "Friday", "Sunday" } };
+        await Save(client, edit, replaceCurrent: true);
+
+        var built = await Json(await client.PostAsJsonAsync(Url("/api/v1/plans"), edit));
+        Asked((await Read(client, plan)).GetProperty("plan"), "2027-03-01").ShouldBe(Asked(built, "2027-03-01"));
     }
 
     [Fact]
@@ -450,6 +577,7 @@ public sealed class LevelReviewTests
             level.GetProperty("effort").GetProperty("biggestWeekKm").GetDouble().ShouldBe(training.Max(w => w.GetProperty("plannedKm").GetDouble()));
             level.GetProperty("effort").GetProperty("hardDays").GetInt32().ShouldBe(1);
             level.GetProperty("warnings").ToString().ShouldBe(built.GetProperty("warnings").ToString());
+            level.GetProperty("sameAs").ValueKind.ShouldBe(JsonValueKind.Null);
         }
 
         var silent = await Json(await client.PostAsJsonAsync(Url("/api/v1/plans/levels"), new Dictionary<string, object?>(Marathon(null)) { ["currentWeeklyKm"] = null }));

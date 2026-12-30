@@ -88,22 +88,34 @@ public sealed class SavedPlanTests
     }
 
     [Fact]
-    public void Days_remembered_ahead_can_follow_the_plan_again_but_never_more_than_asked()
+    public void Days_kept_ahead_by_a_change_of_level_can_follow_the_plan_again_and_days_gone_by_never_do()
+    {
+        PlannedSession Run(int day) => new(new(2026, 11, day), SessionType.Easy, "Easy run", "", "", 8, null);
+        var past = new PastTraining(new(2026, 11, 30), [new(1, new(2026, 11, 16), TrainingPhase.Build, false, [Run(17)]), new(2, new(2026, 11, 23), TrainingPhase.Build, false, [Run(24), Run(26), Run(28)])]);
+
+        past.Released().ShouldBeSameAs(past);
+        var released = (past with { KeptFrom = new(2026, 11, 26), KeptOn = new(2026, 11, 26) }).Released();
+
+        (released.Until, released.KeptFrom).ShouldBe((new DateOnly(2026, 11, 26), null));
+        released.Weeks.SelectMany(w => w.Sessions).Select(s => s.Date.Day).ShouldBe([17, 24]);
+        (past with { KeptFrom = new(2026, 11, 23) }).Released().Weeks.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void A_rebuild_has_the_days_a_change_of_level_kept_until_it_is_undone()
     {
         var plan = SavedPlan.Create(Guid.NewGuid(), "Half", Custom("Half", new(2027, 1, 17)));
-        PlannedSession Run(int day) => new(new(2026, 11, day), SessionType.Easy, "Easy run", "", "", 8, null);
-        plan.ReleasePast(new(2026, 11, 26));
-        plan.Past.ShouldBeNull();
-        plan.RememberPast(new(new(2026, 11, 30), [new(1, new(2026, 11, 16), TrainingPhase.Build, false, [Run(17)]), new(2, new(2026, 11, 23), TrainingPhase.Build, false, [Run(24), Run(26), Run(28)])]));
+        var past = new PastTraining(new(2026, 11, 30), []) { KeptFrom = new(2026, 11, 24), KeptOn = new(2026, 11, 24) };
+        plan.RememberPast(past);
 
-        plan.ReleasePast(new(2026, 12, 7));
-        plan.Past!.Until.ShouldBe(new DateOnly(2026, 11, 30));
-        plan.ReleasePast(new(2026, 11, 26));
+        plan.Replan(new(new(2026, 11, 26), Setback.Illness));
+        plan.Past!.RebuiltFrom.ShouldBe(new DateOnly(2026, 11, 26));
+        // Another answer leaves the rebuild where it was.
+        plan.Update(plan.Inputs.WithGoal(TimeSpan.FromMinutes(118)));
+        plan.Past.RebuiltFrom.ShouldBe(new DateOnly(2026, 11, 26));
 
-        plan.Past.Until.ShouldBe(new DateOnly(2026, 11, 26));
-        plan.Past.Weeks.SelectMany(w => w.Sessions).Select(s => s.Date.Day).ShouldBe([17, 24]);
-        plan.ReleasePast(new(2026, 11, 23));
-        plan.Past.Weeks.ShouldHaveSingleItem();
+        plan.Replan(null);
+        plan.Past.ShouldBe(past);
     }
 
     [Fact]

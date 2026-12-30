@@ -43,7 +43,7 @@ public sealed class TrainingLevelTests
     private LevelRules.Start Change(SavedPlan saved, TrainingLevel level, DateOnly today, TrainingLevel? workouts = null)
     {
         var start = LevelRules.Start.Of(Now(saved), today);
-        if (start.HasBegun) saved.RememberPast(PlanHistory.Past(_builder, saved, [], start.From));
+        if (start.HasBegun) saved.RememberPast(PlanHistory.Past(_builder, saved, [], today, start.From));
         saved.ChangeLevel(level, workouts, start.Change, start.From);
         return start;
     }
@@ -156,8 +156,32 @@ public sealed class TrainingLevelTests
         }
 
         choices.Levels[0].Effort.BiggestWeekKm.ShouldBeLessThan(choices.Levels[2].Effort.BiggestWeekKm);
+        choices.Levels.ShouldAllBe(l => l.SameAs == null);
         choices.Suggested.ShouldBe(TrainingLevel.Medium);
         choices.Reason.ShouldNotBeNull().ShouldContain("40 km a week");
+    }
+
+    [Fact]
+    public void A_level_says_which_easier_one_it_is_no_bigger_than()
+    {
+        static LevelChoiceDto Choice(TrainingLevel level, double weekKm, double longKm) => new(level, new(weekKm, longKm, 2, null, null, null, null), []);
+        static TrainingLevel?[] Same(double mediumKm, double mediumLongKm, double hardKm, double hardLongKm) =>
+            [.. LevelChoiceDto.Compared([Choice(TrainingLevel.Easy, 50, 20), Choice(TrainingLevel.Medium, mediumKm, mediumLongKm), Choice(TrainingLevel.Hard, hardKm, hardLongKm)]).Select(l => l.SameAs)];
+
+        Same(51.5, 20.5, 48.5, 19.5).ShouldBe([null, TrainingLevel.Easy, TrainingLevel.Easy]);
+        Same(51.6, 20, 52, 20.5).ShouldBe([null, null, TrainingLevel.Medium]);
+        Same(50, 21, 60, 21).ShouldBe([null, null, null]);
+    }
+
+    [Fact]
+    public async Task The_levels_that_come_out_the_same_for_a_runner_say_so()
+    {
+        // Seven weeks out on 15 km a week, there's no room for the levels to differ.
+        var asked = Marathon() with { DistanceKm = 21.0975, RaceName = "Synthetic Half", RaceDate = new(2026, 11, 29), GoalTime = new(2, 15, 0), CurrentWeeklyKm = 15 };
+
+        var levels = (await new CompareLevelsHandler(_builder).Handle(new(asked), CancellationToken.None)).Levels;
+
+        levels.Select(l => l.SameAs).ShouldBe([null, TrainingLevel.Easy, TrainingLevel.Easy]);
     }
 
     [Fact]
@@ -237,10 +261,11 @@ public sealed class TrainingLevelTests
             after.Weeks.Select(w => (w.StartDate, w.Phase, w.IsCutback)).ShouldBe(before.Weeks.Select(w => (w.StartDate, w.Phase, w.IsCutback)));
             after.Paces.ShouldBe(before.Paces);
             // The planned week and long run it grows from, and nothing else.
-            var from = before.Weeks.Last(w => w.StartDate < start.From && !w.IsCutback);
-            saved.Inputs.LevelChange().ShouldBe(new PlanSwitch(start.From, from.PlannedKm, LongKm(from)));
+            var lastTwo = before.Weeks.Where(w => w.StartDate < start.From && !w.IsCutback).TakeLast(2).ToList();
+            var fromKm = lastTwo.Max(w => w.PlannedKm);
+            saved.Inputs.LevelChange().ShouldBe(new PlanSwitch(start.From, fromKm, lastTwo.Max(LongKm)));
             var next = after.Weeks.First(w => w.StartDate >= start.From && !w.IsCutback);
-            next.PlannedKm.ShouldBeLessThanOrEqualTo(from.PlannedKm * 1.1 + 0.5, $"{today}");
+            next.PlannedKm.ShouldBeLessThanOrEqualTo(fromKm * 1.1 + 0.5, $"{today}");
         }
     }
 
@@ -388,6 +413,91 @@ public sealed class TrainingLevelTests
         LevelRules.WhyNot(saved, LevelRules.Start.Of(Now(saved), today), [], today).ShouldBe(waits ? LevelRules.NotYetBack : null);
     }
 
+    [Fact]
+    public void A_week_a_break_touched_is_never_where_a_change_starts_from()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        var before = Now(saved);
+        var today = new DateOnly(2026, 11, 28);
+        // Two full weeks without the break, neither of them this one.
+        var usual = before.Weeks.Where(w => w.StartDate < new DateOnly(2026, 11, 23) && !w.IsCutback).TakeLast(2).ToList();
+        saved.PlanBreak(new(Guid.NewGuid(), new(2026, 11, 24), new(2026, 11, 27), BreakReason.Holiday, BreakActivity.Rest), new(2026, 11, 23));
+
+        var start = LevelRules.Start.Of(Now(saved), today);
+
+        LevelRules.WhyNot(saved, start, [], today).ShouldBeNull();
+        start.Change.ShouldBe(new(new(2026, 11, 30), usual.Max(w => w.PlannedKm), usual.Max(LongKm)));
+
+        // Nor is one of the shorter weeks back after a longer one: the way back is laid over the new weeks as well.
+        saved.PlanBreak(new(Guid.NewGuid(), new(2026, 12, 7), new(2026, 12, 21), BreakReason.Holiday, BreakActivity.Rest), today);
+        var later = LevelRules.Start.Of(Now(saved), new(2026, 12, 30)).Change.ShouldNotBeNull();
+        later.FromKm.ShouldBe(before.Weeks.Where(w => (w.StartDate < new DateOnly(2026, 11, 23) || w.StartDate == new DateOnly(2026, 11, 30)) && !w.IsCutback).TakeLast(2).Max(w => w.PlannedKm));
+    }
+
+    [Fact]
+    public void Without_one_full_week_clear_of_a_break_a_change_waits_for_it()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        saved.PlanBreak(new(Guid.NewGuid(), new(2026, 10, 13), new(2026, 10, 15), BreakReason.Holiday, BreakActivity.Rest), Built);
+
+        LevelRules.WhyNot(saved, LevelRules.Start.Of(Now(saved), new(2026, 10, 17)), [], new(2026, 10, 17)).ShouldBe(LevelRules.NotYetBack);
+        LevelRules.WhyNot(saved, LevelRules.Start.Of(Now(saved), new(2026, 10, 19)), [], new(2026, 10, 19)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void After_a_rebuild_or_a_restart_by_the_coach_a_change_starts_from_the_weeks_since()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        saved.Replan(new(new(2026, 11, 25), Setback.MissedTraining));
+        var rebuilt = Now(saved);
+
+        LevelRules.Start.Of(rebuilt, new(2026, 12, 2)).Change!.FromKm.ShouldBe(rebuilt.Weeks.Single(w => w.StartDate == new DateOnly(2026, 11, 30)).PlannedKm);
+
+        var restart = new CoachDecision(new(2026, 11, 23), CoachVerdict.Struggling, HoldVolume: true, DoseStep: -1, CutbackNow: false, [CoachReason.MissedVolume], WeeklyKm: 25);
+        var coached = _builder.BuildPlan(Saved(Marathon(TrainingLevel.Medium)), [restart], paceDate: new(2026, 11, 26), original: true);
+        LevelRules.Start.Of(coached, new(2026, 11, 26), [restart]).Change!.FromKm.ShouldBe(coached.Weeks.Single(w => w.StartDate == restart.WeekStart).PlannedKm);
+    }
+
+    /// <summary>The levels as the runner's own plan offers them. Nobody is asked about goal-pace running they've logged.</summary>
+    private LevelTrial Trial(SavedPlan saved, DateOnly today, params SessionCheckIn[] recent)
+    {
+        var start = LevelRules.Start.Of(Now(saved), today);
+        LevelRules.WhyNot(saved, start, recent, today).ShouldBeNull();
+        return new(_builder, new PlanCoach(null!, _builder, new FakeTimeProvider(TestRaces.Now)), saved, null!, [], start, recent, today);
+    }
+
+    [Theory]
+    [InlineData(TrainingLevel.Easy, null, LevelRules.NoTimeToBuild)]
+    [InlineData(TrainingLevel.Easy, TrainingLevel.Hard, null)]
+    [InlineData(TrainingLevel.Medium, null, null)]
+    public async Task Too_late_to_build_up_an_easy_plan_has_nothing_to_change_to(TrainingLevel level, TrainingLevel? workouts, string? whyNot)
+    {
+        var saved = Saved(Marathon(level, workouts));
+        var today = Now(saved).Weeks.Last(w => w.Phase == TrainingPhase.Peak).StartDate.AddDays(-11);
+
+        var (others, why) = await Trial(saved, today).OthersAsync(CancellationToken.None);
+
+        why.ShouldBe(whyNot);
+        others.Select(o => o.Level).ShouldBe(Enum.GetValues<TrainingLevel>().Where(l => l != level));
+        others.Where(o => o.Level > level).ShouldAllBe(o => o.WhyNot == LevelRules.NoTimeToBuild);
+        others.Where(o => o.Level < level).ShouldAllBe(o => o.WhyNot == null);
+        (await Trial(Saved(Marathon(level, workouts)), today).CanGetEasierAsync(CancellationToken.None)).ShouldBe(whyNot is null);
+    }
+
+    [Fact]
+    public async Task With_a_niggle_an_easy_plan_waits_and_a_harder_one_can_still_get_easier()
+    {
+        var today = new DateOnly(2026, 11, 26);
+        async Task<string?> WhyNot(TrainingLevel level)
+        {
+            var saved = Saved(Marathon(level));
+            return (await Trial(saved, today, SessionCheckIn.Create(saved.Id, today.AddDays(-1), SessionType.Easy, new(CheckInStatus.Done, 4, PainLevel.Niggle))).OthersAsync(CancellationToken.None)).WhyNot;
+        }
+
+        (await WhyNot(TrainingLevel.Easy)).ShouldBe(LevelRules.NotYetBack);
+        (await WhyNot(TrainingLevel.Hard)).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(TrainingLevel.Medium, null, TrainingLevel.Hard, null, true)]
     [InlineData(TrainingLevel.Medium, null, TrainingLevel.Easy, null, false)]
@@ -412,15 +522,15 @@ public sealed class TrainingLevelTests
     }
 
     [Fact]
-    public void A_harder_marathon_can_open_with_more_goal_pace_running_than_a_runner_can_start_from_nothing()
+    public void An_older_marathon_made_harder_can_open_with_more_goal_pace_running_than_a_runner_can_start_from_nothing()
     {
-        // What the goal-pace refusal is for.
-        var saved = Saved(Marathon(TrainingLevel.Medium) with { RaceDate = new(2026, 12, 27), CurrentWeeklyKm = 25 });
-        var before = PlanCoach.NextRacePaceKm(_builder.Build(saved, []), new(2026, 10, 26));
+        // What the goal-pace refusal is for: the older plan's long runs haven't built up to the version 5 ones.
+        var saved = Saved(Marathon(version: 2) with { RaceDate = new(2026, 12, 27), CurrentWeeklyKm = 25 });
+        var before = PlanCoach.NextRacePaceKm(_builder.Build(saved, []), new(2026, 11, 2));
 
-        var start = Change(saved, TrainingLevel.Hard, new(2026, 10, 22));
+        var start = Change(saved, TrainingLevel.Hard, new(2026, 10, 29));
 
-        before.ShouldBe(6);
+        before.ShouldBe(4.5);
         start.BuildingWeeks.ShouldBeGreaterThanOrEqualTo(LevelRules.LeastBuildingWeeksToBuildUp);
         var after = PlanCoach.NextRacePaceKm(_builder.Build(saved, []), start.From);
         after.ShouldBe(9);
@@ -438,7 +548,6 @@ public sealed class TrainingLevelTests
         var before = Now(saved);
         var away = new DateOnly(2026, 11, 26);
 
-        saved.ReleasePast(away);
         saved.PlanBreak(new(Guid.NewGuid(), away, new(2026, 12, 3), BreakReason.Holiday, BreakActivity.Rest), away.AddDays(-1));
 
         var after = Now(saved);
@@ -448,13 +557,114 @@ public sealed class TrainingLevelTests
     }
 
     [Fact]
+    public void A_break_changes_only_its_own_days_and_the_way_back_and_taking_it_back_restores_them()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Easy));
+        var tuesday = new DateOnly(2026, 11, 24);
+        Change(saved, TrainingLevel.Hard, tuesday);
+        var before = Now(saved);
+        var rest = new TrainingBreak(Guid.NewGuid(), new(2026, 11, 26), new(2026, 11, 27), BreakReason.Work, BreakActivity.Rest);
+
+        // Planned the next day, so the day before it is history by then.
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], tuesday.AddDays(1)));
+        saved.PlanBreak(rest, tuesday.AddDays(1));
+
+        var after = Now(saved);
+        Sessions(after, Built, rest.From).ShouldBe(Sessions(before, Built, rest.From));
+        Sessions(after, rest.From, rest.Back).ShouldBeEmpty();
+        // Saturday is the first run back, and an easy one as it was. The long run is still the Easy plan's.
+        Sessions(after, rest.Back, new(2026, 11, 30)).ShouldBe(Sessions(before, rest.Back, new(2026, 11, 30)));
+
+        // Whatever is changed later that week, the break's own days don't come back by themselves.
+        var saturday = PlanHistory.Past(_builder, saved, [], new(2026, 11, 28));
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], rest.From));
+        saved.CancelBreak(rest.Id, rest.From);
+        Sessions(Now(saved), Built, RaceDay).ShouldBe(Sessions(before, Built, RaceDay));
+
+        saved.PlanBreak(rest, rest.From);
+        saved.RememberPast(saturday);
+        Sessions(Now(saved), Built, RaceDay).ShouldBe(Sessions(after, Built, RaceDay));
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], new(2026, 11, 30)));
+        saved.Past!.KeptFrom.ShouldBeNull();
+        Sessions(Now(saved), Built, RaceDay).ShouldBe(Sessions(after, Built, RaceDay));
+    }
+
+    [Fact]
+    public void Undoing_a_rebuild_brings_back_the_days_the_change_kept_and_leaves_the_ones_gone_by()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Easy));
+        Change(saved, TrainingLevel.Hard, new(2026, 11, 24));
+        var before = Now(saved);
+        var (ill, better) = (new DateOnly(2026, 11, 26), new DateOnly(2026, 11, 28));
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], ill));
+        saved.Replan(new(ill, Setback.Illness));
+        Sessions(Now(saved), ill, new(2026, 11, 30)).ShouldAllBe(s => s.Contains(" 0 "));
+        var rested = Now(saved);
+
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], better));
+        saved.Replan(null);
+
+        Sessions(Now(saved), Built, better).ShouldBe(Sessions(rested, Built, better));
+        Sessions(Now(saved), better, RaceDay).ShouldBe(Sessions(before, better, RaceDay));
+    }
+
+    [Fact]
+    public void An_edit_after_a_change_starts_with_it_or_today_when_there_was_no_full_week_to_change_from()
+    {
+        var thursday = Built;
+        var goal = TimeSpan.FromHours(4.25);
+        // Started today, so the change has nothing to build from: the next edit reaches the rest of this week.
+        var early = Saved(Marathon(TrainingLevel.Medium) with { StartOn = thursday });
+        Change(early, TrainingLevel.Hard, thursday);
+        early.RememberPast(PlanHistory.Past(_builder, early, [], thursday).Released());
+        early.Update(early.Inputs with { GoalTime = goal, RunDays = [DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday] });
+        Sessions(Now(early), Built, RaceDay).ShouldBe(Sessions(Now(Saved(Marathon(TrainingLevel.Hard) with { StartOn = thursday, GoalTime = goal, RunDays = early.Inputs.RunDays })), Built, RaceDay));
+
+        // Under way, the week was promised as it is, and the edit starts with the change.
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        var start = Change(saved, TrainingLevel.Hard, new(2026, 11, 24));
+        var before = Now(saved);
+        saved.RememberPast(PlanHistory.Past(_builder, saved, [], new(2026, 11, 25)));
+        saved.Update(saved.Inputs with { GoalTime = goal, RunDays = [DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday, DayOfWeek.Sunday] });
+        Sessions(Now(saved), Built, start.From).ShouldBe(Sessions(before, Built, start.From));
+        Now(saved).Weeks.Where(w => w.StartDate >= start.From && w.Phase != TrainingPhase.RaceWeek).SelectMany(w => w.Sessions).Where(s => s.DistanceKm > 0)
+            .ShouldAllBe(s => saved.Inputs.RunDays.Contains(s.Date.DayOfWeek));
+    }
+
+    [Fact]
+    public void The_coach_never_offers_a_step_up_that_changes_nothing()
+    {
+        var saved = Saved(Marathon(TrainingLevel.Medium));
+        var plan = Now(saved);
+        PlanWeek WeekWith(CoachDecision call) => _builder.BuildPlan(saved, [call], paceDate: call.WeekStart).Weeks.Single(w => w.StartDate == call.WeekStart);
+        static string Hard(PlanWeek week) => string.Join('|', week.Sessions.Where(s => ExpectedEffort.IsHard(s.Type)).Select(s => $"{s.Type} {s.DistanceKm} {s.Detail}"));
+        var (kept, dropped) = (0, 0);
+
+        foreach (var (last, week) in plan.Weeks.Zip(plan.Weeks.Skip(1)).Where(w => w.Second.Phase is TrainingPhase.Build or TrainingPhase.Peak && !w.Second.IsCutback))
+        {
+            var bigger = new CoachDecision(week.StartDate, CoachVerdict.Thriving, false, 1, false, [CoachReason.OneDemandAtATime, CoachReason.TimeTrialNext]);
+            var asWritten = bigger with { DoseStep = 0 };
+
+            var call = PlanCoach.WithoutEmptySteps(bigger, 1, week, last, WeekWith);
+
+            var changes = Hard(WeekWith(bigger)) != Hard(WeekWith(asWritten));
+            call.DoseStep.ShouldBe(changes ? 1 : 0, $"{week.StartDate}");
+            // Nothing asks for more then, so it doesn't say one thing does, unless the week grows by itself.
+            call.Reasons.Contains(CoachReason.OneDemandAtATime).ShouldBe(changes || week.PlannedKm > last.PlannedKm + 0.1);
+            if (changes) kept++;
+            else dropped++;
+        }
+
+        (kept > 0, dropped > 0).ShouldBe((true, true));
+    }
+
+    [Fact]
     public void A_replan_later_the_same_week_eases_the_days_the_change_kept_and_has_the_last_word()
     {
         var saved = Saved(Marathon(TrainingLevel.Medium));
         var start = Change(saved, TrainingLevel.Hard, new(2026, 11, 24));
         var ill = new DateOnly(2026, 11, 26);
 
-        saved.ReleasePast(ill);
         saved.Replan(new(ill, Setback.Illness));
 
         var after = Now(saved);
@@ -484,7 +694,7 @@ public sealed class TrainingLevelTests
     {
         void Refused(SavedPlan saved, GeneratePlanQuery sent) =>
             Should.Throw<ConflictException>(() => LevelEdits.Keep(_builder, saved, sent, SavedPlanMapping.ToInputs(sent, Built, _builder.Build(sent).Race)))
-                .Message.ShouldBe("Use Change my plan to make it easier or harder.");
+                .Message.ShouldBe("Saving over your plan for this race can’t make it easier or harder. Open your saved plan and use Change my plan to see what you can change.");
         var medium = Saved(Marathon(TrainingLevel.Medium));
 
         Refused(medium, Marathon(TrainingLevel.Hard));

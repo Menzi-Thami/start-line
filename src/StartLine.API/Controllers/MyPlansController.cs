@@ -176,7 +176,7 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> SetRaceAim(Guid id, [FromBody] RaceAimDto request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim), cancellationToken));
+        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim, request.TrainFrom), cancellationToken));
     }
 
     /// <summary>Previews what a situation (a missed run, a short day, travel, illness, moving the long run) would change.</summary>

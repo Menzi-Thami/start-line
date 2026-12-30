@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using StartLine.Domain.Coaching;
@@ -76,9 +77,19 @@ public sealed class GoalReviewTests
         await Json(await client.PostAsJsonAsync(url, new { chosenAim, token }));
         var after = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")));
         after.GetProperty("inputs").GetProperty("goalTime").GetString().ShouldBe("01:54:59");
-        static string[] Past(JsonElement saved) => [.. Sessions(saved.GetProperty("plan"))
-            .Where(s => string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-19") < 0).Select(s => s.GetRawText())];
-        Past(after).ShouldBe(Past(before));
+        static List<JsonElement> Past(JsonElement saved) => Sessions(saved.GetProperty("plan"))
+            .Where(s => string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-19") < 0).ToList();
+        var original = Past(before);
+        var kept = Past(after);
+        original.ShouldNotBeEmpty();
+        kept.Count.ShouldBe(original.Count);
+        for (var i = 0; i < original.Count; i++)
+        {
+            // History freezes the old zone as an explicit target when one was previously implicit.
+            var session = JsonNode.Parse(kept[i].GetRawText())!.AsObject();
+            if (!original[i].TryGetProperty("targetPace", out _)) session.Remove("targetPace");
+            JsonNode.DeepEquals(session, JsonNode.Parse(original[i].GetRawText())).ShouldBeTrue();
+        }
     }
 
     [Fact]

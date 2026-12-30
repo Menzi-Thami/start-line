@@ -103,17 +103,21 @@ public static class RunDetection
 
     private const double ComparisonKm = 10;
 
-    public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns)
+    public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns) => Of(run, runnersRuns, []);
+
+    public static DetectedRun Of(Activity run, IEnumerable<Activity> runnersRuns, IReadOnlyList<(double Km, double Pace)> reported)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(runnersRuns);
         if (run.PaceBlocks is not { Count: > 0 } blocks) return DetectedRun.Unclear;
         var others = runnersRuns.Where(o => o.Id != run.Id && o.Kind != ActivityKind.Other
             && Math.Abs(o.LocalDate.DayNumber - run.LocalDate.DayNumber) <= WindowDays && o.PaceSecondsPerKm is > 0 and < double.PositiveInfinity).ToList();
-        double? usual = others.Count >= FewestOtherRuns ? UsualPace(others) : null;
+        var samples = others.Select(o => (Km: o.DistanceKm, Pace: o.PaceSecondsPerKm)).ToList();
+        if (samples.Count < FewestOtherRuns) samples.AddRange(reported);
+        double? usual = samples.Count >= FewestOtherRuns ? UsualPace(samples) : null;
         var work = Work(run, blocks, usual);
         var longRun = usual is not null && run.MovingTime.TotalMinutes >= ShortestLongRunMinutes
-            && run.DistanceKm >= Median(others.Select(o => o.DistanceKm)) * LongRunShare;
+            && run.DistanceKm >= Median(samples.Select(o => o.Km)) * LongRunShare;
 
         if (work.Count >= FewestIntervals && Median(work.Select(b => b.Seconds)) < LongestIntervalSeconds)
             return Describe(DetectedRunType.Intervals, work);
@@ -186,17 +190,17 @@ public static class RunDetection
         RaceTimePredictor.Predict(Distance.FromKilometres(metres / 1000), TimeSpan.FromSeconds(seconds), Distance.FromKilometres(ComparisonKm)).TotalSeconds;
 
     /// <summary>The pace half of their kilometres are run at or slower, so one fast session doesn't move it.</summary>
-    private static double UsualPace(List<Activity> runs)
+    private static double UsualPace(List<(double Km, double Pace)> runs)
     {
-        var half = runs.Sum(r => r.DistanceKm) / 2;
+        var half = runs.Sum(r => r.Km) / 2;
         var km = 0d;
-        foreach (var run in runs.OrderByDescending(r => r.PaceSecondsPerKm))
+        foreach (var run in runs.OrderByDescending(r => r.Pace))
         {
-            km += run.DistanceKm;
-            if (km >= half) return run.PaceSecondsPerKm;
+            km += run.Km;
+            if (km >= half) return run.Pace;
         }
 
-        return runs[^1].PaceSecondsPerKm;
+        return runs[^1].Pace;
     }
 
     private static double Median(IEnumerable<double> source)

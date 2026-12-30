@@ -20,6 +20,31 @@ const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTraini
 })
 
 describe('the private training outlook', () => {
+  it('checks the draft, previews a suggestion and accepts only with its token', async () => {
+    const user = userEvent.setup()
+    const sent: unknown[] = []
+    let applied = false
+    server.use(http.post('*/api/v1/me/plans/first/goal/apply', async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json({ token: 'review', suggestedGoal: '01:07:30', proposed: {
+        goalPaceSecondsPerKm: 405, paces: [], weeks: [{ number: 2, startDate: '2030-04-15', plannedKm: 32, phase: 'Build' }],
+      } })
+    }))
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} outlook={outlook()} /></Signed>)
+    await user.click(screen.getByText('Set race goal'))
+    expect(screen.getByText(/faster than your estimated range/)).toBeVisible()
+    await user.click(screen.getByText(/Use suggested time/))
+    expect(screen.getByText(/falls within/)).toBeVisible()
+    expect(sent).toHaveLength(0)
+    await user.click(screen.getByText('Preview training'))
+    await user.click(await screen.findByText('Review remaining weeks'))
+    expect(screen.getByText(/Week 2/)).toBeVisible()
+    expect(applied).toBe(false)
+    await user.click(screen.getByText('Train for this goal'))
+    await waitFor(() => expect(applied).toBe(true))
+    expect(sent).toEqual([{ chosenAim: '01:07:31' }, { chosenAim: '01:07:31', token: 'review' }])
+  })
+
   it('lets a marathon runner train for the saved aim and refreshes the prescription', async () => {
     const user = userEvent.setup()
     let refreshed = false

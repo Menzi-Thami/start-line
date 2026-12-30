@@ -61,6 +61,27 @@ public sealed class GoalReviewTests
         [.. plan.GetProperty("weeks").EnumerateArray().SelectMany(w => w.GetProperty("sessions").EnumerateArray())];
 
     [Fact]
+    public async Task Chosen_limit_requires_its_own_preview_and_preserves_past_sessions()
+    {
+        await using var factory = new AutomaticTotalsFactory();
+        var (client, plan) = await HalfMarathoner(factory);
+        var url = Url($"/api/v1/me/plans/{plan}/goal/apply");
+        const string chosenAim = "01:55:00";
+        var preview = await Json(await client.PostAsJsonAsync(url, new { chosenAim }));
+        var token = preview.GetProperty("token").GetString();
+        preview.GetProperty("proposed").GetProperty("goalTime").GetString().ShouldBe("01:54:59");
+        (await client.PostAsJsonAsync(url, new { chosenAim = "01:45:00", token })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var before = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")));
+        before.GetProperty("inputs").GetProperty("goalTime").GetString().ShouldBe("02:00:00");
+        await Json(await client.PostAsJsonAsync(url, new { chosenAim, token }));
+        var after = await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")));
+        after.GetProperty("inputs").GetProperty("goalTime").GetString().ShouldBe("01:54:59");
+        static string[] Past(JsonElement saved) => [.. Sessions(saved.GetProperty("plan"))
+            .Where(s => string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-19") < 0).Select(s => s.GetRawText())];
+        Past(after).ShouldBe(Past(before));
+    }
+
+    [Fact]
     public async Task Three_strong_weeks_upgrade_the_goal_and_keep_everything_the_runner_has_done()
     {
         await using var factory = new AutomaticTotalsFactory();

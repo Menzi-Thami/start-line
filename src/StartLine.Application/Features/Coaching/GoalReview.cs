@@ -19,8 +19,8 @@ namespace StartLine.Application.Features.Coaching;
 /// </summary>
 public sealed record GoalReviewDto(TimeSpan CurrentGoal, string? Token = null, TimeSpan? SuggestedGoal = null, TrainingPlanDto? Current = null, TrainingPlanDto? Proposed = null);
 
-/// <summary>Previews the suggested goal, or with <paramref name="AcceptToken"/> takes it, or says no to it for good. The runner never sends a time of their own here.</summary>
-public sealed record ReviewGoalCommand(Guid Id, string? AcceptToken = null, bool Decline = false) : IRequest<GoalReviewDto>;
+/// <summary>Previews the suggested goal, or with <paramref name="AcceptToken"/> takes it, or says no to it for good. A chosen finish limit can also be previewed and accepted.</summary>
+public sealed record ReviewGoalCommand(Guid Id, string? AcceptToken = null, bool Decline = false, TimeSpan? ChosenAim = null) : IRequest<GoalReviewDto>;
 
 /// <summary>When a new goal is worth interrupting a runner for. The outlook may say more in Plan; Home only asks on this.</summary>
 internal static class GoalOffer
@@ -51,15 +51,20 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
         var today = CoachCalls.LocalToday(runner, time);
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         var plan = builder.Build(saved, calls, saved.Adjustments, today);
-        var suggested = saved.Prescription is null && saved.Status == SavedPlanStatus.Active ? GoalOffer.For(plan, calls, today) : null;
-        if (suggested is not { } goal || saved.HasDeclined(goal))
+        var eligible = saved.Prescription is null && saved.Status == SavedPlanStatus.Active && plan.Race.Date > today;
+        var aim = request.ChosenAim;
+        if (aim is { } chosen && (!eligible || request.Decline || chosen < SavedPlan.FastestRaceAim || chosen > SavedPlan.SlowestRaceAim || chosen.Ticks % TimeSpan.TicksPerSecond != 0))
+            throw Changed();
+
+        var suggested = aim is { } limit ? limit - TimeSpan.FromSeconds(1) : eligible ? GoalOffer.For(plan, calls, today) : null;
+        if (suggested is not { } goal || (aim is null && saved.HasDeclined(goal)))
         {
             return request.AcceptToken is null ? new(plan.GoalTime) : throw Changed();
         }
 
         var past = await PlanHistory.PastAsync(db, builder, saved, calls, today, cancellationToken);
         var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today, past);
-        var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { saved.Id, saved.Version, today, calls, goal, proposed }))));
+        var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { saved.Id, saved.Version, today, calls, aim, goal, proposed }))));
         if (request.AcceptToken is { } accepted)
         {
             if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(accepted), Encoding.UTF8.GetBytes(token))) throw Changed();
@@ -74,6 +79,7 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
             db.SavedPlans.Attach(saved);
             await PlanHistory.RememberAsync(db, builder, saved, calls, today, cancellationToken);
             saved.Update(saved.Inputs.WithGoal(goal));
+            if (aim.HasValue) saved.SetRaceAim(aim);
             await db.SaveChangesAsync(cancellationToken);
         }
 

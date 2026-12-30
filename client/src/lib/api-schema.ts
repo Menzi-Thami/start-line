@@ -6617,7 +6617,8 @@ export interface components {
             includeUpgrade: boolean;
         };
         ApplyGoalRequest: {
-            token: string;
+            token?: null | string;
+            chosenAim?: null | string;
         };
         ApplyLifeChangeRequest: {
             change: components["schemas"]["LifeChange"];

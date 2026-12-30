@@ -88,3 +88,9 @@ when the runner chooses a level and accepts the preview. The weekly review's own
 Plans whose weeks would move if they changed are told their next plan can have a level.
 
 Private coaching plans don't have levels.
+
+## Marathon taper check
+
+The three-week taper includes race week. The generator budgets 75%, 60% and 35% of its taper baseline for running before the race. Session sizes, partial weeks, breaks and schedule changes can alter the actual totals. The calendar compares the last three scheduled weeks with the preceding week, then shows each as a share of the highest earlier training week. It excludes strength and the race itself. For private plans the same check reads the prescription without rewriting it.
+
+Long-run duration uses the midpoint of the scheduled pace range, falling back to the long-run zone. This is an estimate for steady running, without stops or adjustments for faster segments.

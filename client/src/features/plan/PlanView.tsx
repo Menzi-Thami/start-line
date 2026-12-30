@@ -36,6 +36,7 @@ import { finishLineSummary } from './finish-line-model'
 import { JourneyPanel } from '../journey/JourneyPanel'
 import { chapterFor, planRunDays } from '../journey/journey-model'
 import { useJourney } from '../journey/useJourney'
+import { MarathonTaper } from './MarathonTaper'
 import { OutlookCard } from './OutlookCard'
 import { ProgressInsights } from './ProgressInsights'
 import { PlanCalendar } from './PlanCalendar'
@@ -617,6 +618,7 @@ export function PlanView({ privateDay, onPrivatePlanChanged, plan, preparation, 
         </div>
 
         <div {...panel('all')}>
+          <MarathonTaper plan={plan} units={units} />
           <div className="calendar-split">
           <PlanCalendar weeks={plan.weeks} planStart={plan.startDate} raceDate={plan.race.date} today={today} done={effectiveDone} additionalDates={additionalDates} activityDates={activityDates} historyDates={entries.map(entry => entry.date)} statusFor={statusOn} onSelectDate={selectDate} selectedDate={selectedDay?.tab === 'all' ? selectedDate : null} daySummaryId={daySummaryId} onRequestMove={moveEnabled ? requestMove : undefined} canMoveFrom={date => canMoveFrom(plan, today, date)} canMoveTo={date => canMoveTo(plan, today, date)} />
           {selectedDay?.tab === 'all' && selectedDate ? preview(selectedDate) : tab === 'all' && <div className="calendar-default-day"><DayPreview id={`${daySummaryId}-calendar`} date={calendarDefault} sessions={sessionsOn(calendarDefault)} status={statusOn(calendarDefault)} units={units} paces={plan.paces} onOpen={() => openDay(calendarDefault)} /></div>}

@@ -228,6 +228,31 @@ public sealed class EngineV5Tests
     }
 
     [Theory]
+    [Theory]
+    [InlineData(220)]
+    [InlineData(240)]
+    [InlineData(300)]
+    public void Marathon_taper_reduces_actual_running_for_three_weeks_excluding_race_day(int minutes)
+    {
+        foreach (var level in Levels)
+        {
+            var plan = TrainingPlanGenerator.Generate(Runner(42.195, minutes, 18, 5, 55, level));
+            var end = plan.Weeks.TakeLast(4).ToArray();
+            end[1].Phase.ShouldBe(TrainingPhase.Taper);
+            end[2].Phase.ShouldBe(TrainingPhase.Taper);
+            end[3].Phase.ShouldBe(TrainingPhase.RaceWeek);
+            var km = end.Select(w => w.Sessions.Where(s => s.Type is not (SessionType.Race or SessionType.Strength)).Sum(s => s.DistanceKm)).ToArray();
+            for (var i = 1; i < km.Length; i++)
+                km[i].ShouldBeLessThan(km[i - 1], $"{level}, {minutes} minutes, week {end[i].Number}");
+
+            var longest = plan.Weeks.Where(IsBuilding).Max(w => LongRun(w).DistanceKm);
+            var time = longest * plan.Paces[PaceZone.LongRun].Midpoint.SecondsPerKilometre / 60;
+            time.ShouldBeLessThanOrEqualTo(level == TrainingLevel.Easy ? 195d : 210d);
+            LongRun(end[1]).DistanceKm.ShouldBeLessThan(longest);
+            LongRun(end[2]).DistanceKm.ShouldBeLessThan(LongRun(end[1]).DistanceKm);
+        }
+    }
+
     // The lengths the levels promise for the biggest weeks of a marathon: recovery, easy, tempo kind, intervals kind, longest run, hard days.
     [InlineData(TrainingLevel.Easy, 5, 6, 6, 8, 7, 9, 5.5, 8, 24, 28, 1)]
     [InlineData(TrainingLevel.Medium, 6, 8, 8, 12, 9, 12, 8, 11, 30, 32, 2)]

@@ -315,6 +315,7 @@ export interface PrivateRecordingCandidate {
   cachedUntil: string | null; recordedOnGarmin: boolean; viewUrl: string | null; used: boolean; trainingOnly: boolean; canConfirm: boolean; hasFeedback: boolean; effort: number | null; reason: string
 }
 export interface PrivateTrainingSnapshot {
+  paceReference?: { date: string; distanceKm: number; elapsedSeconds: number; equivalentSeconds: number } | null
   from: string; through: string; runs: number; stravaRuns: number; uploads: number; distanceKm: number
   longestRunKm: number; typicalWeeklyKm: number; completeWeeks: number; longRuns: number; qualityRuns: number
   ratedRuns: number; heartRateRuns: number; medianEasyDriftPercent: number | null; advice: string

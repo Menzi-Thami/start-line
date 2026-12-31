@@ -61,6 +61,48 @@ async function setup(page: Page) {
   return { classifications, failNextClassification: () => { failClassification = true }, failNextConsent: () => { failConsent = true }, releaseConsent: () => releaseConsent(), failRead: (value: boolean) => { failRead = value }, receipts, replace: (next: PrivateCoachPilot) => { data = next } }
 }
 
+for (const theme of ['light', 'dark']) {
+  test(`private target preview and time trial by keyboard in ${theme} @phone`, async ({ page }) => {
+    await page.setViewportSize({ width: theme === 'light' ? 390 : 1280, height: 900 })
+    await page.addInitScript(value => localStorage.setItem('taperday:theme', value), theme)
+    const pilot = await setup(page)
+    const data = privateCoachFixture()
+    data.plan.race = { ...data.plan.race, distanceKm: 42.195, date: '2031-03-01' }
+    data.plan.goalTime = '03:59:00'
+    data.outlook.goalSeconds = 14340
+    data.raceAim = '03:40:00'
+    data.timeTrial = { plannedOn: '2026-10-16', date: '2026-10-17', distanceKm: 5, elapsedSeconds: 1500,
+      estimatedRaceSeconds: 14100, reach: 'Stretch', fasterPacesHeld: true }
+    const week = data.plan.weeks[0]!
+    const workout = (pace: number) => {
+      const work = { kind: 'Run' as const, zone: 'Tempo' as const, times: 1, distanceKm: 1, durationSeconds: null,
+        fastestSecondsPerKm: pace, slowestSecondsPerKm: pace + 5, effort: null, steps: [] }
+      return { ...week.sessions[0]!, type: 'Tempo' as const, title: 'Tuesday repeats',
+        steps: [{ ...work, kind: 'Repeat' as const, zone: null, times: 3, steps: [work, { ...work, zone: 'Interval' as const }] }] }
+    }
+    week.sessions = [workout(300)]
+    pilot.replace(data)
+    await page.route('**/api/v1/me/plans/*/race-aim/preview', route => route.fulfill({ json: {
+      plan: { ...data.plan, goalTime: '03:39:59', weeks: [{ ...week, sessions: [workout(295)] }] },
+      notes: ['Your easy runs stay the same.'], stamp: 'synthetic',
+    } }))
+    await page.goto(fixture)
+    const result = page.getByRole('region', { name: 'Time trial result' })
+    await expect(result).toContainText('3:55:00')
+    await expect(result).toContainText('Your time counts')
+    await page.getByText('Edit race goal', { exact: true }).first().press('Enter')
+    await page.getByRole('button', { name: 'Preview training' }).first().press('Enter')
+    const preview = page.getByRole('region', { name: 'Training preview' })
+    await expect(preview).toContainText('Tuesday repeats')
+    await expect(preview).toContainText('Tempo 5:00')
+    await expect(preview).toContainText('Interval 4:55')
+    await expect(page.getByRole('button', { name: 'Train for this goal' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+    const audit = await accessibility(page).include('.training-outlook').analyze()
+    expect(audit.violations.map(v => v.id)).toEqual([])
+  })
+}
+
 test('race aim updates without a reload and survives a fresh session @phone', async ({ page, browser }) => {
   let aim: string | null = null
   const attach = async (client: Page) => {

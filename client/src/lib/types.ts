@@ -341,7 +341,15 @@ export interface PerformanceOutlook {
   longestRunKm: number; typicalWeeklyKm: number | null; expiresAt: string | null
 }
 
+export interface RaceAimPreview { plan: TrainingPlan; notes: string[]; stamp: string }
+
 export interface PrivateCoachPilot {
+  timeTrial?: {
+    plannedOn: string; date: string; distanceKm: number; elapsedSeconds: number
+    estimatedRaceSeconds: number | null
+    reach: 'WithinReach' | 'Stretch' | 'Beyond' | 'NotAssessed'
+    fasterPacesHeld: boolean
+  } | null
   paceReview?: PrivatePilotChange | null
   paceReviewNote?: string | null
   importedTraining?: PrivateTrainingSnapshot | null

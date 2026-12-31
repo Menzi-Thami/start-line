@@ -38,7 +38,7 @@ function resultDate(value: string | null | undefined): string | null {
 }
 
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
-type StandardPlan = { units?: Units; today: string; applied: () => void }
+type StandardPlan = { marathonDate?: string; units?: Units; today: string; applied: () => void }
 
 export function TrainingOutlookBanner({ privatePlan, displayUnits, standard, suggestedSeconds, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; suggestedSeconds?: number | null; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
@@ -116,7 +116,10 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
   const suggested = suggestedSeconds ? Math.floor(suggestedSeconds) + 1 : null
   const units = standard?.units ?? 'km'
   const ambitious = !!estimate?.lowerSeconds && draft - 1 < estimate.lowerSeconds
-  const canTrain = !!standard || marathon && onTrain && draft > 7200 && draft <= 25200 && draft - 1 !== trainingSeconds
+  const daysLeft = standard?.marathonDate ? (Date.parse(standard.marathonDate) - Date.parse(standard.today)) / 86400000 : Infinity
+  const faster = draft - 1 < trainingSeconds
+  const reviewSlower = estimate?.reviewSlowerGoal && (estimate.centralSeconds ?? 0) > trainingSeconds
+  const canTrain = (!!standard && (!faster || daysLeft >= 28)) || marathon && onTrain && draft > 7200 && draft <= 25200 && draft - 1 !== trainingSeconds
   const pace = Math.floor((draft - 1) / 42.195)
   async function save(form: HTMLFormElement, value: number | null, train = false) {
     setBusy(true)
@@ -178,7 +181,8 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
     {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
     <p>Training target <strong>{target}</strong></p>
     {marathon && seconds != null && <p>Goal pace <strong>{formatDuration(Math.floor((seconds - 1) / 42.195))}/km</strong> or faster</p>}
-    {marathon && next != null && next >= 7200 && progression && <>
+    {reviewSlower && <p>Two recent workouts were slower than planned, and your target is faster than your estimated range. Consider training for <strong>{formatDuration(estimate!.centralSeconds!)}</strong>. Your plan stays the same until you approve a change.</p>}
+    {!reviewSlower && marathon && next != null && next >= 7200 && progression && <>
       <p>Next target for review <strong>{formatDuration(next)}</strong></p>
       <details><summary>How training moves up</summary>
         <p>After two strong weeks, the coach checks recovery, a timed effort of at least 10 km and a long run of at least 24 km with 30 minutes of marathon work. You approve each change to future race paces. Reviews need at least four weeks before race day.</p>
@@ -194,9 +198,10 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
           <label>Minutes<select aria-label="Minutes" className="input" disabled={busy || hours === 30} value={minutes} onChange={e => setDraft(hours * 3600 + Number(e.target.value) * 60 + secs)}>{options(hours === 0 ? 10 : 0, hours === 30 ? 0 : 59)}</select></label>
           <label>Seconds<select aria-label="Seconds" className="input" disabled={busy || hours === 30} value={secs} onChange={e => setDraft(hours * 3600 + minutes * 60 + Number(e.target.value))}>{options(0, hours === 30 ? 0 : 59)}</select></label>
         </div>
+        {faster && daysLeft < 42 && <p role="status">{daysLeft < 28 ? 'Faster training targets are locked for the last four weeks. You can save the race goal separately.' : 'With four to six weeks left, your weekly coach must support a faster target.'}</p>}
         <p aria-live="polite">Finish under {formatDuration(draft)}</p>
         <p aria-live="polite">{!estimate ? 'No current estimate to compare with this time.' : ambitious ? 'This is faster than your estimated range. You can still choose it.' : draft - 1 > (estimate.upperSeconds ?? 0) ? 'This gives you more time than your current estimate.' : 'This falls within your estimated range.'}</p>
-        {ambitious && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
+        {(ambitious || (reviewSlower && suggested && suggested - 1 === estimate?.centralSeconds)) && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
           <button className="link-button" type="button" disabled={busy} onClick={() => { setReview(null); setProblem(null); setDraft(suggested) }}>Use suggested time from your runs · {formatDuration(suggested - 1)}</button>}
         {standard ? preview?.proposed && <>
           <p>Training target {target} → {formatDuration(draft - 1)}</p>
@@ -212,7 +217,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
           <p>Training target <strong>{target} → {formatDuration(draft - 1)}</strong></p>
           <p>Eligible future marathon-pace blocks and race day move to {formatDuration(pace)}–{formatDuration(pace + 5)}/km. Easy runs, time trials, moved runs and completed workouts stay unchanged.</p>
         </> : <p>Saving the goal alone keeps your current workouts.</p>}
-        <button className="button" type="submit" disabled={busy}>{busy ? 'Working…' : standard && !preview ? 'Preview training' : canTrain ? 'Train for this goal' : 'Save race goal'}</button>
+        <button className="button" type="submit" disabled={busy}>{busy ? 'Working…' : standard && canTrain && !preview ? 'Preview training' : canTrain ? 'Train for this goal' : 'Save race goal'}</button>
         {canTrain && <button className="link-button" type="button" disabled={busy} onClick={event => { if (event.currentTarget.form) void save(event.currentTarget.form, draft) }}>Save goal only</button>}
         <button type="button" className="link-button" disabled={busy} onClick={e => e.currentTarget.closest('details')?.removeAttribute('open')}>Keep my current goal</button>
         {text && <button className="link-button" type="button" disabled={busy} onClick={event => { if (event.currentTarget.form) void save(event.currentTarget.form, null) }}>Clear race goal</button>}

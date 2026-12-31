@@ -294,6 +294,7 @@ export interface PrivateBenchmarkResult {
 export interface PrivateTrainingOutlook {
   evidenceRequirement?: string
   projectionOnly?: boolean
+  reviewSlowerGoal?: boolean
   status: 'Estimate' | 'InsufficientEvidence'
   goalVerdict: GoalVerdict
   goalSeconds: number
@@ -340,6 +341,8 @@ export interface PerformanceOutlook {
 }
 
 export interface PrivateCoachPilot {
+  paceReview?: PrivatePilotChange | null
+  paceReviewNote?: string | null
   importedTraining?: PrivateTrainingSnapshot | null
   /** The finish the runner dreams of, as a time span. */
   raceAim?: string | null
@@ -353,6 +356,7 @@ export interface PrivateCoachPilot {
 }
 
 export interface PrivatePilotChange {
+  fitnessReview?: boolean
   kind: PrivatePilotChangeKind
   reason: string
   sessionId?: string | null

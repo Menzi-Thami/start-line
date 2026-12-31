@@ -21,6 +21,14 @@ const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTraini
 })
 
 describe('the private training outlook', () => {
+  it('shows a slower target immediately and keeps synced estimates read-only', () => {
+    const { rerender } = render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => {} }} outlook={outlook({ reviewSlowerGoal: true })} /></Signed>)
+    expect(screen.getByText(/Two recent workouts/)).toHaveTextContent('1:07:30')
+    expect(screen.queryByText(/Use suggested time/)).not.toBeInTheDocument()
+    rerender(<Signed><TrainingOutlookBanner planId="first" outlook={outlook({ reviewSlowerGoal: false })} /></Signed>)
+    expect(screen.queryByText(/Two recent workouts/)).not.toBeInTheDocument()
+  })
+
   it('checks the draft, previews a suggestion and accepts only with its token', async () => {
     const user = userEvent.setup()
     const sent: unknown[] = []

@@ -177,13 +177,21 @@ public sealed class SavedPlan
     public static readonly TimeSpan FastestRaceAim = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan SlowestRaceAim = TimeSpan.FromHours(30);
 
-    public void TrainForRaceAim(TimeSpan expected, DateOnly today, IReadOnlySet<DateOnly> blocked)
+    public void TrainForRaceAim(TimeSpan expected, DateOnly today, IReadOnlySet<DateOnly> blocked, IReadOnlyList<PrivateOutlookObservation>? evidence = null)
     {
         if (Status != SavedPlanStatus.Active || Prescription is null || RaceAim is not { } aim || Inputs.GoalTime != expected)
             throw new DomainException("Refresh your active private marathon plan before updating training.");
         var seconds = (int)aim.TotalSeconds - 1;
         if (seconds is < 7200 or > 25200)
             throw new DomainException("Choose a marathon goal above two hours and up to seven hours.");
+        var race = Prescription.Sessions.Single(s => s.Type == SessionType.Race);
+        if (seconds < expected.TotalSeconds && race.Date < today.AddDays(42))
+        {
+            var supported = PrivateCoachPilotRevisionRules.ReviewPace((evidence ?? []).Where(b => b.Date >= today.AddDays(-42) && b.Date <= today
+                && b.DistanceKm is >= 10 and <= 42.195 && (b.Effort >= 8 || b.Detected)).Select(b => Daniels.Vdot(b.DistanceKm * 1000, b.ElapsedSeconds)), null);
+            if (race.Date < today.AddDays(28) || !double.IsFinite(supported) || supported > Daniels.SecondsPerKm(Daniels.Vdot(42195, seconds), 0.87))
+                throw new DomainException("A faster goal needs a supporting hard result of at least 10 km with four to six weeks left. Faster goals close inside four weeks.");
+        }
         var change = new CoachChange(CoachChangeKind.MarathonGoal, today, GoalSeconds: seconds);
         var revised = PrescriptionRevision.Apply(Prescription, change, today, blocked);
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);

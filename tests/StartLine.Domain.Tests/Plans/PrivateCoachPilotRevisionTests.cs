@@ -11,6 +11,24 @@ public class PrivateCoachPilotRevisionTests
     private static readonly DateOnly Race = new(2026, 11, 7);
     private static readonly IReadOnlySet<DateOnly> Unprotected = new HashSet<DateOnly>();
 
+    [Fact]
+    public void Speed_review_resists_outliers_and_never_outruns_fitness_or_marathon_goal()
+    {
+        PrivateCoachPilotRevisionRules.ReviewPace([40, 41, 70], null).ShouldBe(Daniels.SecondsPerKm(41, 0.87));
+        PrivateCoachPilotRevisionRules.ReviewPace([40, 42], null).ShouldBe(Daniels.SecondsPerKm(41, 0.87));
+        PrivateCoachPilotRevisionRules.ReviewPace([35], TimeSpan.FromHours(3)).ShouldBe(Daniels.SecondsPerKm(35, 0.87));
+        PrivateCoachPilotRevisionRules.ReviewPace([65], TimeSpan.FromHours(4)).ShouldBe(Daniels.SecondsPerKm(Daniels.Vdot(42195, 14400), 0.87));
+    }
+
+    [Fact]
+    public void Marathon_speed_review_protects_taper_and_holds_increases_inside_six_weeks()
+    {
+        var plan = Prescription();
+        plan = plan with { Sessions = [.. plan.Sessions.Where(s => s.Type != SessionType.Race), Run(Race, SessionType.Race, 42.195)] };
+        Should.Throw<DomainException>(() => PrivateCoachPilotRevisionRules.Propose(plan, plan, PilotChangeKind.CalibratePaces, Today, Unprotected, paceShiftSeconds: 4));
+        Should.Throw<DomainException>(() => PrivateCoachPilotRevisionRules.Propose(plan, plan, PilotChangeKind.CalibratePaces, Race.AddDays(-21), Unprotected, paceShiftSeconds: -4));
+    }
+
     private static PrivateStep Step(double km, PaceZone zone = PaceZone.Easy) => new(StepKind.Run, km, null, zone, 360, 420, null, 1, []);
     private static PrivateSession Run(DateOnly date, SessionType type = SessionType.Easy, double km = 6) =>
         new(Guid.NewGuid(), date, type, "Synthetic run", type == SessionType.Tempo ? 7 : 4,
@@ -178,6 +196,22 @@ public class PrivateCoachPilotRevisionTests
             else
                 PrescriptionRevision.Same(session, updated).ShouldBeTrue();
         }
+    }
+
+    [Fact]
+    public void A_future_time_trial_keeps_its_original_work_even_in_an_interval_zone()
+    {
+        var before = Prescription();
+        var trial = before.Sessions.Single(s => s.Date == Today.AddDays(1)) with
+        {
+            TimeTrial = true,
+            Type = SessionType.Intervals,
+            Steps = [Step(5, PaceZone.Interval)]
+        };
+        before = before with { Sessions = [.. before.Sessions.Select(s => s.Id == trial.Id ? trial : s)] };
+        var after = PrivateCoachPilotRevisionRules.Propose(before, before, PilotChangeKind.CalibratePaces, Today, Unprotected, paceShiftSeconds: 8);
+        PrescriptionRevision.Same(trial, after.Sessions.Single(s => s.Id == trial.Id)).ShouldBeTrue();
+        after.Sessions.Single(s => s.Date == Today.AddDays(7)).Steps[0].FastestSecondsPerKm.ShouldBe(352);
     }
 
     [Fact]

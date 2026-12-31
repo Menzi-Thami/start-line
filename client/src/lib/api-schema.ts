@@ -8128,6 +8128,8 @@ export interface components {
             latestReview: null | components["schemas"]["PersonalWeekReview"];
             garminWeeks?: null | components["schemas"]["AssistantGarminWeek"][];
             importedTraining?: null | components["schemas"]["PrivateTrainingSnapshot"];
+            paceReview?: null | components["schemas"]["PrivateCoachPilotPreviewRequest"];
+            paceReviewNote?: null | string;
             weeklyCoach?: null | components["schemas"]["WeeklyCoachView"];
             raceAim?: null | string;
             raceAimVerdict?: components["schemas"]["GoalVerdict"];
@@ -8154,6 +8156,8 @@ export interface components {
             paceShiftSeconds?: null | number;
             /** Format: uuid */
             benchmarkId?: null | string;
+            /** @default false */
+            fitnessReview: boolean;
         };
         PrivateCoachPilotRecordingFeedbackRequest: {
             /** Format: uuid */
@@ -8352,6 +8356,7 @@ export interface components {
             reasons: string[];
             evidenceRequirement?: string;
             projectionOnly?: boolean;
+            reviewSlowerGoal?: boolean;
         };
         PrivateTrainingSnapshot: {
             /** Format: date */

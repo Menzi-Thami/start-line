@@ -30,6 +30,13 @@ public class MarathonProgressionTests
         var saved = SavedPlan.CreatePrivate(Guid.NewGuid(), "Marathon", inputs, plan);
         saved.SetRaceAim(TimeSpan.FromMinutes(220));
         var blocked = new HashSet<DateOnly> { moved.Date };
+        Should.Throw<DomainException>(() => saved.TrainForRaceAim(target, raceDate.AddDays(-41), blocked));
+        Should.Throw<DomainException>(() => saved.TrainForRaceAim(target, raceDate.AddDays(-27), blocked));
+        var supported = SavedPlan.CreatePrivate(Guid.NewGuid(), "Marathon", inputs, plan);
+        supported.SetRaceAim(TimeSpan.FromMinutes(220));
+        supported.TrainForRaceAim(target, raceDate.AddDays(-28), blocked,
+            [new PrivateOutlookObservation(Guid.NewGuid(), today, 10, 2700, null, PrivateBenchmarkKind.Benchmark, Detected: true)]);
+        supported.Inputs.GoalTime.ShouldBe(TimeSpan.FromSeconds(13199));
         saved.TrainForRaceAim(target, today, blocked);
         saved.Inputs.GoalTime.ShouldBe(TimeSpan.FromSeconds(13199));
         var updated = saved.Prescription.ShouldNotBeNull();

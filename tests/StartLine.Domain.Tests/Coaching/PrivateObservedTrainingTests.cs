@@ -265,11 +265,31 @@ public sealed class PrivateObservedTrainingTests
         contextual.Reasons.ShouldContain(s => s.Contains("Missing recordings are not missed workouts", StringComparison.Ordinal));
     }
 
-    private static Activity Quality(int daysAgo) => Run(daysAgo, planned: new PlannedSessionMatch("Synthetic", SessionType.Tempo, "Synthetic tempo", 5, 290, 310)
+    private static Activity Quality(int daysAgo, double pace = 300) => Run(daysAgo, pace: pace, planned: new PlannedSessionMatch("Synthetic", SessionType.Tempo, "Synthetic tempo", 5, 290, 310)
     {
         Steps = [new(StepKind.Run, DistanceKm: 5, Zone: PaceZone.Tempo,
             Pace: new(Pace.FromSecondsPerKilometre(290), Pace.FromSecondsPerKilometre(310)))]
     });
+
+    [Fact]
+    public void Review_a_slower_target_only_after_repeated_misses_and_a_supported_slower_estimate()
+    {
+        var outlook = new PrivateTrainingOutlook("Estimate", GoalVerdict.AtRisk, 13200, 14000, 15500, 14800, "Moderate", 2, Today, "", []);
+        bool Suggest(PrivateTrainingOutlook estimate, params Activity[] runs)
+        {
+            var training = Assess(runs).Training with { CompleteWeeks = 4, TypicalWeeklyKm = 50, LongestRunKm = 28 };
+            return PrivateObservedTraining.WithContext(estimate, training, 42.195).ReviewSlowerGoal;
+        }
+        var first = Quality(2, 355);
+        var second = Quality(8, 355);
+        Suggest(outlook, first, second).ShouldBeTrue();
+        Suggest(outlook, first).ShouldBeFalse();
+        Suggest(outlook, first, Quality(2, 355)).ShouldBeFalse();
+        Suggest(outlook, first, Quality(22, 355)).ShouldBeFalse();
+        Suggest(outlook, first, second, Quality(1)).ShouldBeFalse();
+        Suggest(outlook with { ProjectionOnly = true }, first, second).ShouldBeFalse();
+        Suggest(outlook with { GoalSeconds = 14400 }, first, second).ShouldBeFalse();
+    }
 
     [Fact]
     public void Repeated_comfortable_on_target_quality_supports_only_a_progression_suggestion()

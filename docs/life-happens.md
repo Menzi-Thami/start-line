@@ -38,7 +38,7 @@ A match says what happened, so it isn’t a change of plan. It’s kept apart fr
 
 1. **Preview** (`POST /me/plans/{id}/life-happens/preview`) shows the changes and the plan as it would be. Nothing is saved.
 2. **Apply** (`.../life-happens/apply`) takes the preview's token and applies exactly that. A plan or check-in that changed since gives 409, and the runner previews again.
-3. **Undo / Restore** (`POST /me/plans/{id}/adjustments/restore` `{ dates }`) puts upcoming days back as the plan first wrote them. A move is undone whole from either end, even when one end has gone by. If another run has moved to a day in that move since, it goes back as well, so a restore never loses a run.
+3. **Undo / Restore** (`POST /me/plans/{id}/adjustments/restore` `{ dates }`) puts upcoming days back as the plan first wrote them. A move is undone whole from either end, even when one end has gone by: a run whose new day passed without it goes back to its first day, and one whose first day has passed shows there as missed. A move that's over isn't touched. If another run has moved to a day in that move since, it goes back as well, so a restore never loses a run.
 4. **History.** Changed days ahead are listed with a Restore button. Every change keeps the original prescription in `SavedPlan.Adjustments`.
 
 ## Model

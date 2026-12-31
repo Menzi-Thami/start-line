@@ -630,15 +630,21 @@ public sealed class SavedPlan
         return [.. changes.Values.OrderBy(r => r.Date)];
     }
 
-    /// <summary>Puts upcoming days back as the plan first wrote them. Past days keep whatever was applied then.</summary>
+    /// <summary>
+    /// Puts upcoming days back as the plan first wrote them. Past days keep whatever was applied then, except a move that
+    /// also touches a day ahead: it's undone whole, so its run is planned once, on the day it was written.
+    /// </summary>
     public void RestoreOriginal(IReadOnlyCollection<DateOnly> dates, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(dates);
         if (Status != SavedPlanStatus.Active)
             throw new DomainException("Only your current plan can change.");
-        // A move is undone whole: restoring either end restores both.
-        var restore = DatesRestoredWith(dates).Where(d => d >= today).ToHashSet();
-        Adjustments = [.. Adjustments.Where(r => !restore.Contains(r.Date))];
+        // A move is undone whole: restoring either end restores both. One that's over isn't touched.
+        var restore = DatesRestoredWith([.. DatesRestoredWith(dates).Where(d => d >= today)]).ToHashSet();
+        var undone = Adjustments.Where(r => r.MovedFrom is not null && restore.Contains(r.Date)).ToList();
+        // On a day gone by, only the move goes, and the rest it left there.
+        bool PartOfMove(SessionRevision r) => undone.Contains(r) || r.EasyKm is null && undone.Any(m => m.MovedFrom == r.Date);
+        Adjustments = [.. Adjustments.Where(r => !(restore.Contains(r.Date) && (r.Date >= today || PartOfMove(r))))];
     }
 
     /// <summary>

@@ -426,4 +426,30 @@ public sealed class LifeHappensTests
         done.Written.ShouldBe(tuesday);
         Days(RunOnAnotherDay.Lay(plan, [done]).Weeks[0].Sessions).ShouldBe([AsWritten[0], AsWritten[2], (friday, SessionType.Easy, 5), AsWritten[3]]);
     }
+
+    // The run left Tuesday, which has gone by, or was due on Wednesday, which has. Restoring the day ahead undoes the move whole.
+    [Theory]
+    [InlineData(1, 4, 4)]
+    [InlineData(6, 2, 6)]
+    public void A_restore_undoes_a_move_whole_when_one_of_its_days_has_gone_by(int written, int movedTo, int restored)
+    {
+        var thursday = Monday.AddDays(3);
+        var saved = Saved();
+        Make(saved, new(LifeSituation.ShortOnTime, Date: Monday, Minutes: 30));
+        Make(saved, new(LifeSituation.MoveRun, Date: Monday.AddDays(written), MoveTo: Monday.AddDays(movedTo)));
+
+        saved.RestoreOriginal([Monday.AddDays(restored)], thursday);
+        // Monday went by shorter, and stays that way.
+        Days(Shown(saved.Adjustments)).ShouldBe([(Monday, SessionType.Easy, 5), .. AsWritten.Skip(1)]);
+    }
+
+    [Fact]
+    public void A_move_that_is_over_stays_as_it_was()
+    {
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: Monday.AddDays(1), MoveTo: Monday.AddDays(2)));
+        var before = saved.Adjustments;
+        saved.RestoreOriginal([Monday.AddDays(1), Monday.AddDays(2), Monday.AddDays(6)], Monday.AddDays(3));
+        saved.Adjustments.ShouldBe(before);
+    }
 }

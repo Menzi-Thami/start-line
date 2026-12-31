@@ -294,6 +294,7 @@ export interface PrivateBenchmarkResult {
 export interface PrivateTrainingOutlook {
   evidenceRequirement?: string
   projectionOnly?: boolean
+  reviewSlowerGoal?: boolean
   status: 'Estimate' | 'InsufficientEvidence'
   goalVerdict: GoalVerdict
   goalSeconds: number

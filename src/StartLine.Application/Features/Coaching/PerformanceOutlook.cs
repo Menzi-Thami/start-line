@@ -48,7 +48,7 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
         var raceKm = race?.Distance.Kilometres ?? saved.Inputs.DistanceKm ?? 0;
         var checkIns = await db.SessionCheckIns.AsNoTracking()
             .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today).ToListAsync(cancellationToken);
-        var runs = await db.Activities.AsNoTracking().Visible(now)
+        var runs = await db.Activities.AsNoTracking().Visible(now).Include(a => a.Splits)
             .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
         var history = await RunnerHistory.PreviousAsync(db, runner.Id, saved.Id, from, today, cancellationToken);
         (PrivateTrainingOutlook Outlook, PrivateTrainingSnapshot Training) From(IReadOnlyList<Activity> recordings)

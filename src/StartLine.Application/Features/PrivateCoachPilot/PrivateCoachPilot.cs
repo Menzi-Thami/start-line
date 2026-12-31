@@ -426,6 +426,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var outlook = PrivateTrainingOutlook.AssessObservations(access.Saved.Inputs.DistanceKm!.Value,
             (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, [.. manual, .. observed?.Results ?? []]);
         if (observed != null) outlook = PrivateObservedTraining.WithContext(outlook, observed.Training, access.Saved.Inputs.DistanceKm.Value);
+        if (outlook.ReviewSlowerGoal && fitness.Request?.PaceShiftSeconds > 0)
+            fitness = (null, "Review your training target before increasing speed work.");
         return new(access.Saved.Id, access.Saved.PilotConsent with { AutoEase = false }, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),
             outlook,
             Shared(builder.Build(access.Saved, paceDate: access.Today), assistant),

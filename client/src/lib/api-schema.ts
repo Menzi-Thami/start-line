@@ -8356,6 +8356,7 @@ export interface components {
             reasons: string[];
             evidenceRequirement?: string;
             projectionOnly?: boolean;
+            reviewSlowerGoal?: boolean;
         };
         PrivateTrainingSnapshot: {
             /** Format: date */

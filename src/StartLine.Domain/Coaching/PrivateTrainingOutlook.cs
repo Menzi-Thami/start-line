@@ -23,6 +23,7 @@ public sealed record PrivateTrainingOutlook(
     /// <summary>Race-specific evidence guidance; it never changes a workout or the estimate's eligibility rules.</summary>
     public string EvidenceRequirement { get; init; } = "";
     public bool ProjectionOnly { get; init; }
+    public bool ReviewSlowerGoal { get; init; }
 
     public const int EvidenceWindowDays = 42;
     public const int MinimumHardEffort = 8;

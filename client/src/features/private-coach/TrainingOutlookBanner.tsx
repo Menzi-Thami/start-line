@@ -118,6 +118,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
   const ambitious = !!estimate?.lowerSeconds && draft - 1 < estimate.lowerSeconds
   const daysLeft = standard?.marathonDate ? (Date.parse(standard.marathonDate) - Date.parse(standard.today)) / 86400000 : Infinity
   const faster = draft - 1 < trainingSeconds
+  const reviewSlower = estimate?.reviewSlowerGoal && (estimate.centralSeconds ?? 0) > trainingSeconds
   const canTrain = (!!standard && (!faster || daysLeft >= 28)) || marathon && onTrain && draft > 7200 && draft <= 25200 && draft - 1 !== trainingSeconds
   const pace = Math.floor((draft - 1) / 42.195)
   async function save(form: HTMLFormElement, value: number | null, train = false) {
@@ -180,7 +181,8 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
     {text && <p aria-live="polite">Race goal <strong>Sub {text}</strong>{label ? ` · ${label}` : ''}</p>}
     <p>Training target <strong>{target}</strong></p>
     {marathon && seconds != null && <p>Goal pace <strong>{formatDuration(Math.floor((seconds - 1) / 42.195))}/km</strong> or faster</p>}
-    {marathon && next != null && next >= 7200 && progression && <>
+    {reviewSlower && <p>Two recent workouts were slower than planned, and your target is faster than your estimated range. Consider training for <strong>{formatDuration(estimate!.centralSeconds!)}</strong>. Your plan stays the same until you approve a change.</p>}
+    {!reviewSlower && marathon && next != null && next >= 7200 && progression && <>
       <p>Next target for review <strong>{formatDuration(next)}</strong></p>
       <details><summary>How training moves up</summary>
         <p>After two strong weeks, the coach checks recovery, a timed effort of at least 10 km and a long run of at least 24 km with 30 minutes of marathon work. You approve each change to future race paces. Reviews need at least four weeks before race day.</p>
@@ -199,7 +201,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
         {faster && daysLeft < 42 && <p role="status">{daysLeft < 28 ? 'Faster training targets are locked for the last four weeks. You can save the race goal separately.' : 'With four to six weeks left, your weekly coach must support a faster target.'}</p>}
         <p aria-live="polite">Finish under {formatDuration(draft)}</p>
         <p aria-live="polite">{!estimate ? 'No current estimate to compare with this time.' : ambitious ? 'This is faster than your estimated range. You can still choose it.' : draft - 1 > (estimate.upperSeconds ?? 0) ? 'This gives you more time than your current estimate.' : 'This falls within your estimated range.'}</p>
-        {ambitious && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
+        {(ambitious || (reviewSlower && suggested && suggested - 1 === estimate?.centralSeconds)) && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
           <button className="link-button" type="button" disabled={busy} onClick={() => { setReview(null); setProblem(null); setDraft(suggested) }}>Use suggested time from your runs · {formatDuration(suggested - 1)}</button>}
         {standard ? preview?.proposed && <>
           <p>Training target {target} → {formatDuration(draft - 1)}</p>

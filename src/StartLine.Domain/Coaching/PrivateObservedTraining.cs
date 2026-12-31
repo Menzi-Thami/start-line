@@ -14,6 +14,7 @@ public sealed record PrivateTrainingSnapshot(DateOnly From, DateOnly Through, in
     IReadOnlyList<string> Reasons, IReadOnlyList<PrivateTrainingWeek> Weeks,
     IReadOnlyList<PrivateRecordingCandidate> Recordings, DateTimeOffset? ExpiresAt)
 {
+    internal bool RepeatedMisses { get; init; }
     public string StravaStatus { get; init; } = "Unknown";
 }
 public sealed record PrivateObservedEvidence(PrivateTrainingSnapshot Training, IReadOnlyList<PrivateOutlookObservation> Results);
@@ -58,6 +59,7 @@ public static class PrivateObservedTraining
         var candidates = new List<PrivateRecordingCandidate>();
         var results = new List<PrivateOutlookObservation>();
         var quality = 0; var rated = 0; var comfortable = 0; var hard = 0; var pain = checkIns.Any(c => c.Date >= today.AddDays(-RecentDays) && c.Date <= today && c.Pain != PainLevel.None);
+        var performance = new List<(DateOnly Date, bool Slow)>();
         var drifts = new List<double>();
         var signals = new List<string>();
         foreach (var run in runs)
@@ -73,6 +75,12 @@ public static class PrivateObservedTraining
             var allWork = assessment.Stages.Where(s => s.Purpose == StagePurpose.Work).ToList();
             var work = allWork.Where(s => s.Limit == StageLimit.None).ToList();
             if (work.Count > 0) quality++;
+            if (run.LocalDate >= today.AddDays(-21) && work.Count > 0 && work.Count == allWork.Count
+                && assessment.Completion == SessionCompletion.PlannedVolumeRecorded
+                && assessment.Execution is SessionExecution.SlowerThanGuide or SessionExecution.WithinGuide or SessionExecution.FasterThanGuide
+                && !checkIns.Any(c => c.Date == run.LocalDate && (c.Pain != PainLevel.None || c.Ill || c.Cramps))
+                && entry is not { Status: not CheckInStatus.Done })
+                performance.Add((run.LocalDate, assessment.Execution == SessionExecution.SlowerThanGuide));
             if (run.LocalDate >= today.AddDays(-RecentDays) && entry != null)
             {
                 var target = sessions.FirstOrDefault(s => s.Date == entry.Date && s.Type == entry.SessionType)?.TargetRpe
@@ -146,11 +154,15 @@ public static class PrivateObservedTraining
             _ => "Keep the current training steady while collecting reliable pace and effort evidence."
         });
         if (runs.Any(a => a.ElevationGainMetres / a.DistanceKm > 10)) reasons.Add("Hilly recordings are present. Course and conditions can change pace; no flat-course or heat adjustment has been invented.");
+        var recent = performance.GroupBy(p => p.Date).OrderByDescending(g => g.Key).Take(3).Select(g => g.All(p => p.Slow)).ToList();
         var expires = runs.Where(a => a.Source == ActivitySource.Strava).Select(a => a.CachedUntil).Where(t => t != null).Min();
         return new(new(from, today, runs.Count + reported.Count, runs.Count(a => a.Source == ActivitySource.Strava), runs.Count(a => a.Source == ActivitySource.Upload),
             Math.Round(weeks.Sum(w => w.DistanceKm), 2), Math.Round(longest, 2), Math.Round(weekly, 2), complete.Count, longRuns, quality,
             rated, runs.Count(a => a.AverageHeartRate != null), drifts.Count == 0 ? null : Math.Round(Median(drifts), 1), advice, reasons, weeks,
-            candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires), results);
+            candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires)
+        {
+            RepeatedMisses = !pain && recent.FirstOrDefault() && recent.Count(slow => slow) >= 2
+        }, results);
     }
 
     public static string? BenchmarkProblem(Activity run)
@@ -194,7 +206,11 @@ public static class PrivateObservedTraining
             };
 
         }
-        return outlook with { Reasons = reasons };
+        return outlook with
+        {
+            Reasons = reasons,
+            ReviewSlowerGoal = training.RepeatedMisses && !outlook.ProjectionOnly && outlook.LowerSeconds > outlook.GoalSeconds
+        };
     }
 
     /// <summary>What was run on a day: the recordings, or what the runner typed in when that's more. Never both added up.</summary>

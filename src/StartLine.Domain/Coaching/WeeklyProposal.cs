@@ -298,7 +298,8 @@ public static class WeeklyProposalRules
             // Less rest is more intense even if the distance falls and work minutes stay identical.
             if (WeeklySpeed.Eligible(now) && now.Steps is [_, { Kind: StepKind.Repeat } beforeSet, _]
                 && edit.After.Steps is [_, { Kind: StepKind.Repeat } afterSet, _]
-                && (afterSet.Times > beforeSet.Times || afterSet.Steps.LastOrDefault()?.DurationSeconds < beforeSet.Steps.LastOrDefault()?.DurationSeconds)
+                && (afterSet.Times > beforeSet.Times || (afterSet.Steps is [.., { Kind: StepKind.Recover } newRest]
+                    && beforeSet.Steps is [.., { Kind: StepKind.Recover } oldRest] && newRest.DurationSeconds < oldRest.DurationSeconds))
                 && (noIncrease || proposal.Edits.Count != 1))
                 throw new DomainException("More reps or shorter rests need a recovered week without other changes.");
             if (WeeklySpeed.Eligible(now) && now.DistanceKm == edit.After.DistanceKm

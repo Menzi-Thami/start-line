@@ -45,7 +45,7 @@ public static class LifeHappens
         ArgumentNullException.ThrowIfNull(checkIns);
         // The day a session was written on. A moved session points back there, because that's where the plan keeps it.
         DateOnly Origin(PlannedSession s) =>
-            adjustments?.LastOrDefault(r => r.MovedFrom is not null && r.Date == s.Date && r.OriginalType == s.Type)?.MovedFrom ?? s.Date;
+            adjustments?.LastOrDefault(r => r.MovedFrom is not null && r.Date == s.Date && r.RunsAs() == s.Type)?.MovedFrom ?? s.Date;
         var sessions = plan.Weeks.SelectMany(w => w.Sessions).ToList();
         var runs = sessions.Where(s => SessionCheckIn.IsCheckable(s.Type) && s.Type != SessionType.Strength).ToList();
         bool Done(PlannedSession s) => checkIns.Any(c => !c.IsAdditional && c.Date == s.Date && c.SessionType == s.Type)

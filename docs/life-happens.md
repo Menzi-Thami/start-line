@@ -38,7 +38,7 @@ A match says what happened, so it isn’t a change of plan. It’s kept apart fr
 
 1. **Preview** (`POST /me/plans/{id}/life-happens/preview`) shows the changes and the plan as it would be. Nothing is saved.
 2. **Apply** (`.../life-happens/apply`) takes the preview's token and applies exactly that. A plan or check-in that changed since gives 409, and the runner previews again.
-3. **Undo / Restore** (`POST /me/plans/{id}/adjustments/restore` `{ dates }`) puts upcoming days back as the plan first wrote them. A move is undone whole from either end, even when one end has gone by.
+3. **Undo / Restore** (`POST /me/plans/{id}/adjustments/restore` `{ dates }`) puts upcoming days back as the plan first wrote them. A move is undone whole from either end, even when one end has gone by. If another run has moved to a day in that move since, it goes back as well, so a restore never loses a run.
 4. **History.** Changed days ahead are listed with a Restore button. Every change keeps the original prescription in `SavedPlan.Adjustments`.
 
 ## Model
@@ -46,6 +46,10 @@ A match says what happened, so it isn’t a change of plan. It’s kept apart fr
 `SessionRevision` gains an optional `MovedFrom`. The session planned that day is run on `Date` instead, as written. A move from a future day is two revisions: rest on the old day, and the session on the new one. A missed day in the past keeps its history and is only made up. Adjustments are stored as JSON, so there's no migration.
 
 `MovedFrom` is always the day the plan **wrote** the session on, so a run can be rescheduled again: moving a moved run replaces its earlier move (one copy, its written day still rests), and moving it back to its written day cancels the move and that day's rest. A swap is four revisions: rest on both days, and each session on the other's day; swapping back leaves no adjustments at all. `SavedPlan.MergeAdjustments` applies these rules for both the preview and the apply, so the preview is exactly what's saved. Restore undoes a move or swap whole, back to the plan as first written.
+
+**A change to a day belongs to the run that's there.** When that run moved in, `MergeAdjustments` keeps the change on its move: one revision says where it's run and what it has become (`EasyKm`, its paces and `Type`, or no `EasyKm` for rest). This covers a short day, travel, being unwell, an easier rest of the week and an exact change. The change stays with the run when it moves again, swaps, or goes back to its written day. A run shortened before its first move keeps that too. The rest a run leaves behind belongs to that run, never to one that arrives later. Restoring the day undoes the move and the change together. A preview's changes still name only the day.
+
+Changes saved to a moved run before this rule were kept apart from the move and had no effect. They still have none, so no day already run is rewritten. Making the change again applies it.
 
 ## Tests
 

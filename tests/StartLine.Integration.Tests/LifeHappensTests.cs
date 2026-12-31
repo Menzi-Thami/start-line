@@ -83,4 +83,69 @@ public sealed class LifeHappensTests
         var restored = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{id}/adjustments/restore"), new { dates = new[] { "2026-11-03" } }));
         restored.GetProperty("plan").GetRawText().ShouldBe(original.GetRawText());
     }
+
+    [Fact]
+    public async Task A_moved_run_shortened_on_its_new_day_is_saved_as_previewed_and_stays_short_when_it_moves_again()
+    {
+        await using var factory = new StartLineApiFactory();
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 11, 2, 5, 0, 0, TimeSpan.Zero));
+        var client = factory.CreateClient().As(Guid.NewGuid().ToString());
+        await Json(await client.PutAsJsonAsync(Url("/api/v1/me"), new { displayName = "Synthetic runner", timeZone = "Africa/Johannesburg", units = "Kilometres", weeklyEmails = false, acceptPrivacyNotice = true }));
+        var saved = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/plans"), new { plan = new { raceName = "Flexible 10K", distanceKm = 10, raceDate = "2026-12-20", goalTime = "00:52:00", runDays = new[] { "Tuesday", "Thursday", "Sunday" }, longRunDay = "Sunday", currentWeeklyKm = 30, planFrom = "2026-10-19", version = 2 } }));
+        var id = saved.GetProperty("id").GetGuid();
+        async Task<JsonElement> Reload() => (await Json(await client.GetAsync(Url($"/api/v1/me/plans/{id}")))).GetProperty("plan");
+        async Task<JsonElement> Make(object change)
+        {
+            var preview = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{id}/life-happens/preview"), change));
+            await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{id}/life-happens/apply"), new { change, token = preview.GetProperty("token").GetString() }));
+            var plan = await Reload();
+            // What the runner was shown is what was saved.
+            plan.GetProperty("weeks").GetRawText().ShouldBe(preview.GetProperty("proposed").GetProperty("weeks").GetRawText());
+            return plan;
+        }
+        static List<(string? Date, string? Type, double Km)> Runs(JsonElement plan) => [.. Sessions(plan)
+            .Where(s => string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-02") >= 0 && string.CompareOrdinal(s.GetProperty("date").GetString(), "2026-11-08") <= 0 && s.GetProperty("type").GetString() != "Strength")
+            .Select(s => (s.GetProperty("date").GetString(), s.GetProperty("type").GetString(), s.GetProperty("distanceKm").GetDouble()))];
+
+        var original = await Reload();
+        var others = Runs(original).Where(r => r.Date != "2026-11-03").ToList();
+        var moved = Runs(await Make(new { situation = "MoveRun", date = "2026-11-03", moveTo = "2026-11-04" })).Single(r => r.Date == "2026-11-04");
+
+        var shorter = Runs(await Make(new { situation = "ShortOnTime", date = "2026-11-04", minutes = 20 }));
+        var run = shorter.Single(r => r.Date == "2026-11-04");
+        run.Type.ShouldBe("Easy");
+        run.Km.ShouldBeLessThan(moved.Km);
+        shorter.Where(r => r != run).ShouldBe(others);
+
+        var again = Runs(await Make(new { situation = "MoveRun", date = "2026-11-04", moveTo = "2026-11-06" }));
+        again.Single(r => r.Date == "2026-11-06").ShouldBe(run with { Date = "2026-11-06" });
+        again.Where(r => r.Date != "2026-11-06").ShouldBe(others);
+
+        var restored = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{id}/adjustments/restore"), new { dates = new[] { "2026-11-06" } }));
+        restored.GetProperty("plan").GetRawText().ShouldBe(original.GetRawText());
+    }
+
+    [Fact]
+    public async Task A_moved_run_logged_after_it_was_shortened_is_not_put_back_until_its_entry_is_gone()
+    {
+        await using var factory = new StartLineApiFactory();
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 11, 2, 5, 0, 0, TimeSpan.Zero));
+        var client = factory.CreateClient().As(Guid.NewGuid().ToString());
+        await Json(await client.PutAsJsonAsync(Url("/api/v1/me"), new { displayName = "Synthetic runner", timeZone = "Africa/Johannesburg", units = "Kilometres", weeklyEmails = false, acceptPrivacyNotice = true }));
+        var saved = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/plans"), new { plan = new { raceName = "Flexible 10K", distanceKm = 10, raceDate = "2026-12-20", goalTime = "00:52:00", runDays = new[] { "Tuesday", "Thursday", "Sunday" }, longRunDay = "Sunday", currentWeeklyKm = 30, planFrom = "2026-10-19", version = 2 } }));
+        var url = $"/api/v1/me/plans/{saved.GetProperty("id").GetGuid()}";
+        var original = (await Json(await client.GetAsync(Url(url)))).GetProperty("plan").GetRawText();
+        foreach (var change in new object[] { new { situation = "MoveRun", date = "2026-11-03", moveTo = "2026-11-02" }, new { situation = "ShortOnTime", date = "2026-11-02", minutes = 20 } })
+        {
+            var preview = await Json(await client.PostAsJsonAsync(Url($"{url}/life-happens/preview"), change));
+            await Json(await client.PostAsJsonAsync(Url($"{url}/life-happens/apply"), new { change, token = preview.GetProperty("token").GetString() }));
+        }
+
+        await Json(await client.PutAsJsonAsync(Url($"{url}/check-ins/2026-11-02/Easy"), new { status = "Done", effort = 3 }));
+        Task<HttpResponseMessage> Restore() => client.PostAsJsonAsync(Url($"{url}/adjustments/restore"), new { dates = new[] { "2026-11-02" } });
+        (await Restore()).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        (await client.DeleteAsync(Url($"{url}/check-ins/2026-11-02/Easy"))).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Json(await Restore())).GetProperty("plan").GetRawText().ShouldBe(original);
+    }
 }

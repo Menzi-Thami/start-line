@@ -103,7 +103,7 @@ public static class SessionAdjuster
         var weekKm = week.Sessions.Sum(s => s.DistanceKm);
         var written = (asWritten ?? plan).Weeks.FirstOrDefault(w => w.StartDate == week.StartDate);
         var writtenWeekKm = written?.Sessions.Sum(s => s.DistanceKm) ?? weekKm;
-        var writtenKm = written?.Sessions.FirstOrDefault(s => s.Date == session.Date && s.Type == session.Type)?.DistanceKm ?? session.DistanceKm;
+        var writtenKm = written?.Sessions.FirstOrDefault(s => s.Date == (session.MovedFrom ?? session.Date) && s.Type == session.Type)?.DistanceKm ?? session.DistanceKm;
         return request.Kind switch
         {
             AdjustmentKind.Distance => Distance(plan, week, session, today, request.Km, checkIns, weekKm, writtenWeekKm, writtenKm),

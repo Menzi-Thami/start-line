@@ -68,6 +68,17 @@ describe('Change my plan: day-to-day changes', () => {
     expect(life.restore).toHaveBeenCalledExactlyOnceWith(['2026-10-24'])
   })
 
+  it('says what a moved run has become since it moved', async () => {
+    const user = userEvent.setup()
+    const shortened: SessionRevision = { ...movedFartlek, easyKm: 5, easyFastestSecondsPerKm: 330, easySlowestSecondsPerKm: 360 }
+    // Saturday's own run left for Friday, where it rests: that rest is the moved run's, so it's listed too.
+    const rested: SessionRevision = { ...fartlek, date: '2026-10-23', originalType: 'Easy', originalTitle: 'Easy run', movedFrom: '2026-10-24' }
+    setup({ ...planFixture, adjustments: [shortened, rested] })
+    await open(user)
+    expect(screen.getByText(/Fartlek moves from .* to .* → easy 5 km/)).toBeVisible()
+    expect(screen.getByText(/Easy run moves from .* to .* → rest/)).toBeVisible()
+  })
+
   it('says a changed run that keeps its type stays that run, not an easy one', async () => {
     const user = userEvent.setup()
     const longer: SessionRevision = { appliedOn: today, date: '2026-10-25', originalType: 'LongRun', originalTitle: 'Long run', originalKm: 6.5, easyKm: 7.5, type: 'LongRun' }

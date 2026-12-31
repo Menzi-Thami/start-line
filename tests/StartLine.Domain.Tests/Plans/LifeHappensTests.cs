@@ -244,4 +244,186 @@ public sealed class LifeHappensTests
         var back = LifeHappens.Propose(RemainingWeek.Apply(Plan(), swapped), Monday, new(LifeSituation.SwapRuns, Date: tuesday, MoveTo: thursday), [], swapped);
         SavedPlan.MergeAdjustments(swapped, back.Changes).ShouldBeEmpty();
     }
+
+    /// <summary>The runner makes this change: previewed as the app does, applied, and the two must agree.</summary>
+    private static IReadOnlyList<PlannedSession> Make(SavedPlan saved, LifeChange change, DateOnly? today = null)
+    {
+        var changes = LifeHappens.Propose(RemainingWeek.Apply(Plan(), saved.Adjustments), today ?? Monday, change, [], saved.Adjustments).Changes;
+        var preview = Shown(SavedPlan.MergeAdjustments(saved.Adjustments, changes));
+        saved.ApplyLifeChange(changes, today ?? Monday);
+        Shown(saved.Adjustments).ShouldBe(preview);
+        return preview;
+    }
+
+    private static IReadOnlyList<PlannedSession> Ask(SavedPlan saved, SessionAdjustmentRequest request)
+    {
+        var proposal = SessionAdjuster.Propose(RemainingWeek.Apply(Plan(), saved.Adjustments), Monday, request, [], Plan());
+        saved.ApplySessionAdjustment(proposal.Change.ShouldNotBeNull(proposal.Reason), Monday);
+        var days = Shown(saved.Adjustments);
+        days.SingleOrDefault(s => s.Date == request.Date).ShouldBe(proposal.After);
+        return days;
+    }
+
+    private static (DateOnly, SessionType, double)[] Days(IEnumerable<PlannedSession> sessions) => [.. sessions.Select(s => (s.Date, s.Type, s.DistanceKm))];
+
+    private static readonly (DateOnly, SessionType, double)[] AsWritten = Days(Plan().Weeks[0].Sessions);
+
+    public static TheoryData<string, double?> WaysToChangeADay => new()
+    {
+        { "short on time", 5 },
+        { "unwell", null },
+        { "back from being unwell", 5 },
+        { "travelling, still running", 8 },
+        { "travelling, not running", null },
+        { "easing the rest of the week", 8 },
+        { "an exact distance", 4 },
+    };
+
+    // Tuesday's intervals move to Wednesday, then Wednesday changes: the run that's there now changes, and only that one.
+    [Theory]
+    [MemberData(nameof(WaysToChangeADay))]
+    public void A_moved_run_changes_on_its_new_day_and_a_restore_puts_it_back_where_it_was_written(string way, double? km)
+    {
+        var (tuesday, wednesday) = (Monday.AddDays(1), Monday.AddDays(2));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: tuesday, MoveTo: wednesday));
+
+        var days = way switch
+        {
+            "short on time" => Make(saved, new(LifeSituation.ShortOnTime, Date: wednesday, Minutes: 30)),
+            "unwell" => Make(saved, new(LifeSituation.Unwell, Days: 3)),
+            "back from being unwell" => Make(saved, new(LifeSituation.Unwell, Days: 1)),
+            "travelling, still running" => Make(saved, new(LifeSituation.Travelling, Date: wednesday, Until: wednesday)),
+            "travelling, not running" => Make(saved, new(LifeSituation.Travelling, Date: wednesday, Until: wednesday, CanRun: false)),
+            "an exact distance" => Ask(saved, new(wednesday, AdjustmentKind.Distance, Km: 4)),
+            _ => Ease(saved),
+        };
+
+        days.Where(s => s.Date == wednesday).Select(s => (s.Type, s.DistanceKm)).ShouldBe(km is { } left ? [(SessionType.Easy, left)] : []);
+        days.ShouldNotContain(s => s.Date == tuesday || s.Type == SessionType.Intervals);
+
+        saved.RestoreOriginal([.. saved.Adjustments.Select(r => r.Date)], Monday);
+        Days(Shown(saved.Adjustments)).ShouldBe(AsWritten);
+    }
+
+    // Monday's run was skipped, so the rest of the week eases.
+    private static IReadOnlyList<PlannedSession> Ease(SavedPlan saved)
+    {
+        var skipped = SessionCheckIn.Create(Guid.NewGuid(), Monday, SessionType.Easy, new CheckInAnswers(CheckInStatus.Skipped, null));
+        saved.AdjustRemainingWeek(RemainingWeek.Preview(RemainingWeek.Apply(Plan(), saved.Adjustments), [skipped], [], Monday), Monday);
+        return Shown(saved.Adjustments);
+    }
+
+    [Fact]
+    public void A_shortened_run_stays_shortened_wherever_it_moves_next()
+    {
+        var (tuesday, wednesday, friday) = (Monday.AddDays(1), Monday.AddDays(2), Monday.AddDays(4));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: tuesday, MoveTo: wednesday));
+        Make(saved, new(LifeSituation.ShortOnTime, Date: wednesday, Minutes: 30));
+
+        (DateOnly, SessionType, double)[] rest = [.. AsWritten.Where(d => d.Item1 != tuesday)];
+        Days(Make(saved, new(LifeSituation.MoveRun, Date: wednesday, MoveTo: friday))).ShouldBe([rest[0], rest[1], (friday, SessionType.Easy, 5), rest[2]]);
+        // Home again it's no longer moved, but it's still the shorter run the runner asked for. From there it can leave again.
+        Days(Make(saved, new(LifeSituation.MoveRun, Date: friday, MoveTo: tuesday))).ShouldBe([rest[0], (tuesday, SessionType.Easy, 5), rest[1], rest[2]]);
+        saved.Adjustments.ShouldHaveSingleItem().ShouldSatisfyAllConditions(r => r.MovedFrom.ShouldBeNull(), r => r.OriginalType.ShouldBe(SessionType.Intervals), r => r.OriginalKm.ShouldBe(9));
+        Days(Make(saved, new(LifeSituation.MoveRun, Date: tuesday, MoveTo: wednesday))).ShouldBe([rest[0], (wednesday, SessionType.Easy, 5), rest[1], rest[2]]);
+
+        saved.RestoreOriginal([wednesday], Monday);
+        saved.Adjustments.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Swapped_runs_change_one_at_a_time_and_swap_back_with_their_changes()
+    {
+        var (tuesday, thursday) = (Monday.AddDays(1), Monday.AddDays(3));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.SwapRuns, Date: tuesday, MoveTo: thursday));
+
+        // Thursday has two changes of its own by now: its easy run left, and the intervals arrived. Only the arrival shortens.
+        Days(Make(saved, new(LifeSituation.ShortOnTime, Date: thursday, Minutes: 30)))
+            .ShouldBe([AsWritten[0], (tuesday, SessionType.Easy, 7), (thursday, SessionType.Easy, 5), AsWritten[3]]);
+        Days(Ask(saved, new(tuesday, AdjustmentKind.Distance, Km: 6)))
+            .ShouldBe([AsWritten[0], (tuesday, SessionType.Easy, 6), (thursday, SessionType.Easy, 5), AsWritten[3]]);
+
+        var back = Make(saved, new(LifeSituation.SwapRuns, Date: tuesday, MoveTo: thursday));
+        Days(back).ShouldBe([AsWritten[0], (tuesday, SessionType.Easy, 5), (thursday, SessionType.Easy, 6), AsWritten[3]]);
+        saved.RestoreOriginal([tuesday, thursday], Monday);
+        saved.Adjustments.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_rest_left_by_a_run_that_moved_away_never_rests_the_run_that_arrives()
+    {
+        var (tuesday, wednesday, thursday) = (Monday.AddDays(1), Monday.AddDays(2), Monday.AddDays(3));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: tuesday, MoveTo: wednesday));
+        Days(Make(saved, new(LifeSituation.MoveRun, Date: thursday, MoveTo: tuesday)))
+            .ShouldBe([AsWritten[0], (tuesday, SessionType.Easy, 7), (wednesday, SessionType.Intervals, 9), AsWritten[3]]);
+        Days(Make(saved, new(LifeSituation.ShortOnTime, Date: tuesday, Minutes: 20)))
+            .ShouldBe([AsWritten[0], (tuesday, SessionType.Easy, 3.25), (wednesday, SessionType.Intervals, 9), AsWritten[3]]);
+
+        // The easy run is on the day the intervals go back to, so it goes home as well: no run is lost or stacked.
+        saved.RestoreOriginal([wednesday], Monday);
+        saved.Adjustments.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_day_a_moved_run_rests_on_is_free_for_another_and_a_restore_puts_both_back()
+    {
+        var (tuesday, wednesday, thursday) = (Monday.AddDays(1), Monday.AddDays(2), Monday.AddDays(3));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: tuesday, MoveTo: wednesday));
+        Make(saved, new(LifeSituation.Travelling, Date: wednesday, Until: wednesday, CanRun: false));
+        Days(Make(saved, new(LifeSituation.MoveRun, Date: thursday, MoveTo: wednesday)))
+            .ShouldBe([AsWritten[0], (wednesday, SessionType.Easy, 7), AsWritten[3]]);
+        // The change is for the run that's there, not the one resting.
+        Days(Make(saved, new(LifeSituation.ShortOnTime, Date: wednesday, Minutes: 30)))
+            .ShouldBe([AsWritten[0], (wednesday, SessionType.Easy, 5), AsWritten[3]]);
+
+        saved.RestoreOriginal([tuesday], Monday);
+        saved.Adjustments.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_missed_session_made_up_later_can_be_shortened_and_its_missed_day_stays_as_history()
+    {
+        var (tuesday, thursday, friday) = (Monday.AddDays(1), Monday.AddDays(3), Monday.AddDays(4));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MissedRun, Date: tuesday, MoveTo: friday), thursday);
+        Days(Make(saved, new(LifeSituation.ShortOnTime, Date: friday, Minutes: 30), thursday))
+            .ShouldBe([AsWritten[0], AsWritten[1], AsWritten[2], (friday, SessionType.Easy, 5), AsWritten[3]]);
+
+        // Rested instead, it can be made up again, as written.
+        Make(saved, new(LifeSituation.Travelling, Date: friday, Until: friday, CanRun: false), thursday).ShouldNotContain(s => s.Date == friday);
+        Days(Make(saved, new(LifeSituation.MissedRun, Date: tuesday, MoveTo: friday), thursday)).ShouldContain((friday, SessionType.Intervals, 9));
+        saved.RestoreOriginal([friday], thursday);
+        saved.Adjustments.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_moved_run_only_grows_from_what_the_plan_wrote()
+    {
+        var (wednesday, thursday) = (Monday.AddDays(2), Monday.AddDays(3));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: thursday, MoveTo: wednesday));
+        // 7 km can grow by a fifth, to 8.25. Asking again doesn't start from there.
+        Days(Ask(saved, new(wednesday, AdjustmentKind.Distance, Km: 8.25))).ShouldContain((wednesday, SessionType.Easy, 8.25));
+        SessionAdjuster.Propose(RemainingWeek.Apply(Plan(), saved.Adjustments), Monday, new(wednesday, AdjustmentKind.Distance, Km: 9), [], Plan())
+            .Outcome.ShouldBe(AdjustmentOutcome.NotRecommended);
+    }
+
+    [Fact]
+    public void A_run_moved_then_shortened_then_done_on_another_day_is_there_once()
+    {
+        var (tuesday, wednesday, friday) = (Monday.AddDays(1), Monday.AddDays(2), Monday.AddDays(4));
+        var saved = Saved();
+        Make(saved, new(LifeSituation.MoveRun, Date: tuesday, MoveTo: wednesday));
+        Make(saved, new(LifeSituation.ShortOnTime, Date: wednesday, Minutes: 30));
+        var plan = RemainingWeek.Apply(Plan(), saved.Adjustments);
+
+        var done = RunOnAnotherDay.Of(plan, friday, wednesday, SessionType.Easy, friday, saved.Adjustments);
+        done.Written.ShouldBe(tuesday);
+        Days(RunOnAnotherDay.Lay(plan, [done]).Weeks[0].Sessions).ShouldBe([AsWritten[0], AsWritten[2], (friday, SessionType.Easy, 5), AsWritten[3]]);
+    }
 }

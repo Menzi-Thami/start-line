@@ -1,6 +1,6 @@
 import { daysBetween } from '../../lib/countdown'
 import { addDays } from '../../lib/format'
-import type { PlanWeek, Session, TrainingPlan } from '../../lib/types'
+import type { PlanWeek, Session, SessionRevision, TrainingPlan } from '../../lib/types'
 
 /** Race week shows its training only; the race itself would dwarf every other bar. */
 export const trainingKm = (week: PlanWeek) =>
@@ -9,6 +9,12 @@ export const trainingKm = (week: PlanWeek) =>
 /** Whether a run is on this day because the runner said it was done then. Taking its tick back returns it to its planned day. */
 export const wasMatched = (plan: TrainingPlan | null | undefined, session: Pick<Session, 'date' | 'type'>) =>
   !!plan?.ranElsewhere?.some(done => done.ran === session.date && done.type === session.type)
+
+/** Whether a move leaves its run as written. A change made to the run since is kept on the same move. */
+export const onlyMoves = (r: SessionRevision) => !!r.movedFrom && r.easyKm != null && !r.type && r.easyFastestSecondsPerKm == null
+
+/** The kind of run a changed day shows, or null when it rests. */
+export const runsAs = (r: SessionRevision) => r.easyKm == null ? null : onlyMoves(r) ? r.originalType : r.type ?? 'Easy'
 
 export const sessionKey = (s: Pick<Session, 'date' | 'type'>) => `${s.date}|${s.type}`
 

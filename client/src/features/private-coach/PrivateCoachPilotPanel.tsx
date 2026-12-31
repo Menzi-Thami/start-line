@@ -36,7 +36,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
       <p className="field-help">{raceDays < 28 ? 'Training targets are locked in the last four weeks. You can still save a race goal.' :
         raceDays < 42 ? 'A faster target needs a recent hard result of at least 10 km from an upload or a benchmark.' :
           'Less than eight weeks remain. Speed increases are limited to 4 seconds per km.'}</p>}
-    <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={raceDays >= 28 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
+    <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={raceDays >= 28 ? refreshTraining : undefined} key={`outlook-${data.planId}`} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
     {paceNotice?.planId === data.planId && paceNotice.revision === data.revisions[0]?.id &&
       <p role="status">Speed work updated. Your race target and easy paces stayed the same.</p>}
@@ -44,7 +44,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
       data={data} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onSaved={next => setPaceNotice({ planId: next.planId, revision: next.revisions[0]?.id })} />}
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
-    {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
+    {controls && <PilotControls key={`controls-${data.planId}`} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
   </>
 }
 

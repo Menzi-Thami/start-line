@@ -889,6 +889,31 @@ public sealed class EngineV5Tests
             where taper > most
             select $"{race.Km} km {level} {runner}: the taper reaches {taper}, after {most} at most");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_taper_after_two_breaks_is_judged_by_the_plan_it_belongs_to(bool rebuilt) =>
+        ShouldHold(
+            from race in Races.Skip(3).Take(2)
+            from runner in new[] { (3, 25.0), (5, 45.0), (7, 70.0) }
+            from back in new[] { 10, 12, 13 }
+            let hard = Runner(race.Km, race.Minutes, 16, runner.Item1, runner.Item2, TrainingLevel.Hard)
+            let change = Today.AddDays(56)
+            let first = TrainingPlanGenerator.Generate(hard)
+            // Smaller weeks from here on: rebuilt from less, or changed to an easier level.
+            let next = TrainingPlanGenerator.Generate(rebuilt
+                ? hard with { Replan = new PlanReplan(change, Setback.Behind, runner.Item2 * 0.6), ReplanGoal = hard.GoalTime }
+                : hard with { Level = TrainingLevel.Easy })
+            let written = next with { Weeks = [.. first.Weeks.Take(8), .. next.Weeks.Skip(8)] }
+            let taper = written.Weeks.First(w => !IsBuilding(w))
+            let gone = Off(taper.StartDate.AddDays(-back - 14), 14)
+            let laid = TrainingBreaks.Apply(written, [gone, Off(gone.Back.AddDays(8), 1)], rebuilt ? change : null, growsFromReal: true)
+            let most = laid.Weeks.Where(w => IsBuilding(w) && w.StartDate.AddDays(7) > gone.Back).Max(w => w.PlannedKm)
+            let share = taper.PlannedKm / written.Weeks.Where(IsBuilding).TakeLast(4).Max(w => w.PlannedKm)
+            let asked = laid.Weeks[taper.Number - 1].PlannedKm
+            where asked < most * share - 3
+            select $"{race.Km} km {runner}, back {back} days before: the taper starts at {asked}, after {most}");
+
     [Fact]
     public void Weeks_go_on_growing_when_runs_are_at_their_shortest()
     {

@@ -54,6 +54,17 @@ describe('recordings and automatic imports without a training plan', () => {
     expect(journal.result.current.newArrival?.id).toBe(next.id)
   })
 
+  it('trusts nothing it read before it was switched off', async () => {
+    const home = setup()
+    await settle()
+    expect(home.result.current.upToDate).toBe(true)
+    home.rerender({ on: false })
+    vi.mocked(api.me.activities).mockReturnValue(new Promise(() => {}))
+    home.rerender({ on: true })
+    await settle()
+    expect(home.result.current.upToDate).toBe(false)
+  })
+
   it('never announces a run again after leaving the screen, or after the runner opened it', async () => {
     vi.mocked(api.me.activities).mockResolvedValue([run])
     const home = setup()
@@ -116,6 +127,32 @@ describe('recordings and automatic imports without a training plan', () => {
     expect(api.me.strava.catchUp).toHaveBeenCalledTimes(3)
   })
 
+  it('is only up to date once runs and imports were read since the app came to the front, with nothing on its way', async () => {
+    vi.mocked(api.me.strava.catchUp).mockResolvedValue({ ...connected, pending: 1 })
+    const { result } = setup()
+    expect(result.current.upToDate).toBe(false)
+    await settle()
+    expect(result.current.upToDate).toBe(false)
+    vi.mocked(api.me.strava.catchUp).mockResolvedValue(connected)
+    vi.mocked(api.me.strava.status).mockResolvedValue({ ...connected, syncedRuns: 1 })
+    await act(async () => vi.advanceTimersByTimeAsync(POLL_MS))
+    expect(result.current.upToDate).toBe(true)
+
+    // Back from another app: what's on screen is from before, until it's read again.
+    const reading = deferred<ActivitySummary[]>()
+    vi.mocked(api.me.activities).mockReturnValueOnce(reading.promise)
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    expect(result.current.runs).toEqual([])
+    expect(result.current.upToDate).toBe(false)
+    await act(async () => reading.resolve([run]))
+    expect(result.current.upToDate).toBe(true)
+
+    // The regular check doesn't take it away while it reads, only when it fails.
+    vi.mocked(api.me.activities).mockRejectedValue(new Error('Offline'))
+    await act(async () => vi.advanceTimersByTimeAsync(VISIBLE_POLL_MS))
+    expect(result.current.upToDate).toBe(false)
+  })
+
   it('keeps loaded recordings on a failed refresh, reports the failure and retries', async () => {
     vi.mocked(api.me.activities).mockResolvedValue([run])
     const { result } = setup()
@@ -169,7 +206,7 @@ describe('recordings and automatic imports without a training plan', () => {
     await settle()
     const old = deferred<ActivitySummary[]>()
     vi.mocked(api.me.activities).mockReturnValueOnce(old.promise).mockResolvedValue([run])
-    let first!: Promise<void>
+    let first!: Promise<unknown>
     act(() => { first = result.current.reload() })
     await settle()
     await act(async () => result.current.reload())

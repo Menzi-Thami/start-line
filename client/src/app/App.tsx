@@ -36,6 +36,7 @@ import { Hero, RaceTicker } from '../features/home/Hero'
 import { SignInLanding } from '../features/home/SignInLanding'
 import { BrandIntroGate } from '../features/home/BrandIntroGate'
 import { PlanView } from '../features/plan/PlanView'
+import { wasMatched } from '../features/plan/plan-math'
 import { isLiveRecovery, isPostTrainingHome } from '../features/journey/journey-model'
 import { useJourney } from '../features/journey/useJourney'
 import { useToday } from '../lib/useToday'
@@ -913,6 +914,13 @@ export function App() {
     else openSaved(held.inputs)
   }
 
+  /** The plan as the account has it now, after something moved a run on it. That's saved already, so failing to read it back is no failure. */
+  const refreshSaved = async (id: string) => {
+    try {
+      const token = await auth.getToken()
+      if (token) showSaved(await api.me.plan(token, id))
+    } catch { /* The next time the plan loads shows it. */ }
+  }
   // A break can move the runner's own race date, so the plan's answers and its link follow what was saved.
   const showSaved = (saved: SavedPlan) => {
     if (plan.kind !== 'ready') return
@@ -1193,10 +1201,18 @@ export function App() {
             onRetryCurrentPlan={() => void currentPlan.refresh()}
             journey={journey}
             runs={runs ?? copy?.runs}
+            runsPending={runs === undefined}
+            runsUpToDate={synced.upToDate}
             bests={synced.bests ?? copy?.bests}
             strava={synced.strava ?? copy?.strava}
             initialPlan={copy?.plan}
-            onPlanLoaded={savePlan}
+            onPlanLoaded={loaded => {
+              savePlan(loaded)
+              // The plan held here is what Back shows, so a change made on Home reaches it too.
+              if (savedOnScreen !== loaded.id) return
+              coachRequested.current = loaded.plan
+              setPlan(held => held.kind === 'ready' && !held.plan.isPrivate ? { ...held, plan: loaded.plan } : held)
+            }}
             onOpenPlan={() => openOwnPlan()}
             onOpenJourney={openChapter}
             onOpenRecovery={openRecovery}
@@ -1425,7 +1441,7 @@ export function App() {
                 onLoadActivity={state.kind === 'ready' ? async (id) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to view your race recording.'); return api.me.activity(token, id) } : undefined}
                 bests={state.kind === 'ready' ? synced.bests : undefined}
                 onOpenRun={state.kind === 'ready' ? (id) => showRun(id) : undefined}
-                coach={savedOnScreen && checkIns.ready ? { today, units, get: checkIns.get, synced: stravaCompletions.get, pendingFor: session => checkIns.pending.some(item => item.key === `${session.date}|${session.type}`), save: checkIns.save, remove: checkIns.remove, entries: checkIns.entries, adjustments: {
+                coach={savedOnScreen && checkIns.ready ? { today, units, get: checkIns.get, synced: stravaCompletions.get, pendingFor: session => checkIns.pending.some(item => item.key === `${session.date}|${session.type}`), save: checkIns.save, answer: checkIns.answer, remove: async (session, version) => { if (!wasMatched(plan.plan, session)) return checkIns.remove(session, version); await checkIns.undoMatch(session.date, session.type, version); await refreshSaved(savedOnScreen) }, entries: checkIns.entries, adjustments: {
                   reviewRemaining: async (reported) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to review your week.'); return api.me.reviewRemainingWeek(token, savedOnScreen, reported) },
                   applyRemaining: async (proposalToken, reported) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to update your week.'); const result = await api.me.applyRemainingWeek(token, savedOnScreen, proposalToken, reported); setPlan({ ...plan, plan: result.proposed }) },
                   focus: async (proposalToken, recovery) => {
@@ -1459,7 +1475,9 @@ export function App() {
                     cancel: async (breakId) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your break.'); showSaved(await api.me.cancelBreak(token, savedOnScreen, breakId)) },
                     welcomeBack: async (breakId) => { const token = await auth.getToken(); if (!token) throw new Error('Sign in again to change your break.'); showSaved(await api.me.welcomeBack(token, savedOnScreen, breakId)) },
                   },
-                }, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional } : undefined}
+                }, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional,
+                  match: async (session, run) => { const saved = await checkIns.match(session, run); await refreshSaved(savedOnScreen); return saved },
+                  undoMatch: async (date, type, version) => { await checkIns.undoMatch(date, type, version); await refreshSaved(savedOnScreen) } } : undefined}
                 coachNotes={notes}
                 onInjuryReplan={plan.plan.isPrivate ? undefined : () => replanWith({ from: today, setback: 'Injury' })}
                 onUseGoal={plan.plan.isPrivate ? undefined : (goalSeconds) => build(withNewGoal(plan.inputs, goalSeconds))}

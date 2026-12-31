@@ -73,6 +73,17 @@ public sealed class PersonalCoachWeek
 
     public void Failed() => Status = PersonalCoachWeekStatus.Failed;
 
+    /// <summary>
+    /// The plan changed only in days before the week this suggestion is for (a run put on the day it was done), so it still
+    /// stands for the plan as it is now.
+    /// </summary>
+    public bool StillStands(string before, string after, DateOnly lastDay)
+    {
+        if (Review is not { Suggestion: CoachSuggestionStatus.Pending } review || review.Change.PlanStamp != before || lastDay >= review.TargetWeek) return false;
+        Review = review with { Change = review.Change with { PlanStamp = after } };
+        return true;
+    }
+
     /// <summary>The runner's answer to the review's suggestion. Answered once; changing the plan is the caller's job.</summary>
     public void Answer(bool accept, DateTimeOffset now)
     {

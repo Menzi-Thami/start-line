@@ -77,7 +77,7 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
         // The days a change of level kept ahead stay, unless there was no full week for the change to start from.
         var release = saved.Inputs.LevelFrom is null;
         var past = await PlanHistory.PastAsync(db, builder, saved, calls, today, cancellationToken, release);
-        var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today, past, saved.Breaks);
+        var proposed = builder.Build(SavedPlanMapping.ToQuery(saved) with { GoalTime = goal }, calls, saved.Adjustments, today, past, saved.Breaks, saved.RanElsewhere);
         var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { saved.Id, saved.Version, today, calls, aim, goal, proposed }))));
         if (request.AcceptToken is { } accepted)
         {

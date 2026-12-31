@@ -188,6 +188,19 @@ public sealed class Activity
     }
 
     /// <summary>
+    /// The runner said which planned run this was, or took that back. A part-by-part reading was of the session it was first
+    /// taken for, so it goes: a run on a day without a planned one never had any.
+    /// </summary>
+    public void MatchTo(PlannedSessionMatch? session)
+    {
+        static (SessionType?, string?, double?) Key(PlannedSessionMatch? s) => (s?.SessionType, s?.Title, s?.DistanceKm);
+        if (Key(session) == Key(PlannedSession)) return;
+        PlannedSession = session;
+        Work = null;
+        WorkoutExecution = null;
+    }
+
+    /// <summary>
     /// Takes everything from a fresh copy of the same synced run (fetched again before the cache lapsed): new numbers if
     /// the runner edited it, the plan session as it stands now, and a new <see cref="CachedUntil"/>. The id stays, so
     /// links to the run keep working.

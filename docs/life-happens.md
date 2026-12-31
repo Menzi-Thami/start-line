@@ -17,11 +17,28 @@
 - Past days, strength sessions and the race never change.
 - Sessions already logged are left alone.
 
+## Home asks, the runner answers
+
+Home shows at most one card about the days gone by (`catch-up.ts`), in this order:
+
+1. **How was Tuesday's run?** A run recorded on its own day in the last three days that the runner hasn't rated.
+2. **Was this Tuesday's run?** A recorded run on a day without a planned one, within three days of an open planned run and between 0.6 and 1.5 times its distance. Both are from the last six days, so a weekday can only mean one. The closest distance wins, then the nearest day.
+3. **Is everything all right?** Seven days without a run, counted from the last run or the end of the last break, with at least two planned runs open. Ill, Injured, Away and Busy open the break form with the days filled in ([plan-a-break.md](plan-a-break.md)).
+4. **Did you run on Tuesday?** A long run or quality session from earlier this week with no run at all. The runner logs it, moves it to the first safe day (`MissedRun`), or lets it go (saved as skipped). Easy runs are never asked about.
+
+Nothing changes without a tap. A match, a move and letting a run go each have an Undo on the card, which never takes back what another device said since. A rating or a tick can be edited there and removed in Plan, and a break changes on its own card and in Plan. The card only offers to move a missed run when neither day has been changed before, so its Undo puts back exactly that move. A "no" is remembered on the device. The card waits for the runner's answers to be read from the account since the app was opened, and cards 3 and 4 for imported runs too, with nothing still on its way. An answer from the card never replaces one given on another device. Cards 3 and 4 never show to someone who hasn't logged a run. A private plan never offers to make up a run.
+
+**Matching a run to another day** (`POST /me/plans/{id}/check-ins/matches`) shows the planned session on the day it was run and ticks it with that recording, in one save. The coach, the weekly review and the totals all read the plan by day, so they see one run on one day. The day view offers the same by hand (**I ran this on another day**) for runs up to six days apart. Only a day without a planned run can take one: on a day with its own run, the runner logs what they did there and says what kind of run it was. Also refused: a day that’s already logged, the race, and a run that’s set for another day. A private prescription keeps the days its coach wrote; the day it was run only counts when its runs are compared with what was done (`SavedPlan.PrescriptionAsRun`).
+
+**Taking the tick back is the undo**, from the card or any time later: the session returns to the day it was planned. If another run has been moved to that day since, both stay where they are and only the tick goes.
+
+A match says what happened, so it isn’t a change of plan. It’s kept apart from them (`SavedPlan.RanElsewhere`) and laid over the finished plan last (`RunOnAnotherDay.Lay`), so a restore, a break or a rebuilt plan can’t lose the run, double it or move another one. If the plan later puts a run back on that day, the one that was done has the day and the other isn’t shown. A private coach’s open suggestion for a later week still stands.
+
 ## Preview, apply, undo
 
 1. **Preview** (`POST /me/plans/{id}/life-happens/preview`) shows the changes and the plan as it would be. Nothing is saved.
 2. **Apply** (`.../life-happens/apply`) takes the preview's token and applies exactly that. A plan or check-in that changed since gives 409, and the runner previews again.
-3. **Undo / Restore** (`POST /me/plans/{id}/adjustments/restore` `{ dates }`) puts upcoming days back as the plan first wrote them. A move is undone whole from either end.
+3. **Undo / Restore** (`POST /me/plans/{id}/adjustments/restore` `{ dates }`) puts upcoming days back as the plan first wrote them. A move is undone whole from either end, even when one end has gone by.
 4. **History.** Changed days ahead are listed with a Restore button. Every change keeps the original prescription in `SavedPlan.Adjustments`.
 
 ## Model
@@ -34,7 +51,8 @@
 
 | Layer | File |
 |---|---|
-| Domain | `tests/StartLine.Domain.Tests/Plans/LifeHappensTests.cs` (spacing, moves, short, unwell, travel, restore) |
+| Domain | `tests/StartLine.Domain.Tests/Plans/LifeHappensTests.cs` (spacing, moves, short, unwell, travel, restore), `RunOnAnotherDayTests.cs` (runs done on another day) |
 | Integration | `tests/StartLine.Integration.Tests/LifeHappensTests.cs` (preview, stale token, apply, restore, privacy) |
-| Client | `client/src/features/plan/LifeHappens.test.tsx` |
+| Integration | `tests/StartLine.Integration.Tests/MatchRunTests.cs` (match, undo, a break or a rebuild afterwards, refusals) |
+| Client | `client/src/features/plan/LifeHappens.test.tsx`, `client/src/features/runner-home/catch-up.test.tsx` |
 | Playwright | `client/e2e/life-happens.spec.ts` (screenshots in `docs/qa/142`) |

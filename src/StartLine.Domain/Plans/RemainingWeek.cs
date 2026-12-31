@@ -89,7 +89,7 @@ public static class RemainingWeek
         if (changes is not { Count: > 0 }) return plan;
         // A moved session is the plan's own, as written, on its new day.
         var moved = changes.Where(c => c.MovedFrom is not null)
-            .Select(c => plan.Weeks.SelectMany(w => w.Sessions).FirstOrDefault(s => s.Date == c.MovedFrom && s.Type == c.OriginalType) is { } source ? source with { Date = c.Date } : null)
+            .Select(c => plan.Weeks.SelectMany(w => w.Sessions).FirstOrDefault(s => s.Date == c.MovedFrom && s.Type == c.OriginalType) is { } source ? source with { Date = c.Date, MovedFrom = c.MovedFrom } : null)
             .OfType<PlannedSession>().ToList();
         return plan with
         {

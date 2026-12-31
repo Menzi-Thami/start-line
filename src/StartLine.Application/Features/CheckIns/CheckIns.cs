@@ -256,10 +256,13 @@ internal sealed class SaveCheckInHandler(IApplicationDbContext db, CurrentRunner
     }
 }
 
-/// <summary>Takes a check-in back. Nothing to take back is fine: the result is the same.</summary>
+/// <summary>
+/// Takes a check-in back. Nothing to take back is fine: the result is the same. A run that was put on this day because it was
+/// done then (<see cref="MatchRunCommand"/>) goes back to the day it was planned.
+/// </summary>
 public sealed record DeleteCheckInCommand(Guid PlanId, DateOnly Date, SessionType SessionType, string? ExpectedVersion = null) : IRequest<bool>;
 
-internal sealed class DeleteCheckInHandler(IApplicationDbContext db, CurrentRunner current) : IRequestHandler<DeleteCheckInCommand, bool>
+internal sealed class DeleteCheckInHandler(IApplicationDbContext db, CurrentRunner current, RunMatcher matcher) : IRequestHandler<DeleteCheckInCommand, bool>
 {
     public async Task<bool> Handle(DeleteCheckInCommand request, CancellationToken cancellationToken)
     {
@@ -270,7 +273,7 @@ internal sealed class DeleteCheckInHandler(IApplicationDbContext db, CurrentRunn
         {
             CheckInConcurrency.Require(checkIn, request.ExpectedVersion);
             db.SessionCheckIns.Remove(checkIn);
-            await db.SaveChangesAsync(cancellationToken);
+            await matcher.TakeBackAsync(plan, checkIn, cancellationToken);
         }
 
         return true;

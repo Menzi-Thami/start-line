@@ -31,6 +31,16 @@ export const dismissRating = (plan: TrainingPlan, session: Pick<Session, 'date' 
   catch { /* storage unavailable: hide for this visit */ }
 }
 
+/** Another question the runner said no to, kept with the rating dismissals and cleared with them. No plan or run details. */
+export const promptWasDismissed = (key: string) => read()?.keys.includes(`prompt.${key}`) ?? false
+
+export const dismissPrompt = (key: string) => {
+  const stored = read() ?? { owner: null, keys: [] }
+  if (promptWasDismissed(key)) return
+  try { localStorage.setItem(KEY, JSON.stringify({ owner: stored.owner, keys: [...stored.keys, `prompt.${key}`] } satisfies Stored)) }
+  catch { /* storage unavailable: hide for this visit */ }
+}
+
 export function clearRatingDismissals(): void {
   try {
     localStorage.removeItem(KEY)

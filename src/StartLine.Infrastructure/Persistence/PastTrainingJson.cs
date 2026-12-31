@@ -26,6 +26,14 @@ internal static class PastTrainingJson
             value => value == null ? 0 : value.Until.GetHashCode(),
             value => value));
 
+    public static void Property(PropertyBuilder<IReadOnlyList<RunOnAnotherDay>> property) => property.HasColumnType("nvarchar(max)").HasConversion(
+        value => JsonSerializer.Serialize(value, Options),
+        json => JsonSerializer.Deserialize<IReadOnlyList<RunOnAnotherDay>>(json, Options)!)
+        .Metadata.SetValueComparer(new ValueComparer<IReadOnlyList<RunOnAnotherDay>>(
+            (a, b) => JsonSerializer.Serialize(a, Options) == JsonSerializer.Serialize(b, Options),
+            value => value.Count,
+            value => value));
+
     public static string Write(PastTraining value) => JsonSerializer.Serialize(value, Options);
 
     public static PastTraining Read(string json) => JsonSerializer.Deserialize<PastTraining>(json, Options)!;

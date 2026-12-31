@@ -30,7 +30,7 @@ internal sealed class ReviewRemainingWeekHandler(IApplicationDbContext db, Curre
             throw new ConflictException("private_move_restore_required", "Restore moved runs before easing the remaining week. Your private prescription stays unchanged.");
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         var original = builder.BuildPlan(saved, calls, paceDate: today, original: true);
-        var plan = Domain.Plans.RemainingWeek.Apply(original, saved.Adjustments);
+        var plan = saved.AsRun(Domain.Plans.RemainingWeek.Apply(original, saved.Adjustments));
         var week = original.Weeks.FirstOrDefault(w => w.StartDate <= today && today < w.StartDate.AddDays(7));
         var from = week?.StartDate ?? today;
         var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date < from.AddDays(7)).OrderBy(c => c.Id).ToListAsync(cancellationToken);

@@ -50,6 +50,7 @@ export type LevelPreview = Schemas['LevelPreviewDto']
 export type LevelRequest = Schemas['LevelRequest']
 export type RemainingWeekProposal = Schemas['RemainingWeekProposalDto']
 export type LifeChange = Schemas['LifeChange']
+export type MatchRunRequest = Schemas['MatchRunRequest']
 export type LifeProposal = Schemas['LifeProposalDto']
 export type LifeSituation = Schemas['LifeSituation']
 // `type` is additive: when set, the run keeps that steady type (a long run stays a long run) instead of becoming easy.

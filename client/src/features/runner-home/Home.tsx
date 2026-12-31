@@ -17,7 +17,9 @@ import { NotificationTick } from './NotificationTick'
 import { BeginnerHomeCard } from './BeginnerHomeCard'
 import { LatestRun } from './LatestRun'
 import { BreakCard } from './BreakCard'
+import { CatchUpCard } from './CatchUpCard'
 import { breakToday } from '../plan/break-math'
+import { wasMatched } from '../plan/plan-math'
 import { TodayFocus } from './TodayFocus'
 import { PersonalCoachCard } from '../personal-coach/PersonalCoachCard'
 import { CoachStatusPanel } from '../personal-coach/CoachStatusPanel'
@@ -30,7 +32,12 @@ import './home-navigation.css'
 
 export interface HomeProps {
   runner: Runner; units: Units; today: string; current: CurrentPlan | null | undefined
-  runs?: ActivitySummary[]; bests?: PersonalBest[]; strava?: StravaStatus
+  runs?: ActivitySummary[]
+  /** The runs are the copy from last time, still being checked: too old to say a run is missing. */
+  runsPending?: boolean
+  /** Everything imported has been read since the app was opened, so a run that isn't there wasn't recorded. */
+  runsUpToDate?: boolean
+  bests?: PersonalBest[]; strava?: StravaStatus
   onOpenPlan: () => void; onOpenJourney?: (planId?: string) => void; onOpenRecovery?: (raceId?: string) => void
   journey?: ReturnType<typeof useJourney>; onOpenRacePrep?: () => void; onOpenDay?: (date: string) => void
   onBuildPlan: () => void; onOpenBeginner?: () => void; onOpenRun: (id: string) => void
@@ -53,7 +60,7 @@ export function Home(props: HomeProps) {
   const current = currentTraining(stored, today)
   const afterTraining = isPostTrainingHome(data, current === undefined ? undefined : current?.id ?? null, today) || !!stored && !current || !!current && !!data?.chapters.find(chapter => chapter.planId === current.id)?.raceResult
   const pending = current === undefined || current === null && journey.state.kind === 'loading'
-  const { plan, failed, retry } = useHomePlan(afterTraining ? null : current, initialPlan, onPlanLoaded, props.pendingPlanId)
+  const { plan, fresh, failed, retry } = useHomePlan(afterTraining ? null : current, initialPlan, onPlanLoaded, props.pendingPlanId)
   // The plan list already names the plan, so its check-ins and Strava completions load alongside its details.
   // Reads only: anything that changes the plan still waits for the confirmed plan (planId below).
   const readPlanId = afterTraining ? null : current?.id ?? (current === undefined ? props.pendingPlanId ?? null : null)
@@ -91,7 +98,11 @@ export function Home(props: HomeProps) {
   const coach: SessionCoach | undefined = checkIns.ready ? {
     today, units, get: checkIns.get, synced: synced.get, entries: checkIns.entries, adjustments,
     pendingFor: session => checkIns.pending.some(item => item.key === `${session.date}|${session.type}`),
-    save: checkIns.save, remove: checkIns.remove, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional,
+    save: checkIns.save, answer: checkIns.answer,
+    // A run that was put on the day it was done goes back with its tick, so the plan changes too, and needs a connection.
+    remove: async (session, version) => { if (!wasMatched(plan, session)) return checkIns.remove(session, version); await checkIns.undoMatch(session.date, session.type, version); retry() }, saveAdditional: checkIns.saveAdditional, removeAdditional: checkIns.removeAdditional,
+    match: async (session, run) => { const saved = await checkIns.match(session, run); retry(); return saved },
+    undoMatch: async (date, type, version) => { await checkIns.undoMatch(date, type, version); retry() },
     recoveryQuestions: !!personalCoach,
   } : undefined
   const week = plan?.weeks.find(value => value.startDate <= today && today <= weekEnd(value))
@@ -114,6 +125,8 @@ export function Home(props: HomeProps) {
         {!pending && !afterTraining && !current && <BeginnerHomeCard today={today} primary onAvailable={setBeginnerActive} onOpenProgramme={props.onOpenBeginner ?? onBuildPlan} />}
         {!pending && !afterTraining && current && plan && adjustments?.breaks && <BreakCard plan={plan} today={today} units={units} actions={adjustments.breaks} />}
         {!pending && !afterTraining && current && !resting && <TodayFocus plan={plan} failed={failed} today={today} units={units} runs={available} coach={coach} onOpenPlan={onOpenPlan} onOpenDay={props.onOpenDay} onOpenRacePrep={props.onOpenRacePrep} onOpenRun={onOpenRun} />}
+        {!pending && !afterTraining && !away && current && plan && coach && !failed && <CatchUpCard key={`catch-up|${current.id}|${today}`} plan={plan} runs={props.runsPending || !checkIns.fresh || !fresh ? undefined : props.runs && available} coach={coach} units={units}
+          connected={!!props.runsUpToDate && strava?.status !== 'NeedsReconnect'} onOpenDay={props.onOpenDay} onOpenRuns={onOpenRuns} onGone={() => heading.current?.focus({ preventScroll: true })} />}
         {!pending && !afterTraining && !resting && current && plan && !plan.isPrivate &&
           <PerformanceOutlookCard marathonDate={Math.abs(plan.race.distanceKm - 42.195) <= 0.1 ? plan.race.date : undefined} today={plan.race.date > today ? today : undefined} onApplied={() => { retry(); props.onRetryCurrentPlan?.() }} key={current.id} planId={current.id} refreshKey={completionsKey(checkIns.entries, available)} units={units} />}
         {!pending && !afterTraining && current && plan?.isPrivate && <PrivateCoachPilotPanel evidenceKey={completionsKey(checkIns.entries, available)} planId={current.id} today={today} units={units} onManageEvidence={onOpenPlan} onPlanChanged={() => retry()} />}

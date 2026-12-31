@@ -98,6 +98,10 @@ public sealed record PlannedSession(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PaceRange? Target { get; init; }
 
+    /// <summary>The day the plan wrote it on, when the runner has moved it to this one. Known while a plan is put together, never kept or sent.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateOnly? MovedFrom { get; init; }
+
     /// <summary>How the session is built. Without one, the whole run is meant to sit in <see cref="Zone"/>.</summary>
     public SessionStructure Shape => Structure ?? SessionStructure.Steady;
 }
@@ -129,6 +133,10 @@ public sealed record TrainingPlan(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TrainingBreak>? Breaks = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] PlanSwitch? ChangedLevel = null)
 {
+    /// <summary>Planned runs that were done on another day, already on the day they were run (<see cref="RunOnAnotherDay"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RunOnAnotherDay>? RanElsewhere { get; init; }
+
     /// <summary>Whether the runner has planned this day off (<see cref="TrainingBreak"/>).</summary>
     public bool IsAway(DateOnly day) => Breaks?.Any(b => b.Covers(day)) == true;
 }

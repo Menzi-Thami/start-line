@@ -175,12 +175,18 @@ internal sealed class ActivityImporter(IApplicationDbContext db, IActivityFileRe
                 builtPlans[plan.Id] = built;
             }
 
-            var sessions = built.Weeks.SelectMany(w => w.Sessions).ToList();
-            var next = sessions.FirstOrDefault(s => s.Date > date && s.Type != SessionType.Strength);
-            planned.AddRange(sessions.Where(s => s.Date == date).Select(s => Snapshot(plan.Name, s, built, next)));
+            planned.AddRange(PlannedOn(plan.Name, built, date));
         }
 
         return planned;
+    }
+
+    /// <summary>What a plan had on that day, as a run done then is compared with it.</summary>
+    internal static IEnumerable<PlannedSessionMatch> PlannedOn(string planName, TrainingPlan plan, DateOnly date)
+    {
+        var sessions = plan.Weeks.SelectMany(w => w.Sessions).ToList();
+        var next = sessions.FirstOrDefault(s => s.Date > date && s.Type != SessionType.Strength);
+        return sessions.Where(s => s.Date == date).Select(s => Snapshot(planName, s, plan, next));
     }
 
     private static PlannedSessionMatch Snapshot(string planName, PlannedSession session, TrainingPlan plan, PlannedSession? next)

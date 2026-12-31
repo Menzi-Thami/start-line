@@ -1149,6 +1149,12 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("RaceAimSeconds");
 
+                    b.Property<string>("RanElsewhere")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValueSql("N'[]'");
+
                     b.Property<Guid>("RunnerId")
                         .HasColumnType("uniqueidentifier");
 

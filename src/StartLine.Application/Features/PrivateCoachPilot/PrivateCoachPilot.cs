@@ -280,7 +280,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             .Select(a => a.LocalDate).ToListAsync(cancellationToken);
         return dates.Concat(uploads).Concat(access.Saved.Adjustments.Select(a => a.Date))
             .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value))
-            .Concat(access.Saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
+            .Concat(access.Saved.Breaks.SelectMany(b => b.Dates))
+            .Concat(access.Saved.RanElsewhere.SelectMany(r => new[] { r.Written, r.Planned, r.Ran })).ToHashSet();
     }
 
     private const string NoEffortYet = "No speed change to review. A hard run you upload or a result you enter starts one.";
@@ -417,7 +418,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
                 .OrderByDescending(a => a.LocalDate).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
             var history = await RunnerHistory.PreviousAsync(db, access.Runner.Id, access.Saved.Id, from, access.Today, cancellationToken);
             observed = PrivateObservedTraining.Assess(access.Saved.Inputs.DistanceKm!.Value, access.Today, access.Now,
-                available, entries, access.Saved.PilotRecordingFeedback, access.Saved.Prescription!.Sessions, history);
+                available, entries, access.Saved.PilotRecordingFeedback, access.Saved.PrescriptionAsRun!.Sessions, history);
             observed = observed with { Training = observed.Training with { StravaStatus = connection?.ToString() ?? "NotConnected" } };
         }
         var weekly = await PersonalCoach.WeeklyCoachConsistency.ViewAsync(db, access.Saved, access.Today, cancellationToken);

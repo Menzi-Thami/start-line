@@ -281,6 +281,27 @@ describe('calendar day summaries', () => {
     expect(recorded()).toHaveTextContent('No activity recorded')
   })
 
+  it('puts a run done on another day where it was run, says so on the day it left, and takes it back', async () => {
+    const user = userEvent.setup()
+    const session = planFixture.weeks.flatMap(week => week.sessions).find(value => value.date === '2026-10-13')!
+    const match = vi.fn().mockResolvedValue(entry({ date: '2026-10-14', sessionType: session.type, version: 'v1' }))
+    const undoMatch = vi.fn().mockResolvedValue(undefined)
+    const coach: SessionCoach = { today, units: 'km', entries: [], get: () => undefined, save: vi.fn(), remove: vi.fn(), match, undoMatch }
+    const day = (plan: TrainingPlan) => <DaySummary id="test-day-summary" date="2026-10-13" today={today} plan={plan} units="km" done={new Set()} onDoneChange={noop} runs={[imported()]} coach={coach} canCompleteRuns onClose={noop} />
+    const { rerender } = render(day(planFixture))
+    await user.click(within(planned()).getByRole('button', { name: 'I ran this on another day' }))
+    expect(within(planned()).getByText('Which run was it?')).toHaveFocus()
+    await user.click(within(planned()).getByRole('button', { name: 'Cancel' }))
+    expect(within(planned()).getByRole('button', { name: 'I ran this on another day' })).toHaveFocus()
+    await user.click(within(planned()).getByRole('button', { name: 'I ran this on another day' }))
+    await user.click(within(planned()).getByRole('button', { name: /^Wed 14 Oct, 10/ }))
+    expect(match).toHaveBeenCalledWith(session, expect.objectContaining({ id: 'strava-1' }))
+    rerender(day({ ...planFixture, weeks: planFixture.weeks.map(week => ({ ...week, sessions: week.sessions.map(value => value === session ? { ...value, date: '2026-10-14' } : value) })) }))
+    expect(within(planned()).getByText(`${session.title} is now on Wed 14 Oct, ticked with your run.`)).toHaveFocus()
+    await user.click(within(planned()).getByRole('button', { name: 'Undo' }))
+    expect(undoMatch).toHaveBeenCalledWith('2026-10-14', session.type, 'v1')
+  })
+
   it('keeps taps inside the dropdown open and dismisses it with Escape', () => {
     const close = vi.fn()
     render(<View close={close} />)

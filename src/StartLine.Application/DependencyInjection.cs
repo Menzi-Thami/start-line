@@ -5,6 +5,7 @@ using StartLine.Application.Common.Behaviours;
 using StartLine.Application.Common.Dispatcher;
 using StartLine.Application.Features.Account;
 using StartLine.Application.Features.Activities;
+using StartLine.Application.Features.CheckIns;
 using StartLine.Application.Features.Coaching;
 using StartLine.Application.Features.Insights;
 using StartLine.Application.Features.Notifications;
@@ -33,6 +34,7 @@ public static class DependencyInjection
         services.AddSingleton<RaceCalendarSync>();
         services.AddScoped<PlanBuilder>();
         services.AddScoped<PlanCoach>();
+        services.AddScoped<RunMatcher>();
         services.AddScoped<Features.Coaching.SessionAdjustments>();
         // Off, with no model, unless Infrastructure registers the configured ones.
         services.AddScoped<CurrentRunner>();

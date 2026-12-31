@@ -48,7 +48,8 @@ public static class LifeHappens
             adjustments?.LastOrDefault(r => r.MovedFrom is not null && r.Date == s.Date && r.OriginalType == s.Type)?.MovedFrom ?? s.Date;
         var sessions = plan.Weeks.SelectMany(w => w.Sessions).ToList();
         var runs = sessions.Where(s => SessionCheckIn.IsCheckable(s.Type) && s.Type != SessionType.Strength).ToList();
-        bool Done(PlannedSession s) => checkIns.Any(c => !c.IsAdditional && c.Date == s.Date && c.SessionType == s.Type);
+        bool Done(PlannedSession s) => checkIns.Any(c => !c.IsAdditional && c.Date == s.Date && c.SessionType == s.Type)
+            || plan.RanElsewhere?.Any(r => r.Ran == s.Date) == true;
         var open = runs.Where(s => s.Date >= today && s.Date < today.AddDays(HorizonDays) && s.Type != SessionType.Race && !Done(s)).ToList();
         var pace = plan.Paces[PaceZone.Easy];
 

@@ -120,6 +120,20 @@ public sealed class WorkoutExecutionTests
     }
 
     [Fact]
+    public void Saying_it_was_another_planned_run_drops_a_reading_of_the_one_it_was_taken_for()
+    {
+        var tempo = new PlannedSessionMatch("Plan", SessionType.Tempo, "Tempo", 1, 290, 310, Shape: WorkShape.Continuous, WorkKm: 0.5)
+        {
+            Steps = [new(StepKind.Run, DistanceKm: 1, Pace: Target)],
+        };
+        var run = new RunBuilder().Run(1000, 300).Record(tempo);
+        run.MatchTo(tempo with { FastestPaceSecondsPerKm = 280 });
+        run.WorkoutExecution.ShouldNotBeNull();
+        run.MatchTo(tempo with { SessionType = SessionType.Easy, Title = "Easy" });
+        (run.PlannedSession!.Title, run.WorkoutExecution, run.Work).ShouldBe(("Easy", null, null));
+    }
+
+    [Fact]
     public void Missing_start_of_recording_is_not_assumed_to_be_the_warmup()
     {
         WorkoutExecution.Assess(Stream((120, 300)).Skip(30).ToArray(),

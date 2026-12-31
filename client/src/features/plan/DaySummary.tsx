@@ -5,8 +5,10 @@ import type { ActivitySummary, CheckIn, Session, TrainingPlan } from '../../lib/
 import { AdditionalRun } from '../coaching/AdditionalRun'
 import { CheckInCard } from '../coaching/CheckInCard'
 import { PostRunRating } from '../coaching/PostRunRating'
-import { dismissRating, ratingWasDismissed } from '../coaching/rating-dismissal'
+import { dismissPrompt, dismissRating, ratingWasDismissed } from '../coaching/rating-dismissal'
 import { RunResult } from '../coaching/RunResult'
+import { ApiError } from '../../lib/api-client'
+import { CHANGED_SINCE } from '../coaching/useCheckIns'
 import { StravaCompletion } from '../coaching/StravaCompletion'
 import { completedViaStrava } from '../coaching/strava-completion'
 import { RunLog } from '../coaching/RunLog'
@@ -21,6 +23,8 @@ import { canMoveFrom } from './move-window'
 import { Runner } from '../shared/Runner'
 import { isStrength } from '../../lib/strength'
 import { count } from '../../lib/plural'
+import { promptKey, runsFromOtherDays } from '../runner-home/catch-up'
+import { RanAnotherDay } from './RanAnotherDay'
 
 interface Props {
   dedicated?: boolean
@@ -54,6 +58,11 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
   const headingRef = useRef<HTMLHeadingElement>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const [requestedRun, setRequestedRun] = useState<ActivitySummary>()
+  // A run put on the day it was done leaves this day, so what happened to it is said by the day itself.
+  const [matched, setMatched] = useState<{ session: Session; ran: string; version?: string | null } | null>(null)
+  const matchedRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (matched) matchedRef.current?.focus({ preventScroll: true }) }, [matched])
+  const [undoError, setUndoError] = useState<string | null>(null)
   // The full run log for one session (own distance and time, run type, a linked recording), opened from its rating.
   const [fullForm, setFullForm] = useState<string | null>(null)
   const [expandedRatings, setExpandedRatings] = useState<Set<string>>(() => new Set())
@@ -79,6 +88,8 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
   const historyReady = canCompleteRuns
   const hasRecordedRun = !future && dayRuns.length > 0
   const primaryRun = hasRecordedRun && dayRuns.length === 1 ? dayRuns[0] : undefined
+
+  const otherRuns = (session: Session) => coach ? runsFromOtherDays(plan, session, runs ?? [], coach) : []
 
   const close = () => {
     onClose()
@@ -117,6 +128,22 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
     requestAnimationFrame(() => logRef.current?.scrollIntoView?.({ block: 'nearest' }))
   }
 
+  const match = async (session: Session, run: ActivitySummary) => {
+    const saved = await coach!.match!(session, run)
+    setMatched({ session, ran: saved.date, version: saved.version })
+  }
+  const undoMatch = async () => {
+    if (!matched) return
+    setUndoError(null)
+    try {
+      await coach!.undoMatch!(matched.ran, matched.session.type, matched.version)
+      setMatched(null)
+      headingRef.current?.focus({ preventScroll: true })
+    } catch (e) {
+      setUndoError(e instanceof ApiError && e.code === 'check_in_changed' ? CHANGED_SINCE : e instanceof Error ? e.message : 'That didn’t work. Try again.')
+    }
+  }
+
   return (
     <section id={panelId} ref={panelRef} className={`day-summary${dedicated ? ' day-detail-page' : ''}${hasRecordedRun ? ' day-has-recording' : ''}`} aria-labelledby={`${id}-title`}>
       {dedicated && <button type="button" className="button button-quiet" onClick={close}>← Back to plan</button>}
@@ -132,6 +159,9 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
       <div className="day-summary-columns">
         <section aria-labelledby={`${id}-planned`} className="day-summary-section">
           <h4 id={`${id}-planned`}>Planned</h4>
+          {matched && <div className="day-matched"><p ref={matchedRef} tabIndex={-1} role="status">{matched.session.title} is now on {formatDate(matched.ran, 'weekday')} {formatDate(matched.ran, 'dayMonth')}, ticked with your run.</p>
+            <button type="button" className="link-button" onClick={() => void undoMatch()}>Undo</button>
+            {undoError && <p className="field-error" role="alert">{undoError}</p>}</div>}
           {runSessions.length === 0 && <div className="day-summary-card"><h5>{inPlan ? (strengthSessions.length ? 'No run scheduled' : 'Rest day') : hasRecordedRun ? 'Outside plan' : 'Nothing planned'}</h5><p>{inPlan ? (strengthSessions.length ? 'Strength is tracked separately from running.' : 'No workout scheduled.') : hasRecordedRun ? 'This run was outside your plan’s dates. It stays in your running history.' : 'No training is scheduled for this day.'}</p></div>}
           {runSessions.map(session => {
             const entry = coach?.get(session)
@@ -158,6 +188,8 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
                   </WorkoutCard>}
                 {historyReady && coach && <StravaCompletion session={session} coach={coach} withRating={!future && session.type !== 'Race'} />}
                 {onMove && movable && historyReady && !entry && !complete && session.type !== 'Race' && <button type="button" className="link-button day-move" onClick={() => onMove(session.date)}>Move this run</button>}
+                {historyReady && coach?.match && !hasRecordedRun && !entry && !complete && otherRuns(session).length > 0
+                  && <RanAnotherDay runs={otherRuns(session)} units={units} onChoose={run => match(session, run)} />}
                 {onPlanBreak && (future || date === today) && historyReady && !entry && !complete && session.type !== 'Race' && <button type="button" className="link-button day-move" onClick={() => onPlanBreak(session.date)}>Plan a break</button>}
                 {/* Offer a two-tap rating for a recorded or confirmed run. An unlogged past workout stays quiet
                     until the runner deliberately chooses to log it. The saved feedback appears only here. */}
@@ -168,6 +200,7 @@ export default function DaySummary({ dedicated = false, id: panelId, trigger, da
                       onFullForm={() => setFullForm(sessionKey(session))}
                       onDismiss={() => {
                         dismissRating(plan, session)
+                        dismissPrompt(promptKey({ kind: 'ran', session }))
                         setDismissedRatings(current => new Set(current).add(sessionKey(session)))
                       }}
                       onSaved={ran => onDoneChange(current => withSessionDone(current, session, ran))} />

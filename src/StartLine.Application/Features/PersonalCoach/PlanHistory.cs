@@ -54,9 +54,14 @@ internal sealed class PlanHistory
 
     public bool ChangedBetween(DateOnly first, DateOnly last) => Days(first, last).Any(d => On(d).Id != active.Id);
 
-    /// <summary>What was planned on each day, by the plan of that day. Null when the runner has only had this plan.</summary>
+    /// <summary>
+    /// What was planned on each day, by the plan of that day, with a moved run on the day it moved to or was done. Null when the
+    /// runner has only had this plan and moved nothing.
+    /// </summary>
     public IReadOnlyList<PrivateSession>? Sessions(DateOnly first, DateOnly last) => ChangedBetween(first, last)
-        ? [.. Days(first, last).SelectMany(d => On(d).Prescription!.Sessions.Where(s => s.Date == d))] : null;
+        || active.Adjustments.Any(r => r.MovedFrom is { } from && ((r.Date >= first && r.Date <= last) || (from >= first && from <= last)))
+        || active.RanElsewhere.Any(r => (r.Ran >= first && r.Ran <= last) || (r.Written >= first && r.Written <= last))
+        ? [.. Days(first, last).SelectMany(d => On(d).PrescriptionAsRun!.Sessions.Where(s => s.Date == d))] : null;
 
     /// <summary>The day was run on an earlier plan that had already started.</summary>
     public bool OnEarlierPlan(DateOnly date) => On(date) is var plan && plan.Id != active.Id && !(date < plan.Inputs.PlanFrom);

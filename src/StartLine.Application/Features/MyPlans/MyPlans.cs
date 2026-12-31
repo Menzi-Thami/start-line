@@ -22,13 +22,13 @@ public sealed record SavedPlanDto(
     IReadOnlyList<CoachNoteDto>? Coaching = null, string? Answers = null);
 
 public sealed record SavedPlanExportDto(Guid Id, string Name, SavedPlanStatus Status, DateTimeOffset CreatedAt, GeneratePlanQuery Inputs, IReadOnlyList<SessionRevision>? Adjustments = null, PrivatePrescription? Prescription = null, IReadOnlyList<PrivateGymCompletion>? GymCompletions = null, IReadOnlyList<PrivateGymMove>? GymMoves = null, IReadOnlyList<PrescriptionChange>? PrescriptionChanges = null,
-    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null, PastTraining? Past = null, IReadOnlyList<TrainingBreak>? Breaks = null, TimeSpan? RaceAim = null)
+    PrivateCoachPilotConsent? PilotConsent = null, IReadOnlyList<PrivateBenchmarkResult>? PilotBenchmarks = null, IReadOnlyList<PrivateCoachPilotRevision>? PilotRevisions = null, PrivatePrescription? PilotWrittenPrescription = null, IReadOnlyList<PrivateRecordingFeedback>? PilotRecordingFeedback = null, TimeSpan? DeclinedGoal = null, PastTraining? Past = null, IReadOnlyList<TrainingBreak>? Breaks = null, TimeSpan? RaceAim = null, IReadOnlyList<RunOnAnotherDay>? RanElsewhere = null)
 {
     public static SavedPlanExportDto From(SavedPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return new(plan.Id, plan.Name, plan.Status, plan.CreatedAt, SavedPlanMapping.ToQuery(plan.Inputs), plan.Adjustments, plan.Prescription, plan.GymCompletions, plan.GymMoves, plan.PrescriptionChanges,
-            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal, plan.Past, plan.Breaks, plan.RaceAim);
+            plan.PilotConsent, plan.PilotBenchmarks, plan.PilotRevisions, plan.PilotWrittenPrescription, plan.PilotRecordingFeedback, plan.DeclinedGoal, plan.Past, plan.Breaks, plan.RaceAim, plan.RanElsewhere);
     }
 }
 
@@ -249,7 +249,8 @@ internal static class PlanHistory
 
     private static async Task<DateOnly> UntilAsync(IApplicationDbContext db, SavedPlan plan, DateOnly today, CancellationToken cancellationToken)
     {
-        var begun = await db.SessionCheckIns.AsNoTracking().AnyAsync(c => c.SavedPlanId == plan.Id && !c.IsAdditional && c.Date == today, cancellationToken)
+        // Today's run, done on an earlier day, was asked for as it stands.
+        var begun = plan.RanElsewhere.Any(r => r.Planned == today) || await db.SessionCheckIns.AsNoTracking().AnyAsync(c => c.SavedPlanId == plan.Id && !c.IsAdditional && c.Date == today, cancellationToken)
             || await db.Activities.AsNoTracking().AnyAsync(a => a.RunnerId == plan.RunnerId && a.LocalDate == today, cancellationToken);
         return begun ? today.AddDays(1) : today;
     }

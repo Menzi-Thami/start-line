@@ -62,6 +62,27 @@ it('shows the plan Home last had when the runner comes back, while the coach rea
   expect(renderHook(() => useHomePlan(current, null), { wrapper: otherWrapper }).result.current.plan).toBeNull()
 })
 
+it('reads the plan again when the app comes back to the front, and only then calls it fresh', async () => {
+  const current = { id: 'own-plan', name: 'Spring 10K', inputs: saved.inputs }
+  const coach = vi.spyOn(api.me, 'coachPlan').mockResolvedValue(saved)
+  const { result } = renderHook(() => useHomePlan(current, null), { wrapper })
+  expect(result.current.fresh).toBe(false)
+  await waitFor(() => expect(result.current.fresh).toBe(true))
+  const next = deferred<typeof saved>()
+  coach.mockReturnValue(next.promise)
+  act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(result.current).toMatchObject({ fresh: false, plan: saved.plan })
+  await act(async () => next.resolve(saved))
+  expect(result.current.fresh).toBe(true)
+  // Without a connection the plan stays, unwarned but not trusted to be the latest.
+  coach.mockRejectedValue(new Error('offline'))
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(result.current).toMatchObject({ fresh: false, failed: false, plan: saved.plan })
+  // A change made here says so when it couldn't be read back.
+  await act(async () => result.current.retry())
+  expect(result.current.failed).toBe(true)
+})
+
 it('reads the calendar secret once per account, and again after a failed read', async () => {
   const calendar = vi.spyOn(api.me, 'calendar').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ token: 'synthetic-secret' } as never)
   const failed = renderHook(() => useCalendarLink('owner-a', true), { wrapper })

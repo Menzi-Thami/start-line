@@ -231,6 +231,37 @@ public sealed class SavedPlan
 
     public IReadOnlyList<SessionRevision> Adjustments { get; private set; } = [];
 
+    /// <summary>Planned runs done on another day (<see cref="RunOnAnotherDay"/>), laid over everything else.</summary>
+    public IReadOnlyList<RunOnAnotherDay> RanElsewhere { get; private set; } = [];
+
+    /// <summary>Remembers the day a planned run was really done.</summary>
+    public void PutOnDayRun(RunOnAnotherDay run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        if (Status != SavedPlanStatus.Active) throw new DomainException("Only your current plan can change.");
+        RanElsewhere = [.. RanElsewhere, run];
+    }
+
+    /// <summary>Forgets it again: the run is back where the plan has it.</summary>
+    public void TakeOffDayRun(RunOnAnotherDay run) => RanElsewhere = [.. RanElsewhere.Where(r => r != run)];
+
+    /// <summary>A plan built from this one's answers, breaks and changes, with those runs on the day they were done.</summary>
+    public TrainingPlan AsRun(TrainingPlan plan) => RunOnAnotherDay.Lay(plan, RanElsewhere);
+
+    /// <summary>
+    /// The private prescription with each moved run on the day it moved to or was done, for comparing with what was run. The
+    /// prescription itself keeps the days its coach wrote.
+    /// </summary>
+    public PrivatePrescription? PrescriptionAsRun => Prescription is not { } written || !Adjustments.Any(r => r.MovedFrom is not null) && RanElsewhere.Count == 0 ? Prescription : written with
+    {
+        Sessions = [.. written.Sessions.Select(s => s with
+        {
+            // An eased run is another kind than the coach wrote, but it's still that day's run.
+            Date = RanElsewhere.LastOrDefault(r => r.Written == s.Date && s.Type != SessionType.Strength)?.Ran
+                ?? Adjustments.LastOrDefault(r => r.MovedFrom == s.Date && r.OriginalType == s.Type)?.Date ?? s.Date,
+        })],
+    };
+
     /// <summary>Time off the runner planned, oldest first (<see cref="TrainingBreak"/>). The plan underneath stays as written.</summary>
     public IReadOnlyList<TrainingBreak> Breaks { get; private set; } = [];
 
@@ -341,6 +372,7 @@ public sealed class SavedPlan
         Status = Status,
         Prescription = revised,
         Adjustments = Adjustments,
+        RanElsewhere = RanElsewhere,
         GymMoves = GymMoves,
     };
 

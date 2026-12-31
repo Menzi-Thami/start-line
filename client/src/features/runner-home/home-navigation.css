@@ -61,3 +61,8 @@
 .home-simple.has-week .home-today { padding: var(--space-4); }
 .home-simple.has-week .home-today .home-today-title:empty { display: none; }
 .home-simple.has-week .home-today .home-card-heading { margin-block: .5rem 1rem; }
+
+.panel.home-card.home-catch-up .home-card-heading { margin-block: 0 var(--space-2); font-size: var(--text-lg); font-weight: 650; color: var(--ink); }
+.home-simple .home-catch-up .submit-row { flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-3); }
+.home-simple .home-catch-up > .link-button { min-height: 44px; }
+.day-other-runs { display: grid; justify-items: start; gap: var(--space-2); margin-block-start: var(--space-2); }

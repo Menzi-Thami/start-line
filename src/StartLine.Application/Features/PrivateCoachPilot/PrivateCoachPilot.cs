@@ -296,7 +296,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             return (null, "Paces stay fixed in the final two weeks.");
         var recent = await WorkoutEvidence.RecentAsync(db, access.Saved, access.Today, access.Now, hasUploads, cancellationToken);
         if (recent.Length == 0)
-            return (null, "Speed reviews use hard efforts from direct Garmin imports, uploaded files or entered results. Strava runs inform your outlook only.");
+            return (null, "Speed reviews use hard efforts from direct Garmin imports, uploaded files or entered results. Strava comparisons are temporary.");
         var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
         if (tempo is null) return (null, "This plan has no tempo pace range.");
         var latest = recent[0];

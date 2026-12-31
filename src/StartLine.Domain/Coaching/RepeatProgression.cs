@@ -15,7 +15,7 @@ public static class RepeatProgression
             || assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Unknown
             || session.Steps is not [{ Kind: StepKind.WarmUp }, { Kind: StepKind.Repeat } block, { Kind: StepKind.CoolDown } cool]
             || block.Steps is not [{ Kind: StepKind.Run, Zone: PaceZone.Tempo or PaceZone.Interval } work,
-                { Kind: StepKind.Recover, Zone: PaceZone.Easy or PaceZone.Recovery, DurationSeconds: >= 30 and <= 240 } rest])
+            { Kind: StepKind.Recover, Zone: PaceZone.Easy or PaceZone.Recovery, DurationSeconds: >= 30 and <= 240 } rest])
             return null;
 
         // Never transfer a short interval result to a longer or faster workout. Missing traces are unknown.
@@ -57,7 +57,7 @@ public static class RepeatProgression
 
             if (count is >= 8 and < 30 && WeeklyOperations.WorkMinutes(session) / count <= 2)
                 count++;
-            else if (seconds >= 90 && latest.RecoverySeconds <= seconds - 15)
+            else if (seconds >= 90 && latest.RecoverySeconds <= seconds - 15 && history.All(x => x.Outcome?.Reps?.RecoverySeconds <= seconds - 15))
                 recovery -= 15;
             else return null;
             reason = "Two weeks of steady repetitions at the planned pace.";

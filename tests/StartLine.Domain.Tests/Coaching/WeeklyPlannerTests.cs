@@ -162,6 +162,22 @@ public class WeeklyPlannerTests
         edit.After.Steps[1].Steps[0].ShouldBe(edit.Before.Steps[1].Steps[0]);
         edit.After.DistanceKm.ShouldBeLessThanOrEqualTo(edit.Before.DistanceKm);
         WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits).Sessions.ShouldContain(edit.After);
+        if (!miss)
+            Should.Throw<DomainException>(() => WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits with { NoIncrease = true }));
+    }
+
+    [Fact]
+    public void Strain_coordinates_fewer_repetitions_with_a_lighter_week()
+    {
+        var evidence = Repeated(true) with
+        {
+            Feedback = [new PersonalFeedback(Today.AddDays(-1), 4, false, SessionType.LongRun) { Soreness = LegSoreness.Heavy }]
+        };
+        var (proposal, limits) = Plan(evidence);
+        var edits = proposal.ShouldNotBeNull().Edits;
+        edits.Single(e => e.Before.Type == SessionType.Intervals).After.Steps[1].Times.ShouldBe(7);
+        edits.Any(e => e.Before.Type == SessionType.LongRun && e.After.DistanceKm < e.Before.DistanceKm).ShouldBeTrue();
+        WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits);
     }
 
     [Fact]

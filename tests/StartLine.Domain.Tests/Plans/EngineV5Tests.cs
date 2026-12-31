@@ -907,12 +907,37 @@ public sealed class EngineV5Tests
             let written = next with { Weeks = [.. first.Weeks.Take(8), .. next.Weeks.Skip(8)] }
             let taper = written.Weeks.First(w => !IsBuilding(w))
             let gone = Off(taper.StartDate.AddDays(-back - 14), 14)
-            let laid = TrainingBreaks.Apply(written, [gone, Off(gone.Back.AddDays(8), 1)], rebuilt ? change : null, growsFromReal: true)
+            let laid = TrainingBreaks.Apply(written, [gone, Off(gone.Back.AddDays(8), 1)], rebuilt ? change : null, growsFromReal: true, next)
             let most = laid.Weeks.Where(w => IsBuilding(w) && w.StartDate.AddDays(7) > gone.Back).Max(w => w.PlannedKm)
-            let share = taper.PlannedKm / written.Weeks.Where(IsBuilding).TakeLast(4).Max(w => w.PlannedKm)
+            let share = taper.PlannedKm / written.Weeks.Where(w => IsBuilding(w) && w.StartDate >= change).Max(w => w.PlannedKm)
             let asked = laid.Weeks[taper.Number - 1].PlannedKm
             where asked < most * share - 3
             select $"{race.Km} km {runner}, back {back} days before: the taper starts at {asked}, after {most}");
+
+    [Theory]
+    [InlineData(69, 65, 77, 3)] // A whole week back after the replan, before the second break.
+    [InlineData(75, 69, 77, 1)] // The taper starts right after the replan.
+    public void A_taper_rebuilt_midweek_between_two_breaks_is_not_cut_again(int replanned, int back, int again, int days)
+    {
+        var plan = Runner(21.0975, 115, 14, 5, 50, TrainingLevel.Hard);
+        var from = Today.AddDays(replanned);
+        var written = TrainingPlanGenerator.Generate(plan with { Replan = new PlanReplan(from, Setback.Behind, 30), ReplanGoal = plan.GoalTime });
+        var laid = TrainingBreaks.Apply(written, [Off(Today.AddDays(back - 21), 21), Off(Today.AddDays(again), days)], from, growsFromReal: true);
+        var last = Today.AddDays(again + days);
+        written.Weeks.Count(w => !IsBuilding(w) && w.StartDate >= last).ShouldBeGreaterThan(0);
+        foreach (var week in written.Weeks.Where(w => !IsBuilding(w) && w.StartDate >= last)) laid.Weeks[week.Number - 1].PlannedKm.ShouldBe(week.PlannedKm, 0.1, $"week {week.Number}");
+    }
+
+    [Fact]
+    public void A_taper_comes_down_from_the_plans_biggest_week_even_when_a_known_holiday_made_the_last_ones_light()
+    {
+        var written = TrainingPlanGenerator.Generate(Runner(42.195, 239, 14, 5, 50, TrainingLevel.Hard));
+        var taper = written.Weeks.First(w => !IsBuilding(w));
+        var light = written with { Weeks = [.. written.Weeks.Select(w => IsBuilding(w) && w.StartDate >= taper.StartDate.AddDays(-28) ? w with { Sessions = [.. w.Sessions.Select(s => s with { DistanceKm = s.DistanceKm * 0.7 })] } : w)] };
+        TrainingBreak[] breaks = [Off(taper.StartDate.AddDays(-24), 21), Off(taper.StartDate.AddDays(5), 1)];
+        var laid = TrainingBreaks.Apply(light, breaks, growsFromReal: true);
+        laid.Weeks[taper.Number].PlannedKm.ShouldBeLessThan(written.Weeks[taper.Number].PlannedKm * 0.6);
+    }
 
     [Fact]
     public void Weeks_go_on_growing_when_runs_are_at_their_shortest()

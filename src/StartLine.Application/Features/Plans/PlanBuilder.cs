@@ -25,7 +25,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
     {
         breaks ??= HolidaysOf(request);
         var (written, parameters, race) = Generate(request, coaching, paceDate, breaks);
-        var plan = WithBreaks(past?.LayKept(written) ?? written, parameters, breaks);
+        var plan = WithBreaks(past?.LayKept(written) ?? written, parameters, breaks, written);
         var outlook = TrainingPlanGenerator.AssessGoal(parameters, plan, timeProvider.Today(), RecentResultOf(request), written);
         var dto = TrainingPlanDto.From(TrainingBreaks.Forget(RemainingWeek.Apply(past?.Apply(plan, keepEarlier: breaks.Count > 0, breaks) ?? plan, adjustments), breaks), race.Summary, outlook) with { Adjustments = adjustments };
         return race.Caveats.Count == 0 ? dto : dto with { Warnings = [.. race.Caveats, .. dto.Warnings] };
@@ -51,7 +51,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         if (saved.Prescription is not { } prescription)
         {
             var (generated, parameters, _) = Generate(SavedPlanMapping.ToQuery(saved), coaching, paceDate, saved.Breaks);
-            var written = WithBreaks(saved.Past?.LayKept(generated) ?? generated, parameters, saved.Breaks);
+            var written = WithBreaks(saved.Past?.LayKept(generated) ?? generated, parameters, saved.Breaks, generated);
             return TrainingBreaks.Forget(RemainingWeek.Apply(saved.Past?.Apply(written, keepEarlier: saved.Breaks.Count > 0, saved.Breaks) ?? written, changes), saved.Breaks);
         }
 
@@ -86,13 +86,13 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
     /// The plan with the runner's breaks laid over it. After more than four weeks away the rest of the plan is built again
     /// from where they'll be, with the same rules as a replan; if the race is too close for that, the way back is only eased.
     /// </summary>
-    private static TrainingPlan WithBreaks(TrainingPlan written, PlanParameters parameters, IReadOnlyList<TrainingBreak>? breaks)
+    private static TrainingPlan WithBreaks(TrainingPlan written, PlanParameters parameters, IReadOnlyList<TrainingBreak>? breaks, TrainingPlan? generated = null)
     {
         if (breaks is not { Count: > 0 }) return written;
         var hasLevels = parameters.GeneratorVersion >= TrainingPlanGenerator.LevelsVersion;
-        TrainingPlan Laid(TrainingPlan plan, DateOnly? from)
+        TrainingPlan Laid(TrainingPlan plan, DateOnly? from, TrainingPlan? generated = null)
         {
-            var laid = TrainingBreaks.Apply(plan, breaks, from, growsFromReal: hasLevels);
+            var laid = TrainingBreaks.Apply(plan, breaks, from, growsFromReal: hasLevels, generated);
             return hasLevels ? TrainingPlanGenerator.WarnedAfterBreaks(written, laid) : laid;
         }
 
@@ -101,7 +101,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         var longest = breaks.OrderBy(b => b.From).LastOrDefault(b => TrainingBreaks.For(b, breaks).Kind == BreakReturn.Reassess);
         if (longest is null || rebuiltFrom >= longest.Back
             || TrainingBreaks.Before(written, TrainingBreaks.RunUpTo(longest, breaks)[0].From) is not { } before)
-            return Laid(written, rebuiltFrom);
+            return Laid(written, rebuiltFrom, generated);
 
         var startKm = before.WeekKm * longest.FitnessShare * TrainingBreaks.For(longest, breaks).StartShare;
         var setback = longest.Reason switch { BreakReason.Illness => Setback.Illness, BreakReason.Injury => Setback.Injury, _ => Setback.MissedTraining };
@@ -124,7 +124,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         }
         catch (Domain.Common.DomainException)
         {
-            return Laid(written, rebuiltFrom);
+            return Laid(written, rebuiltFrom, generated);
         }
     }
 

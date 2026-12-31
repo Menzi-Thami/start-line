@@ -89,9 +89,6 @@ public static class TrainingBreaks
     // The most a week back may grow once the runner is past what they did before.
     private const double GrowthPastBefore = 0.1;
 
-    // A plan’s biggest week is one of the last few before its taper.
-    private const int PeakWithinWeeks = 4;
-
     /// <summary>How quickly someone comes back from this many days away.</summary>
     public static WayBack For(int days, BreakReason reason, BreakActivity activity)
     {
@@ -146,16 +143,17 @@ public static class TrainingBreaks
     /// <summary>The plan as the runner will follow it. <paramref name="plan"/> is the plan as written.</summary>
     /// <param name="rebuiltFrom">From here the plan was already rebuilt for the runner's own level, so it isn't scaled back again.</param>
     /// <param name="growsFromReal">Version 5: once back to what they did before, every week and long run grows from the biggest one really run since.</param>
-    public static TrainingPlan Apply(TrainingPlan plan, IReadOnlyList<TrainingBreak>? breaks, DateOnly? rebuiltFrom = null, bool growsFromReal = false)
+    /// <param name="generated">The plan its taper was written in, when <paramref name="plan"/> also holds days kept from before a change of level.</param>
+    public static TrainingPlan Apply(TrainingPlan plan, IReadOnlyList<TrainingBreak>? breaks, DateOnly? rebuiltFrom = null, bool growsFromReal = false, TrainingPlan? generated = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (breaks is not { Count: > 0 }) return plan;
         var ordered = breaks.OrderBy(b => b.From).ToList();
         var returns = new Return?[ordered.Count];
         var since = (Km: 0.0, WrittenKm: 0.0);
-        // Weeks kept from before a rebuild or a change of level aren't what this taper was written to come down from.
-        var peakKm = plan.Weeks.Where(w => w.Phase is not (TrainingPhase.Taper or TrainingPhase.RaceWeek) && (rebuiltFrom is null || w.StartDate.AddDays(7) > rebuiltFrom))
-            .TakeLast(PeakWithinWeeks).Select(w => w.PlannedKm).DefaultIfEmpty().Max();
+        // The biggest week the taper was written to come down from. A week from before a rebuild, even in part, isn't one.
+        var peakKm = (generated ?? plan).Weeks.Where(w => w.Phase is not (TrainingPhase.Taper or TrainingPhase.RaceWeek) && !(w.StartDate < rebuiltFrom))
+            .Select(w => w.PlannedKm).DefaultIfEmpty().Max();
         for (var i = 0; i < ordered.Count; i++)
         {
             var rest = ordered[i];

@@ -384,7 +384,7 @@ internal sealed class ReviewCoachingHandler(IApplicationDbContext db, CurrentRun
             {
                 var call = LongRunChoice.ForUpdatedPlan(pending, plan.Category);
                 IReadOnlyList<CoachDecision> calls = [.. proposed.Where(c => c != pending), call];
-                var candidate = builder.Build(latest, calls, saved.Adjustments, targetWeek, past, saved.Breaks);
+                var candidate = builder.Build(latest, calls, saved.Adjustments, targetWeek, past, saved.Breaks, saved.RanElsewhere);
                 if (FitsWeek(plan, candidate, review) && ChangesTraining(plan, candidate, targetWeek)
                     && await coach.CanEnterAsync(saved, runner, existing, candidate, targetWeek, cancellationToken))
                 {

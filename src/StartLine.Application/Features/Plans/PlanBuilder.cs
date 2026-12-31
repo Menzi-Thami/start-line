@@ -21,13 +21,13 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
 {
     /// <param name="coaching">The coach's calls, for a saved plan. A plan from a link has none.</param>
     public TrainingPlanDto Build(GeneratePlanQuery request, IReadOnlyList<CoachDecision>? coaching = null, IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null, PastTraining? past = null,
-        IReadOnlyList<TrainingBreak>? breaks = null)
+        IReadOnlyList<TrainingBreak>? breaks = null, IReadOnlyList<RunOnAnotherDay>? ranElsewhere = null)
     {
         breaks ??= HolidaysOf(request);
         var (written, parameters, race) = Generate(request, coaching, paceDate, breaks);
         var plan = WithBreaks(past?.LayKept(written) ?? written, parameters, breaks);
         var outlook = TrainingPlanGenerator.AssessGoal(parameters, plan, timeProvider.Today(), RecentResultOf(request), written);
-        var dto = TrainingPlanDto.From(TrainingBreaks.Forget(RemainingWeek.Apply(past?.Apply(plan, keepEarlier: breaks.Count > 0, breaks) ?? plan, adjustments), breaks), race.Summary, outlook) with { Adjustments = adjustments };
+        var dto = TrainingPlanDto.From(RunOnAnotherDay.Lay(TrainingBreaks.Forget(RemainingWeek.Apply(past?.Apply(plan, keepEarlier: breaks.Count > 0, breaks) ?? plan, adjustments), breaks), ranElsewhere ?? []), race.Summary, outlook) with { Adjustments = adjustments };
         return race.Caveats.Count == 0 ? dto : dto with { Warnings = [.. race.Caveats, .. dto.Warnings] };
     }
 
@@ -43,11 +43,18 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
     public PlanParameters ParametersOf(GeneratePlanQuery request) => ParametersOf(request, ResolveRace(request), null, null);
 
     /// <summary>The canonical resolver for every persisted plan. Callers must first scope ownership.</summary>
+    /// <param name="original">The plan without the runner's changes, and with every run on the day it was planned.</param>
     public TrainingPlan BuildPlan(SavedPlan saved, IReadOnlyList<CoachDecision>? coaching = null,
         IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null, bool original = false)
     {
         ArgumentNullException.ThrowIfNull(saved);
         var changes = original ? null : adjustments ?? saved.Adjustments;
+        var plan = BuildUnlogged(saved, coaching, changes, paceDate);
+        return original ? plan : saved.AsRun(plan);
+    }
+
+    private TrainingPlan BuildUnlogged(SavedPlan saved, IReadOnlyList<CoachDecision>? coaching, IReadOnlyList<SessionRevision>? changes, DateOnly? paceDate)
+    {
         if (saved.Prescription is not { } prescription)
         {
             var (generated, parameters, _) = Generate(SavedPlanMapping.ToQuery(saved), coaching, paceDate, saved.Breaks);
@@ -147,7 +154,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         IReadOnlyList<SessionRevision>? adjustments = null, DateOnly? paceDate = null)
     {
         ArgumentNullException.ThrowIfNull(saved);
-        if (saved.Prescription is null) return Build(SavedPlanMapping.ToQuery(saved), coaching, adjustments ?? saved.Adjustments, paceDate, saved.Past, saved.Breaks);
+        if (saved.Prescription is null) return Build(SavedPlanMapping.ToQuery(saved), coaching, adjustments ?? saved.Adjustments, paceDate, saved.Past, saved.Breaks, saved.RanElsewhere);
         var plan = BuildPlan(saved, coaching, adjustments, paceDate);
         var race = new RaceSummaryDto(null, saved.Inputs.RaceName ?? saved.Name, plan.RaceDate, plan.RaceDistance.Kilometres);
         var dto = TrainingPlanDto.From(plan, race) with
@@ -161,7 +168,7 @@ internal sealed class PlanBuilder(IRaceCatalogue catalogue, TimeProvider timePro
         {
             Weeks = [.. dto.Weeks.Select(w => w with { Sessions = [.. w.Sessions.Select(s =>
         {
-            var origin = (adjustments ?? saved.Adjustments).LastOrDefault(r => r.Date == s.Date && r.MovedFrom is not null && r.OriginalType == s.Type)?.MovedFrom ?? s.Date;
+            var origin = saved.RanElsewhere.LastOrDefault(r => r.Ran == s.Date && r.Session.Type == s.Type)?.Written ?? (adjustments ?? saved.Adjustments).LastOrDefault(r => r.Date == s.Date && r.MovedFrom is not null && r.OriginalType == s.Type)?.MovedFrom ?? s.Date;
             var prescribed = saved.Prescription.Sessions.SingleOrDefault(p =>
                 (saved.GymMoves.SingleOrDefault(m => m.SessionId == p.Id)?.Date ?? p.Date) == origin && (p.Type == SessionType.Strength) == (s.Type == SessionType.Strength));
             s = s with { Steps = sessions[(s.Date, s.Type)].Steps?.Select(ExactStep).ToList() ?? [] };

@@ -23,6 +23,10 @@ public sealed record TrainingPlanDto(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BreakDto>? Breaks { get; init; }
 
+    /// <summary>Planned runs done on another day. The weeks already have them on the day they were run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RanElsewhereDto>? RanElsewhere { get; init; }
+
     public static TrainingPlanDto From(TrainingPlan plan, RaceSummaryDto race, GoalOutlook? outlook = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -55,9 +59,13 @@ public sealed record TrainingPlanDto(
             outlook is null ? null : GoalOutlookDto.From(outlook))
         {
             Breaks = plan.Breaks is { } breaks ? [.. breaks.Select(b => BreakDto.Of(b, breaks))] : null,
+            RanElsewhere = plan.RanElsewhere is { } done ? [.. done.Select(r => new RanElsewhereDto(r.Planned, r.Ran, r.Session.Type))] : null,
         };
     }
 }
+
+/// <summary>A run that was planned on one day and done on another. Taking its tick back returns it to its planned day.</summary>
+public sealed record RanElsewhereDto(DateOnly Planned, DateOnly Ran, SessionType Type);
 
 /// <summary>A break as the runner planned it: away from <c>From</c>, training again on <c>Back</c>.</summary>
 /// <param name="Return">How the plan takes them back.</param>

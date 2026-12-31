@@ -6,6 +6,10 @@ import type { PlanWeek, Session, TrainingPlan } from '../../lib/types'
 export const trainingKm = (week: PlanWeek) =>
   Math.round(week.sessions.filter((s) => s.type !== 'Race').reduce((sum, s) => sum + s.distanceKm, 0) * 10) / 10
 
+/** Whether a run is on this day because the runner said it was done then. Taking its tick back returns it to its planned day. */
+export const wasMatched = (plan: TrainingPlan | null | undefined, session: Pick<Session, 'date' | 'type'>) =>
+  !!plan?.ranElsewhere?.some(done => done.ran === session.date && done.type === session.type)
+
 export const sessionKey = (s: Pick<Session, 'date' | 'type'>) => `${s.date}|${s.type}`
 
 /**

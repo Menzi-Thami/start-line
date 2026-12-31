@@ -109,7 +109,7 @@ export function CheckInCard({
     setOpen(false)
     onClose?.()
   }
-  const run = async (action: () => Promise<void>, completed: boolean) => {
+  const run = async (action: () => Promise<unknown>, completed: boolean) => {
     if (saving.current) return
     saving.current = true
     setBusy(true)

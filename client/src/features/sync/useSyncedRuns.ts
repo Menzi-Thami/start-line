@@ -19,6 +19,8 @@ interface Snapshot {
   loading: boolean
   syncing: boolean
   newArrival: ActivitySummary | null
+  /** Since the app was opened or last brought to the front, the runs and their imports were read and nothing is still on its way. */
+  upToDate: boolean
 }
 /**
  * The last recordings read for the signed-in runner, in memory only (never stored), so moving between Home and Runs
@@ -36,7 +38,7 @@ const empty = (owner: Auth): Snapshot => {
   const key = ownerKey(owner)
   const known = key !== null && lastKnown?.owner === key ? lastKnown : null
   const runs = known && unexpired(known.runs)
-  return { owner, revision: 0, error: null, syncError: null, loading: true, syncing: false, newArrival: null,
+  return { owner, revision: 0, error: null, syncError: null, loading: true, syncing: false, newArrival: null, upToDate: false,
     ...(known && runs ? { runs, bests: known.bests?.filter(best => runs.some(run => run.id === best.activityId)), strava: known.strava } : {}) }
 }
 const fingerprint = (status: StravaStatus) => `${status.status}|${status.syncedRuns}|${status.lastSyncedAt ?? ''}|${status.pending}|${status.failed}`
@@ -62,7 +64,8 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
     })
   }, [auth])
 
-  const loadRuns = useCallback(async () => {
+  /** True once read, false when it failed, and nothing when a later read took over. */
+  const loadRuns = useCallback(async (): Promise<boolean | undefined> => {
     if (active.current !== auth) return
     const mine = ++reads.current
     update({ loading: true, error: null })
@@ -78,9 +81,11 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
       const arrival = findNewStravaArrival(previousIds.current, runs)
       previousIds.current = new Set(runs.map(run => run.id))
       update({ runs, ...(bests ? { bests } : {}), error: null, loading: false, ...(arrival ? { newArrival: arrival } : {}) }, true)
+      return true
     } catch (error) {
       if (active.current === auth && mine === reads.current) {
         update({ error: error instanceof Error ? error.message : 'Your runs could not load. Please try again.', loading: false })
+        return false
       }
     }
   }, [auth, includeBests, update])
@@ -108,23 +113,34 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
     }
   }, [auth, update])
 
+  /** Whether what's on screen can be trusted to be everything, once both reads are in. */
+  const settle = useCallback((status: StravaStatus | undefined, read: boolean | undefined) => {
+    if (read !== undefined) update({ upToDate: read && !!status && !(status.connected && status.pending > 0) })
+  }, [update])
+
   const refresh = useCallback(async () => {
-    await checkImports(true)
-    await loadRuns()
-  }, [checkImports, loadRuns])
+    const status = await checkImports(true)
+    settle(status, await loadRuns())
+  }, [checkImports, loadRuns, settle])
 
   useEffect(() => {
     if (!enabled) return
     active.current = auth
+    // Switched on again, what was read before says nothing about now.
+    update({ upToDate: false })
     previousIds.current = new Set(empty(auth).runs?.map(run => run.id))
     seen.current = ''
     // Keep existing recordings usable immediately; status/catch-up must not block their first read.
-    void loadRuns()
-    void checkImports(true).then(status => {
+    const first = loadRuns()
+    void checkImports(true).then(async status => {
       // The first read is already under way; read again only if the catch-up brought something in.
-      if (status?.connected && status.status === 'Active' && caughtUpChanges.current) void loadRuns()
+      settle(status, await (status?.connected && status.status === 'Active' && caughtUpChanges.current ? loadRuns() : first))
     })
-    const onVisible = () => { if (document.visibilityState === 'visible') void refresh() }
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      update({ upToDate: false })
+      void refresh()
+    }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       active.current = null
@@ -132,7 +148,7 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
       if (announced.current) markArrivalSeen(announced.current)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [enabled, auth, loadRuns, checkImports, refresh])
+  }, [enabled, auth, loadRuns, checkImports, refresh, settle, update])
 
   useEffect(() => {
     const key = ownerKey(auth)
@@ -179,11 +195,11 @@ export function useSyncedRuns(enabled: boolean, includeBests = true) {
       void checkImports(false).then(status => {
         if (!status) return
         const next = fingerprint(status)
-        if (next !== seen.current) { seen.current = next; void loadRuns() }
+        if (next !== seen.current) { seen.current = next; void loadRuns().then(read => settle(status, read)) }
       })
     }, POLL_MS)
     return () => window.clearInterval(timer)
-  }, [enabled, pending, checkImports, loadRuns])
+  }, [enabled, pending, checkImports, loadRuns, settle])
 
   const dismissArrival = useCallback(() => {
     if (announced.current) markArrivalSeen(announced.current)

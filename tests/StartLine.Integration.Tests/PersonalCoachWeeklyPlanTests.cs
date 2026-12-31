@@ -98,6 +98,35 @@ public class PersonalCoachWeeklyPlanTests
     }
 
     [Fact]
+    public async Task Putting_last_weeks_run_on_the_day_it_was_done_keeps_the_open_recommendation_and_the_rest_of_the_week_can_still_change()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var (client, _, plan) = runners[0];
+        async Task<Guid> Upload(DateTime start)
+        {
+            using var form = new MultipartFormDataContent { { new ByteArrayContent(FitFiles.Run(start, 6000, 400)), "file", "run.fit" } };
+            return (await Json(await client.PostAsync(Url("/api/v1/me/activities"), form))).GetProperty("id").GetGuid();
+        }
+        async Task<JsonElement> Suggestion() => (await Json(await client.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("suggestion");
+        var offered = (await Suggestion()).GetRawText();
+
+        var run = await Upload(new(2026, 10, 14, 6, 0, 0, DateTimeKind.Utc));
+        await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/check-ins/matches"), new { activityId = run, date = "2026-10-13", sessionType = "Easy" }));
+        (await Suggestion()).GetRawText().ShouldBe(offered);
+        (await client.DeleteAsync(Url($"/api/v1/me/plans/{plan}/check-ins/2026-10-14/Easy"))).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Suggestion()).GetRawText().ShouldBe(offered);
+        await Json(await client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));
+
+        // Tuesday's run done on Wednesday, today: it's done, so it doesn't stand in the way of moving Thursday's.
+        factory.Time.SetUtcNow(new(2026, 10, 21, 16, 0, 0, TimeSpan.Zero));
+        await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/check-ins/matches"),
+            new { activityId = await Upload(new(2026, 10, 21, 6, 0, 0, DateTimeKind.Utc)), date = "2026-10-20", sessionType = "Easy" }));
+        var move = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/life-happens/preview"), new { situation = "MoveRun", date = "2026-10-22", moveTo = "2026-10-23" }));
+        move.GetProperty("changes").GetArrayLength().ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task A_hard_week_proposes_one_bundle_that_applies_together_once_and_undoes_together()
     {
         var (factory, runners) = await Reviewed(2);

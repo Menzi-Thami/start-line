@@ -58,6 +58,23 @@ public sealed class MyCheckInsController(IDispatcher dispatcher) : ControllerBas
         return NoContent();
     }
 
+    /// <summary>
+    /// Says a recording from a day without a planned run was the one planned on <c>date</c>. The plan shows it on the day it was
+    /// run, ticked with that recording. Returns the tick, on the day it was run.
+    /// </summary>
+    [HttpPost("matches")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [ProducesResponseType<CheckInDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Match(Guid planId, [FromBody] MatchRunRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Ok(await dispatcher.Send(new MatchRunCommand(planId, request.ActivityId, request.Date, request.SessionType), cancellationToken));
+    }
+
+    /// <summary>Takes a check-in back. A run that was matched to this day returns to the day it was planned.</summary>
     [HttpDelete("{date}/{sessionType}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -67,6 +84,9 @@ public sealed class MyCheckInsController(IDispatcher dispatcher) : ControllerBas
         return NoContent();
     }
 }
+
+/// <param name="Date">The day the run was planned.</param>
+public sealed record MatchRunRequest(Guid ActivityId, DateOnly Date, SessionType SessionType);
 
 /// <param name="Effort">1 (very easy) to 10 (all out). Required for a run cut short or swapped; none for a skipped run; optional on a plain "Done", a tick.</param>
 /// <param name="DistanceKm">Independently entered actual distance. Combining own measurements with an activity association requires IndependentMetrics.</param>

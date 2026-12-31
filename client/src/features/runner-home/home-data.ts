@@ -16,7 +16,7 @@ export function useHomePlan(
   onLoaded?: (plan: HomePlan) => void,
   /** The current plan's id from the plan list, known before the plan itself: the coach read starts alongside it. */
   pendingId?: string | null,
-): { plan: TrainingPlan | null; coaching: CoachNote[]; failed: boolean; retry: () => void } {
+): { plan: TrainingPlan | null; coaching: CoachNote[]; failed: boolean; /** Whether this plan was read since the app came to the front and since its last change here. */ fresh: boolean; retry: () => void } {
   const auth = useAuth()
   const ownerId = auth.account?.id ?? null
   const remembered = ownerId !== null && lastHome?.owner === ownerId ? lastHome : null
@@ -24,6 +24,15 @@ export function useHomePlan(
   const [coaching, setCoaching] = useState<{ id: string; notes: CoachNote[] } | null>(() => remembered ? { id: remembered.plan.id, notes: remembered.notes } : null)
   const [attempt, setAttempt] = useState(0)
   const [failure, setFailure] = useState<{ id: string; attempt: number } | null>(null)
+  /** Counts the times the app came to the front: the plan may have changed on another device since. */
+  const [visit, setVisit] = useState(0)
+  const [read, setRead] = useState('')
+  const lastRead = useRef('')
+  useEffect(() => {
+    const visible = () => { if (document.visibilityState === 'visible') setVisit(value => value + 1) }
+    document.addEventListener('visibilitychange', visible)
+    return () => document.removeEventListener('visibilitychange', visible)
+  }, [])
   const loaded = useRef(onLoaded)
   useEffect(() => {
     loaded.current = onLoaded
@@ -32,30 +41,35 @@ export function useHomePlan(
   useEffect(() => {
     if (!id) return
     const flags = { cancelled: false }
+    // A plan that was already read stays on screen without a warning when only coming back to the app couldn't refresh it.
+    const fail = () => { if (!lastRead.current.startsWith(`${ownerId}|${id}|${attempt}|`)) setFailure({ id, attempt }) }
     auth
       .getToken()
       .then((token) => (token ? api.me.coachPlan(token, id) : null))
       .then((saved) => {
         if (flags.cancelled) return
-        if (!saved) { setFailure({ id, attempt }); return }
+        if (!saved) { fail(); return }
         const found = { id, plan: saved.plan }
         setFailure(null)
         setPlan(found)
+        lastRead.current = `${ownerId}|${id}|${attempt}|${visit}`
+        setRead(lastRead.current)
         setCoaching({ id, notes: saved.coaching ?? [] })
         if (ownerId !== null) lastHome = { owner: ownerId, plan: found, notes: saved.coaching ?? [] }
         loaded.current?.(found)
       })
-      .catch(() => { if (!flags.cancelled) setFailure({ id, attempt }) })
+      .catch(() => { if (!flags.cancelled) fail() })
     return () => {
       flags.cancelled = true
     }
     // Keyed by the id alone: the full plan arriving for the same id must not start a second coach read.
-  }, [id, auth, attempt, ownerId])
+  }, [id, auth, attempt, ownerId, visit])
   // Until this visit's plan arrives, the copy from last time (if it's the same plan) stands in for it.
   const shown = plan && current && plan.id === current.id ? plan : initial
   return {
     plan: shown && current && shown.id === current.id ? shown.plan : null,
     coaching: coaching && current && coaching.id === current.id ? coaching.notes : [],
+    fresh: read === `${ownerId}|${id}|${attempt}|${visit}`,
     failed: failure?.id === current?.id && failure?.attempt === attempt,
     retry: () => setAttempt((v) => v + 1),
   }

@@ -47,7 +47,7 @@ internal sealed class LifeHappensHandler(IApplicationDbContext db, CurrentRunner
                 || request.Change.Situation is LifeSituation.MoveRun or LifeSituation.MoveLongRun or LifeSituation.SwapRuns))
             throw new ConflictException("private_move_restore_required", "Restore upcoming run changes before moving or changing moved runs. Combining these adjustments is not supported for private prescriptions.");
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
-        var plan = Domain.Plans.RemainingWeek.Apply(builder.BuildPlan(saved, calls, paceDate: today, original: true), saved.Adjustments);
+        var plan = saved.AsRun(Domain.Plans.RemainingWeek.Apply(builder.BuildPlan(saved, calls, paceDate: today, original: true), saved.Adjustments));
         var from = today.AddDays(-7);
         var entries = await db.SessionCheckIns.AsNoTracking()
             .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date < today.AddDays(Domain.Plans.LifeHappens.HorizonDays))
@@ -105,6 +105,18 @@ internal sealed class RestoreSessionsHandler(IApplicationDbContext db, CurrentRu
             .SelectMany(r => new[] { r.Date, r.MovedFrom!.Value })).Distinct().ToList();
         if (saved.Prescription is not null && await db.SessionCheckIns.AnyAsync(c => c.SavedPlanId == saved.Id && restoredDates.Contains(c.Date), cancellationToken))
             throw new ConflictException("private_logged_session", "Logged sessions keep their prescription. Restore only upcoming sessions that have not been logged.");
+        // A run already logged on the day it moved to stays there: putting it back would leave its tick on a day without it.
+        var movedTo = saved.Adjustments.Where(r => r.MovedFrom is not null && restoredDates.Contains(r.Date)).Select(r => (r.Date, r.OriginalType)).ToList();
+        if (movedTo.Count > 0 && (await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && restoredDates.Contains(c.Date))
+            .Select(c => new { c.Date, c.SessionType }).ToListAsync(cancellationToken)).Any(c => movedTo.Contains((c.Date, c.SessionType))))
+            throw new ConflictException("moved_run_logged", "You've already logged that run on its new day. Remove its entry first.");
+        // Nor one done on yet another day: putting back the day it came from while its move stays would plan it twice.
+        if (saved.RanElsewhere.Any(done => done.Written >= today && restoredDates.Contains(done.Written) && (done.Planned < today || !restoredDates.Contains(done.Planned))
+            && saved.Adjustments.Any(r => r.MovedFrom == done.Written && r.Date == done.Planned)))
+            throw new ConflictException("moved_run_logged", "You've already logged that run on another day. Remove its entry first.");
+        // Another day's run was done on the day this one left, so it can't go back there.
+        if (saved.RanElsewhere.Any(done => saved.Adjustments.Any(r => r.MovedFrom == done.Ran && restoredDates.Contains(r.Date))))
+            throw new ConflictException("day_has_run", "You did another run on the day this one came from. Remove that run's entry first.");
         db.SavedPlans.Attach(saved);
         saved.RestoreOriginal(request.Dates, today);
         await db.SaveChangesAsync(cancellationToken);

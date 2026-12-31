@@ -8,7 +8,8 @@ import { completedViaStrava } from '../coaching/strava-completion'
 import { RunResult } from '../coaching/RunResult'
 import { CheckInCard } from '../coaching/CheckInCard'
 import { PostRunRating } from '../coaching/PostRunRating'
-import { dismissRating, ratingWasDismissed } from '../coaching/rating-dismissal'
+import { dismissPrompt, dismissRating, ratingWasDismissed } from '../coaching/rating-dismissal'
+import { promptKey } from './catch-up'
 import type { SessionCoach } from '../coaching/useCheckIns'
 import { recordingForToday } from './today-recording'
 import { Runner } from '../shared/Runner'
@@ -77,6 +78,7 @@ export function TodayFocus({ plan, failed, today, units, runs, coach, onOpenPlan
       <PostRunRating session={session} coach={coach} quickTick onFullForm={() => setLogging(true)} onDismiss={() => {
         dismiss(today)
         if (plan) dismissRating(plan, session)
+        dismissPrompt(promptKey({ kind: 'ran', session }))
         setDismissedOn(today)
       }} />
     </section>}

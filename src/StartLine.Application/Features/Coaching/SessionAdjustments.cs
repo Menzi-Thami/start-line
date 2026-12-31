@@ -74,7 +74,7 @@ internal sealed class SessionAdjustments(IApplicationDbContext db, CurrentRunner
         var today = CoachCalls.LocalToday(runner, time);
         var calls = await CoachCalls.ForAsync(db, saved.Id, cancellationToken);
         var written = builder.BuildPlan(saved, calls, paceDate: today, original: true);
-        var plan = RemainingWeek.Apply(written, saved.Adjustments);
+        var plan = saved.AsRun(RemainingWeek.Apply(written, saved.Adjustments));
         var from = today.AddDays(-SessionAdjuster.PainLookbackDays);
         var entries = await db.SessionCheckIns.AsNoTracking()
             .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date < today.AddDays(LifeHappens.HorizonDays))

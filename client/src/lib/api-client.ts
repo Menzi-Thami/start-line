@@ -23,6 +23,7 @@ import type {
   RecoveryReadiness,
   Feeling,
   LifeChange,
+  MatchRunRequest,
   LifeProposal,
   LevelGuide,
   LevelPreview,
@@ -372,6 +373,9 @@ export const api = {
         { method: 'PUT', body: JSON.stringify(body) },
         token,
       ),
+    /** Says a recording from another day was the run planned on `date`. Returns the tick, on the day it was run. */
+    matchRun: (token: string, planId: string, body: MatchRunRequest) =>
+      request<CheckIn>(`/api/v1/me/plans/${encodeURIComponent(planId)}/check-ins/matches`, { method: 'POST', body: JSON.stringify(body) }, token),
     saveAdditionalRun: (token: string, planId: string, id: string, date: string, sessionType: string, body: CheckInRequest) =>
       request<CheckIn>(`/api/v1/me/plans/${encodeURIComponent(planId)}/check-ins/additional/${encodeURIComponent(id)}/${encodeURIComponent(date)}/${encodeURIComponent(sessionType)}`,
         { method: 'PUT', body: JSON.stringify(body) }, token),

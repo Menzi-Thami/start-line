@@ -128,10 +128,10 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
       effort: skipped ? null : effort,
       pain: skipped ? 'None' : pain,
       painArea: !skipped && pain !== 'None' && painArea ? painArea : null,
-      // Only what the runner chose here. Never a measured distance or time, and never a link to an imported recording.
+      // Only what the runner chose here. Never a measured distance or time. A recording they linked themselves stays linked.
       distanceKm: null,
       duration: null,
-      activityId: null,
+      activityId: skipped ? null : existing?.activityId ?? null,
       note: note.trim() || null,
       actualSessionType: status === 'SwappedForEasy' ? 'Easy' : null,
       distanceUnreported: status === 'SwappedForEasy',

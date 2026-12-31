@@ -363,6 +363,35 @@ public class PersonalCoachTests
     }
 
     [Fact]
+    public async Task A_run_matched_to_another_day_is_read_there_with_its_rating_and_the_prescription_stays_as_written()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Data.WellRecovered = true;
+        (factory.Data.Missing, factory.Data.Extra) = (new DateOnly(2026, 10, 13), new DateOnly(2026, 10, 14));
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 10, 14, 20, 0, 0, TimeSpan.Zero));
+        using var form = new MultipartFormDataContent { { new ByteArrayContent(FitFiles.Run(new DateTime(2026, 10, 14, 6, 0, 0, DateTimeKind.Utc), 6000, 400)), "file", "run.fit" } };
+        var run = (await Json(await owner.PostAsync(Url("/api/v1/me/activities"), form))).GetProperty("id").GetGuid();
+
+        await Json(await owner.PostAsJsonAsync(Url($"/api/v1/me/plans/{planId}/check-ins/matches"), new { activityId = run, date = "2026-10-13", sessionType = "Easy" }));
+        await Json(await owner.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/check-ins/2026-10-14/Easy"), new { status = "Done", effort = 8, activityId = run }));
+
+        factory.Time.SetUtcNow(MondayMorning);
+        (await RunDue(factory)).ShouldBeTrue();
+        var latest = (await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("latest");
+        latest.GetProperty("signals").GetProperty("runsPlanned").GetInt32().ShouldBe(3);
+        latest.GetProperty("signals").GetProperty("runsDone").GetInt32().ShouldBe(3);
+        latest.GetProperty("flags").EnumerateArray().ShouldContain(f => f.GetString()!.StartsWith("Effort on Wed 14 Oct", StringComparison.Ordinal));
+        latest.GetRawText().ShouldNotContain("planned Tue");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var plan = await scope.ServiceProvider.GetRequiredService<StartLineDbContext>().SavedPlans.AsNoTracking().SingleAsync(p => p.Id == planId);
+        plan.Prescription!.Sessions.ShouldContain(s => s.Date == new DateOnly(2026, 10, 13) && s.Type == SessionType.Easy);
+        plan.Prescription.Sessions.ShouldNotContain(s => s.Date == new DateOnly(2026, 10, 14) && s.Type == SessionType.Easy);
+    }
+
+    [Fact]
     public async Task Off_unless_switched_on_and_outside_sunday_evening_and_monday_morning_it_does_nothing()
     {
         await using var factory = new PersonalCoachFactory();
@@ -649,6 +678,9 @@ public sealed class FakePersonalTrainingData : IPersonalTrainingData
     /// <summary>A day whose run hasn't synced yet.</summary>
     public DateOnly? Missing { get; set; }
 
+    /// <summary>A day without a planned run that has one.</summary>
+    public DateOnly? Extra { get; set; }
+
     public async Task<PersonalTrainingData> ReadAsync(DateOnly first, DateOnly last, CancellationToken cancellationToken)
     {
         if (BeforeRead is { } beforeRead) await beforeRead().WaitAsync(cancellationToken);
@@ -657,7 +689,7 @@ public sealed class FakePersonalTrainingData : IPersonalTrainingData
         var runs = new List<PersonalRun>();
         for (var day = first; day <= last; day = day.AddDays(1))
         {
-            if (day.DayOfWeek is not (DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Sunday) || day == Missing) continue;
+            if ((day.DayOfWeek is not (DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Sunday) || day == Missing) && day != Extra) continue;
             runs.Add(new PersonalRun(day, 6, day >= reviewed && !WellRecovered ? 300 : 70, Easy(6)));
         }
 

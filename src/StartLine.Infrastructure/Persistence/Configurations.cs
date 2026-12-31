@@ -73,12 +73,14 @@ internal sealed class SavedPlanConfiguration : IEntityTypeConfiguration<SavedPla
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.Version).IsRowVersion();
         PastTrainingJson.Property(builder.Property(p => p.Past));
+        PastTrainingJson.Property(builder.Property(p => p.RanElsewhere).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.Breaks).HasDefaultValueSql("N'[]'"));
         builder.Property(p => p.RaceAim).HasColumnName("RaceAimSeconds")
             .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         builder.Property(p => p.DeclinedGoal).HasColumnName("DeclinedGoalSeconds")
             .HasConversion(t => t.HasValue ? (long?)t.Value.TotalSeconds : null, s => s.HasValue ? TimeSpan.FromSeconds(s.Value) : null);
         PrivatePlanJson.Property(builder.Property(p => p.Prescription));
+        builder.Ignore(p => p.PrescriptionAsRun);
         PrivatePlanJson.Property(builder.Property(p => p.GymCompletions).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.GymMoves).HasDefaultValueSql("N'[]'"));
         PrivatePlanJson.Property(builder.Property(p => p.PrescriptionChanges).HasDefaultValueSql("N'[]'"));

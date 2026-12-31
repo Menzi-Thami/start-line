@@ -401,7 +401,8 @@ internal sealed partial class PersonalCoachRunner(
 
     /// <summary>Dates the runner already changed themselves: the coach leaves those sessions alone.</summary>
     internal static HashSet<DateOnly> ProtectedDates(SavedPlan saved) => saved.Adjustments.Select(a => a.Date)
-        .Concat(saved.Adjustments.Where(a => a.MovedFrom is not null).Select(a => a.MovedFrom!.Value)).Concat(saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
+        .Concat(saved.Adjustments.Where(a => a.MovedFrom is not null).Select(a => a.MovedFrom!.Value)).Concat(saved.Breaks.SelectMany(b => b.Dates))
+        .Concat(saved.RanElsewhere.SelectMany(r => new[] { r.Written, r.Planned, r.Ran })).ToHashSet();
 
     private async Task TryNotifyAsync(Guid runnerId, Guid planId, DateOnly week, DateTimeOffset completedAt, CancellationToken cancellationToken)
     {
@@ -580,7 +581,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
             .OrderByDescending(c => c.UpdatedAt).ToListAsync(cancellationToken);
         foreach (var checkIn in recent)
         {
-            var session = prescription.Sessions.FirstOrDefault(s => s.Date == checkIn.Date && s.Type == checkIn.SessionType);
+            var session = (plan.PrescriptionAsRun ?? prescription).Sessions.FirstOrDefault(s => s.Date == checkIn.Date && s.Type == checkIn.SessionType);
             if (session is null) continue;
             var evidence = new AfterRunEvidence(checkIn.Status, checkIn.Effort, checkIn.Pain == PainLevel.ChangedRunning, checkIn.Ill, checkIn.Soreness,
                 checkIn.Cramps, checkIn.DistanceKm, checkIn.Duration, checkIn.UpdatedAt);
@@ -628,7 +629,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
             .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null,
                 c.Pain == PainLevel.ChangedRunning, c.SessionType)
             { Ill = c.Ill, Cramps = c.Cramps, Soreness = c.Soreness }).ToListAsync(cancellationToken);
-        return Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.Prescription!, feedback);
+        return Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.PrescriptionAsRun!, feedback);
     }
 
     internal static PersonalCoachSuggestionDto? Suggestion(PersonalWeekReview? review, DateOnly today) =>

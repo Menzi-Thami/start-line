@@ -42,10 +42,11 @@ it('treats an expired sign-in as a failed load, rather than an empty saved histo
 
 it.each(['save', 'remove'])('does not let a late refresh undo a successful %s', async action => {
   const entry = { id: 'extra', date: '2026-10-14', sessionType: 'Easy', isAdditional: true, status: 'Done', distanceKm: 10 } as CheckIn
+  let held = [entry]
   server.use(
-    http.get('*/api/v1/me/plans/:id/check-ins', () => HttpResponse.json([entry])),
-    http.put('*/api/v1/me/plans/:planId/check-ins/additional/:id/:date/:sessionType', () => HttpResponse.json({ ...entry, distanceKm: 11 })),
-    http.delete('*/api/v1/me/plans/:planId/check-ins/additional/:id', () => new HttpResponse(null, { status: 204 })),
+    http.get('*/api/v1/me/plans/:id/check-ins', () => HttpResponse.json(held)),
+    http.put('*/api/v1/me/plans/:planId/check-ins/additional/:id/:date/:sessionType', () => { held = [{ ...entry, distanceKm: 11 }]; return HttpResponse.json(held[0]) }),
+    http.delete('*/api/v1/me/plans/:planId/check-ins/additional/:id', () => { held = []; return new HttpResponse(null, { status: 204 }) }),
   )
   const { result } = renderHook(() => useCheckIns('one'), { wrapper })
   await waitFor(() => expect(result.current.ready).toBe(true))
@@ -60,4 +61,31 @@ it.each(['save', 'remove'])('does not let a late refresh undo a successful %s', 
   })
   await act(async () => { release([entry]); await pending })
   expect(result.current.entries.map(c => c.distanceKm)).toEqual(action === 'save' ? [11] : [])
+})
+
+it('is only fresh once the answers were read since the app came to the front, and never replaces one from another device', async () => {
+  const session = { ...planFixture.weeks[0]!.sessions[0]!, date: '2026-10-14', type: 'Easy' as const }
+  const theirs = { id: 'other', date: session.date, sessionType: 'Easy', isAdditional: false, status: 'Done', effort: 8, pain: 'ChangedRunning' } as CheckIn
+  let held: CheckIn[] = []
+  const bodies: { expectMissing?: boolean }[] = []
+  server.use(
+    http.get('*/api/v1/me/plans/:id/check-ins', () => HttpResponse.json(held)),
+    http.put('*/api/v1/me/plans/:id/check-ins/:date/:sessionType', async ({ request }) => {
+      bodies.push(await request.json() as { expectMissing?: boolean })
+      return HttpResponse.json({ title: 'Changed', detail: 'This run changed on another device.' }, { status: 409 })
+    }),
+  )
+  const { result } = renderHook(() => useCheckIns('one'), { wrapper })
+  expect(result.current.fresh).toBe(false)
+  await waitFor(() => expect(result.current.fresh).toBe(true))
+
+  // Answered on a laptop meanwhile: the account keeps that answer, and this device learns of it.
+  held = [theirs]
+  await act(async () => { await expect(result.current.answer(session, { status: 'Skipped', effort: null, distanceUnreported: false })).rejects.toThrow('This run changed on another device.') })
+  expect(bodies).toEqual([expect.objectContaining({ status: 'Skipped', expectMissing: true })])
+  await waitFor(() => expect(result.current.get(session)?.effort).toBe(8))
+
+  act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(result.current.fresh).toBe(false)
+  await waitFor(() => expect(result.current.fresh).toBe(true))
 })

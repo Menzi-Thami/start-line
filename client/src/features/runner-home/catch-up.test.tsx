@@ -51,6 +51,19 @@ describe('catchUp', () => {
     expect(kinds([run('2026-10-21', 6.5)], lastWeek, moved)).not.toBe('match')
   })
 
+  it('still asks about a run that swapped in and was eased there, though the day’s own run was the same kind', () => {
+    const change = { appliedOn: '2026-10-19', originalTitle: '', originalKm: 6.5, easyKm: 6.5 }
+    const swapped = {
+      ...plan,
+      weeks: plan.weeks.map(week => ({ ...week, sessions: week.sessions.map(value => value.date === '2026-10-20' ? { ...value, type: 'Easy' } : value) })),
+      adjustments: [
+        { ...change, date: '2026-10-22', movedFrom: '2026-10-20', originalType: 'Easy' },
+        { ...change, date: '2026-10-20', movedFrom: '2026-10-22', originalType: 'Fartlek', easyFastestSecondsPerKm: 330, easySlowestSecondsPerKm: 360 },
+      ],
+    } as TrainingPlan
+    expect(ask('2026-10-21', [run('2026-10-21', 6.5)], lastWeek, swapped)).toMatchObject({ kind: 'match', session: { date: '2026-10-20' } })
+  })
+
   it('only suggests days a weekday can name, so never last week’s Tuesday', () => {
     const open = [tick('2026-10-15', 'EasyWithStrides'), tick('2026-10-17', 'Easy'), tick('2026-10-18', 'LongRun'), tick('2026-10-20', 'Fartlek'), tick('2026-10-22', 'ProgressionRun')]
     expect(ask('2026-10-19', [run('2026-10-16', 6)], open)).toMatchObject({ kind: 'match', session: { date: '2026-10-13' } })

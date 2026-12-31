@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { formatDate, formatDistance, type Units } from '../../lib/format'
 import type { LifeChange, LifeProposal, LifeSituation, SessionRevision, TrainingPlan } from '../../lib/types'
 import { runTypeName } from '../coaching/run-types'
+import { onlyMoves } from './plan-math'
 
 export interface LifeHappensActions {
   preview: (change: LifeChange) => Promise<LifeProposal>
@@ -33,10 +34,12 @@ function revisedTo(r: SessionRevision, units: Units): string {
   return `easy ${formatDistance(r.easyKm, units)}`
 }
 
-/** One change in words: "Tue 3 Nov · Intervals 9 km → easy 5 km", "→ rest", "→ Long run 7 km", or a move. */
+/** One change in words: "Tue 3 Nov · Intervals 9 km → easy 5 km", "→ rest", "→ Long run 7 km", or a move and what it has become since. */
 function describe(r: SessionRevision, units: Units): string {
   const day = formatDate(r.date)
-  if (r.movedFrom) return `${r.originalTitle} moves from ${formatDate(r.movedFrom)} to ${day}`
+  if (r.movedFrom) {
+    return `${r.originalTitle} moves from ${formatDate(r.movedFrom)} to ${day}${onlyMoves(r) ? '' : ` → ${revisedTo(r, units)}`}`
+  }
   return `${day} · ${r.originalTitle} ${formatDistance(r.originalKm, units)} → ${revisedTo(r, units)}`
 }
 
@@ -241,7 +244,7 @@ export function ChangedDays({ plan, today, units, actions }: { plan: TrainingPla
     <div className="life-happens-changed">
       <h4>Changed days ahead</h4>
       <ul>
-        {changed.filter((c) => !(c.easyKm == null && changed.some((m) => m.movedFrom === c.date))).map((c) => (
+        {changed.filter((c) => !(c.easyKm == null && !c.movedFrom && changed.some((m) => m.movedFrom === c.date))).map((c) => (
           <li key={`${c.date}|${c.movedFrom ?? ''}`}>
             <span>{describe(c, units)}</span>
             <button type="button" className="link-button" disabled={busy} onClick={() => void restore(c.date)} aria-label={`Restore ${formatDate(c.date)}`}>

@@ -11,10 +11,18 @@ namespace StartLine.Domain.Plans;
 /// With <paramref name="Type"/> (an exact change from <see cref="SessionAdjuster"/>), the run stays that steady type at
 /// <paramref name="EasyKm"/>, which may be a little longer than the original, and the two paces are for its own zone.
 /// Without it, the run becomes an easy run of at most its original distance, as every change saved before it.
+/// A run that's changed after it moved keeps both in one revision: where it's run, and what it has become there.
 /// </summary>
 public sealed record SessionRevision(DateOnly AppliedOn, DateOnly Date, SessionType OriginalType, string OriginalTitle,
     double OriginalKm, double? EasyKm, double? EasyFastestSecondsPerKm = null, double? EasySlowestSecondsPerKm = null, DateOnly? MovedFrom = null,
-    SessionType? Type = null);
+    SessionType? Type = null)
+{
+    /// <summary>Whether this only moves the run, which is still as written. Every change to a run gives it a pace, or rests it.</summary>
+    public bool OnlyMoves() => MovedFrom is not null && EasyKm is not null && Type is null && EasyFastestSecondsPerKm is null;
+
+    /// <summary>The kind of run the runner sees on the day, or null when it rests.</summary>
+    public SessionType? RunsAs() => EasyKm is null ? null : OnlyMoves() ? OriginalType : Type ?? SessionType.Easy;
+}
 
 public static class RemainingWeek
 {
@@ -91,35 +99,45 @@ public static class RemainingWeek
         var moved = changes.Where(c => c.MovedFrom is not null)
             .Select(c => plan.Weeks.SelectMany(w => w.Sessions).FirstOrDefault(s => s.Date == c.MovedFrom && s.Type == c.OriginalType) is { } source ? source with { Date = c.Date, MovedFrom = c.MovedFrom } : null)
             .OfType<PlannedSession>().ToList();
+        // If it was changed after that, the change is kept on its move.
+        var arrived = moved.SelectMany(session =>
+        {
+            var move = changes.Last(c => c.Date == session.Date && c.MovedFrom == session.MovedFrom);
+            return move.OnlyMoves() ? [session] : Changed(plan, session, move);
+        }).ToList();
         return plan with
         {
             Weeks = [.. plan.Weeks.Select(week => week with { Sessions = [.. week.Sessions.SelectMany(session =>
         {
             var revision = changes.LastOrDefault(c => c.Date == session.Date && c.MovedFrom is null);
-            if (revision is null || !SessionCheckIn.IsCheckable(session.Type)) return new[] { session };
-            if (revision.EasyKm is not { } km) return Array.Empty<PlannedSession>();
-            var paces = new Dictionary<PaceZone, PaceRange>(plan.Paces);
-            if (revision.Type is { } kept && SessionAdjuster.IsSteady(kept))
-            {
-                // An exact change keeps the run what it was: a long run stays a long run, with its run/walk, at its new distance.
-                if (revision is { EasyFastestSecondsPerKm: { } keptFast, EasySlowestSecondsPerKm: { } keptSlow })
-                    paces[SessionAdjuster.ZoneOf(kept)] = new(Pace.FromSecondsPerKilometre(keptFast), Pace.FromSecondsPerKilometre(keptSlow));
-                var builder = new WorkoutBuilder(plan.Category, paces, plan.RaceDistance, runWalk: session.RunWalk is not null, recoveryMaxKm: Math.Max(WorkoutBuilder.UsualRecoveryMaxKm, session.DistanceKm));
-                return new[]
-                {
-                    kept switch
-                    {
-                        SessionType.LongRun => builder.Long(session.Date, SessionType.LongRun, km),
-                        SessionType.MediumLongRun => builder.MediumLong(session.Date, km),
-                        _ => builder.Easy(session.Date, kept, km),
-                    },
-                };
-            }
-
-            if (revision is { EasyFastestSecondsPerKm: { } fast, EasySlowestSecondsPerKm: { } slow })
-                paces[PaceZone.Easy] = new(Pace.FromSecondsPerKilometre(fast), Pace.FromSecondsPerKilometre(slow));
-            return new[] { new WorkoutBuilder(plan.Category, paces, plan.RaceDistance).Easy(session.Date, SessionType.Easy, Math.Min(km, session.DistanceKm)) };
-        }).Concat(moved.Where(m => m.Date >= week.StartDate && m.Date < week.StartDate.AddDays(7))).OrderBy(s => s.Date)] })]
+            return revision is null || !SessionCheckIn.IsCheckable(session.Type) ? [session] : Changed(plan, session, revision);
+        }).Concat(arrived.Where(m => m.Date >= week.StartDate && m.Date < week.StartDate.AddDays(7))).OrderBy(s => s.Date)] })]
         };
+    }
+
+    /// <summary>The run as this change leaves it, or nothing when it rests.</summary>
+    private static PlannedSession[] Changed(TrainingPlan plan, PlannedSession session, SessionRevision revision)
+    {
+        if (revision.EasyKm is not { } km) return [];
+        var paces = new Dictionary<PaceZone, PaceRange>(plan.Paces);
+        if (revision.Type is { } kept && SessionAdjuster.IsSteady(kept))
+        {
+            // An exact change keeps the run what it was: a long run stays a long run, with its run/walk, at its new distance.
+            if (revision is { EasyFastestSecondsPerKm: { } keptFast, EasySlowestSecondsPerKm: { } keptSlow })
+                paces[SessionAdjuster.ZoneOf(kept)] = new(Pace.FromSecondsPerKilometre(keptFast), Pace.FromSecondsPerKilometre(keptSlow));
+            var builder = new WorkoutBuilder(plan.Category, paces, plan.RaceDistance, runWalk: session.RunWalk is not null, recoveryMaxKm: Math.Max(WorkoutBuilder.UsualRecoveryMaxKm, session.DistanceKm));
+            var run = kept switch
+            {
+                SessionType.LongRun => builder.Long(session.Date, SessionType.LongRun, km),
+                SessionType.MediumLongRun => builder.MediumLong(session.Date, km),
+                _ => builder.Easy(session.Date, kept, km),
+            };
+            return [run with { MovedFrom = session.MovedFrom }];
+        }
+
+        if (revision is { EasyFastestSecondsPerKm: { } fast, EasySlowestSecondsPerKm: { } slow })
+            paces[PaceZone.Easy] = new(Pace.FromSecondsPerKilometre(fast), Pace.FromSecondsPerKilometre(slow));
+        var easy = new WorkoutBuilder(plan.Category, paces, plan.RaceDistance).Easy(session.Date, SessionType.Easy, Math.Min(km, session.DistanceKm));
+        return [easy with { MovedFrom = session.MovedFrom }];
     }
 }

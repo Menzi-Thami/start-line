@@ -550,12 +550,7 @@ public sealed class SavedPlan
             || r.EasyKm is < RemainingWeek.MinimumRunKm || r.EasyKm is { } km && !double.IsFinite(km)
             || r.EasyKm > r.OriginalKm || r.EasyKm > RemainingWeek.ResetRunLimitKm))
             throw new DomainException("Only upcoming runs in the current week can be eased. Past sessions stay unchanged.");
-        var changes = Adjustments.ToDictionary(r => (r.Date, r.MovedFrom));
-        foreach (var revision in revisions)
-            changes[(revision.Date, revision.MovedFrom)] = changes.TryGetValue((revision.Date, revision.MovedFrom), out var original)
-                ? revision with { OriginalType = original.OriginalType, OriginalTitle = original.OriginalTitle, OriginalKm = original.OriginalKm }
-                : revision;
-        Adjustments = [.. changes.Values.OrderBy(r => r.Date)];
+        Adjustments = [.. MergeAdjustments(Adjustments, revisions)];
     }
 
     /// <summary>
@@ -595,27 +590,40 @@ public sealed class SavedPlan
     /// <summary>
     /// Saved changes plus new ones, as the plan keeps them; used for the preview too, so it shows exactly what applying saves.
     /// A day changed before keeps its original prescription. A session is only ever in one place: moving it again replaces
-    /// its earlier move, and moving it back to the day it was written cancels the move and that day's rest.
+    /// its earlier move, and moving it back to the day it was written cancels the move and that day's rest. A change to a day
+    /// belongs to the run that's there: when that run moved in, the change is kept on its move and goes wherever it goes next.
+    /// The rest a run leaves behind stays that run's own, whatever arrives there later.
     /// </summary>
     public static IReadOnlyList<SessionRevision> MergeAdjustments(IEnumerable<SessionRevision> saved, IEnumerable<SessionRevision> revisions)
     {
         ArgumentNullException.ThrowIfNull(saved);
         ArgumentNullException.ThrowIfNull(revisions);
-        var changes = saved.ToDictionary(r => (r.Date, r.MovedFrom));
-        foreach (var revision in revisions)
+        var before = saved.ToList();
+        var asked = revisions.ToList();
+        var changes = before.ToDictionary(r => (r.Date, r.MovedFrom));
+        foreach (var revision in asked)
         {
             if (revision.MovedFrom is { } from)
             {
+                // The run as it is now: where it last moved to, or changed on the day it was written.
+                var run = changes.Values.LastOrDefault(r => r.MovedFrom == from) ?? before.LastOrDefault(r => r.Date == from && r.MovedFrom is null && r.EasyKm is not null);
+                // A missed session made up again starts as written, whatever became of it the last time.
+                var keepsChange = run is not null && !run.OnlyMoves() && run.RunsAs() == revision.OriginalType;
+                var moved = (keepsChange ? run! : revision) with { AppliedOn = revision.AppliedOn, Date = revision.Date, MovedFrom = from };
+                if (run is not null) moved = moved with { OriginalType = run.OriginalType, OriginalTitle = run.OriginalTitle, OriginalKm = run.OriginalKm };
                 foreach (var earlier in changes.Keys.Where(k => k.MovedFrom == from).ToList()) changes.Remove(earlier);
-                if (from == revision.Date)
-                {
-                    changes.Remove((from, null));
-                    continue;
-                }
+                if (from != revision.Date) changes[(revision.Date, from)] = moved;
+                else if (moved.OnlyMoves()) changes.Remove((from, null));
+                else changes[(from, null)] = moved with { MovedFrom = null };
+                continue;
             }
 
-            changes[(revision.Date, revision.MovedFrom)] = changes.TryGetValue((revision.Date, revision.MovedFrom), out var original)
-                ? revision with { OriginalType = original.OriginalType, OriginalTitle = original.OriginalTitle, OriginalKm = original.OriginalKm }
+            // A run leaving in the same change rests its own day. Anything else is for the run that's there now.
+            var here = asked.Any(r => r.MovedFrom == revision.Date) ? null
+                : changes.Values.LastOrDefault(r => r.MovedFrom is not null && r.Date == revision.Date && r.RunsAs() == revision.OriginalType);
+            var key = (revision.Date, here?.MovedFrom);
+            changes[key] = changes.TryGetValue(key, out var original)
+                ? revision with { MovedFrom = original.MovedFrom, OriginalType = original.OriginalType, OriginalTitle = original.OriginalTitle, OriginalKm = original.OriginalKm }
                 : revision;
         }
 
@@ -629,9 +637,21 @@ public sealed class SavedPlan
         if (Status != SavedPlanStatus.Active)
             throw new DomainException("Only your current plan can change.");
         // A move is undone whole: restoring either end restores both.
-        var moves = Adjustments.Where(r => r.MovedFrom is { } from && (dates.Contains(r.Date) || dates.Contains(from))).ToList();
-        var restore = dates.Concat(moves.Select(m => m.Date)).Concat(moves.Select(m => m.MovedFrom!.Value)).Where(d => d >= today).ToHashSet();
+        var restore = DatesRestoredWith(dates).Where(d => d >= today).ToHashSet();
         Adjustments = [.. Adjustments.Where(r => !restore.Contains(r.Date))];
+    }
+
+    /// <summary>
+    /// These days and every day their moves tie them to. A run that goes back to a day another has moved to since sends that
+    /// one home too, so a restore never loses a run.
+    /// </summary>
+    public IReadOnlyList<DateOnly> DatesRestoredWith(IReadOnlyCollection<DateOnly> dates)
+    {
+        ArgumentNullException.ThrowIfNull(dates);
+        var tied = dates.ToHashSet();
+        while (Adjustments.FirstOrDefault(r => r.MovedFrom is { } from && tied.Contains(r.Date) != tied.Contains(from)) is { MovedFrom: { } origin } move)
+            tied.UnionWith([move.Date, origin]);
+        return [.. tied];
     }
 
     /// <summary>Is this the same race as <paramref name="inputs"/>: the same catalogue race, or the same named race on the same date.</summary>

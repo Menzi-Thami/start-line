@@ -5,7 +5,7 @@ import { completedViaStrava } from '../coaching/strava-completion'
 import { promptWasDismissed, ratingWasDismissed } from '../coaching/rating-dismissal'
 import type { SessionCoach } from '../coaching/useCheckIns'
 import { breakToday, daysBetween } from '../plan/break-math'
-import { wasMatched } from '../plan/plan-math'
+import { runsAs, wasMatched } from '../plan/plan-math'
 
 /** The one thing worth asking about the days gone by. */
 export type CatchUp =
@@ -42,7 +42,7 @@ const isMeaningful = (run: ActivitySummary) => run.kind !== 'Other' && (run.dist
 
 /** A run set for another day waits there, and only leaves its memory here. One put on this day instead is really here. */
 const isElsewhere = (plan: TrainingPlan, session: Session) => !!plan.adjustments?.some(change => change.movedFrom === session.date && change.originalType === session.type)
-  && !plan.adjustments.some(change => change.date === session.date && !!change.movedFrom && change.originalType === session.type)
+  && !plan.adjustments.some(change => change.date === session.date && !!change.movedFrom && runsAs(change) === session.type)
 
 const ownEntries = (coach: SessionCoach) => (coach.entries ?? []).filter(entry => !entry.isAdditional)
 

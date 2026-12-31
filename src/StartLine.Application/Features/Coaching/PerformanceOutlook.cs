@@ -70,6 +70,35 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
 /// <summary>Sets the finish the runner dreams of, or clears it with null. Training stays as it is.</summary>
 public sealed record SetRaceAimCommand(Guid PlanId, TimeSpan? Aim, TimeSpan? TrainFrom = null) : IRequest<RaceAimDto>;
 
+internal static class WorkoutEvidence
+{
+    public static async Task<PrivateOutlookObservation[]> RecentAsync(IApplicationDbContext db, SavedPlan saved, DateOnly today,
+        DateTimeOffset now, bool hasUploads, CancellationToken cancellationToken, double minimumKm = PrivateTrainingOutlook.MinimumResultKm)
+    {
+        var from = today.AddDays(-PrivateTrainingOutlook.EvidenceWindowDays);
+        var results = saved.PilotBenchmarks.Where(b => b.Effort >= PrivateTrainingOutlook.MinimumHardEffort)
+            .Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind)).ToList();
+        List<Activity> uploads = !hasUploads ? [] : await db.Activities.AsNoTracking().Visible(now).Include(a => a.Splits)
+            .Where(a => a.RunnerId == saved.RunnerId && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= today)
+            .OrderByDescending(a => a.LocalDate).ThenBy(a => a.Id).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
+        var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today)
+            .ToListAsync(cancellationToken);
+        if (uploads.Count > 0)
+        {
+            var observed = PrivateObservedTraining.Assess(saved.Inputs.DistanceKm!.Value, today, now,
+                uploads, entries, saved.PilotRecordingFeedback, saved.Prescription!.Sessions);
+            results.AddRange(observed.Results);
+        }
+
+        return results.Where(r => r.Date >= from && r.Date <= today
+            && !entries.Any(c => c.Date == r.Date && (c.Pain != PainLevel.None || c.Ill || c.Cramps))
+            && r.DistanceKm >= minimumKm && r.DistanceKm <= PrivateTrainingOutlook.MaximumRaceKm
+            && r.ElapsedSeconds / r.DistanceKm is >= PrivateTrainingOutlook.MinimumSecondsPerKm and <= PrivateTrainingOutlook.MaximumSecondsPerKm)
+            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Effort).ThenByDescending(r => r.DistanceKm).ThenBy(r => r.Id)
+            .DistinctBy(r => r.Date).Take(3).ToArray();
+    }
+}
+
 public sealed record RaceAimDto(TimeSpan? Aim, TimeSpan? TrainFrom = null);
 
 internal sealed class SetRaceAimValidator : AbstractValidator<SetRaceAimCommand>
@@ -93,7 +122,10 @@ internal sealed class SetRaceAimHandler(IApplicationDbContext db, CurrentRunner 
             var blocked = PersonalCoachRunner.ProtectedDates(saved);
             blocked.UnionWith(await db.SessionCheckIns.AsNoTracking()
                 .Where(c => c.SavedPlanId == saved.Id && c.Date > today).Select(c => c.Date).ToListAsync(cancellationToken));
-            saved.TrainForRaceAim(expected, today, blocked);
+            PrivateOutlookObservation[] evidence = [];
+            if (saved.Prescription is not null && saved.Inputs.RaceDate < today.AddDays(42) && saved.RaceAim <= expected)
+                evidence = await WorkoutEvidence.RecentAsync(db, saved, today, time.GetUtcNow(), true, cancellationToken, 10);
+            saved.TrainForRaceAim(expected, today, blocked, evidence);
             var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
             saved.Prescription!.Validate(baseline, baseline.StartDate);
         }

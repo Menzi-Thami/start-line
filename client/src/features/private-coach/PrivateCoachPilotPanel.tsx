@@ -34,7 +34,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   return <>
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && raceDays > 0 && raceDays < 56 &&
       <p className="field-help">{raceDays < 28 ? 'Training targets are locked in the last four weeks. You can still save a race goal.' :
-        raceDays < 42 ? 'A faster target needs a recent hard result of at least 10 km in your benchmarks.' :
+        raceDays < 42 ? 'A faster target needs a recent hard result of at least 10 km from an upload or a benchmark.' :
           'Less than eight weeks remain. Speed increases are limited to 4 seconds per km.'}</p>}
     <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={raceDays >= 28 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}

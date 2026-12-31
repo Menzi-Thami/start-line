@@ -294,27 +294,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         if (marathon && days <= 21) return (null, "Speed work stays fixed in the final three weeks of your marathon plan.");
         if (access.Today >= race.Date.AddDays(-PrivateCoachPilotRevisionRules.TaperDays))
             return (null, "Paces stay fixed in the final two weeks.");
-        var from = access.Today.AddDays(-PrivateTrainingOutlook.EvidenceWindowDays);
-        var results = access.Saved.PilotBenchmarks.Where(b => b.Effort >= PrivateTrainingOutlook.MinimumHardEffort)
-            .Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind)).ToList();
-        List<Activity> uploads = !hasUploads ? [] : await db.Activities.AsNoTracking().Visible(access.Now).Include(a => a.Splits)
-            .Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today)
-            .OrderByDescending(a => a.LocalDate).ThenBy(a => a.Id).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
-        var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id && c.Date >= from && c.Date <= access.Today)
-            .ToListAsync(cancellationToken);
-        if (uploads.Count > 0)
-        {
-            var observed = PrivateObservedTraining.Assess(access.Saved.Inputs.DistanceKm!.Value, access.Today, access.Now,
-                uploads, entries, access.Saved.PilotRecordingFeedback, plan.Sessions);
-            results.AddRange(observed.Results);
-        }
-
-        var recent = results.Where(r => r.Date >= from && r.Date <= access.Today
-            && !entries.Any(c => c.Date == r.Date && c.Pain != PainLevel.None)
-            && r.DistanceKm >= PrivateTrainingOutlook.MinimumResultKm && r.DistanceKm <= PrivateTrainingOutlook.MaximumRaceKm
-            && r.ElapsedSeconds / r.DistanceKm is >= PrivateTrainingOutlook.MinimumSecondsPerKm and <= PrivateTrainingOutlook.MaximumSecondsPerKm)
-            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Effort).ThenByDescending(r => r.DistanceKm).ThenBy(r => r.Id)
-            .DistinctBy(r => r.Date).Take(3).ToArray();
+        var recent = await WorkoutEvidence.RecentAsync(db, access.Saved, access.Today, access.Now, hasUploads, cancellationToken);
         if (recent.Length == 0)
             return (null, "Upload a recent hard run or add a timed result to review speed work. Synced runs only inform your outlook.");
         var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);

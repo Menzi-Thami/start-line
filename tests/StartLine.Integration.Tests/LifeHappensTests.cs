@@ -148,4 +148,25 @@ public sealed class LifeHappensTests
         (await client.DeleteAsync(Url($"{url}/check-ins/2026-11-02/Easy"))).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await Json(await Restore())).GetProperty("plan").GetRawText().ShouldBe(original);
     }
+
+    [Fact]
+    public async Task A_move_restored_after_the_first_day_has_passed_puts_the_run_back_on_it()
+    {
+        await using var factory = new StartLineApiFactory();
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 11, 2, 5, 0, 0, TimeSpan.Zero));
+        var client = factory.CreateClient().As(Guid.NewGuid().ToString());
+        await Json(await client.PutAsJsonAsync(Url("/api/v1/me"), new { displayName = "Synthetic runner", timeZone = "Africa/Johannesburg", units = "Kilometres", weeklyEmails = false, acceptPrivacyNotice = true }));
+        var saved = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/plans"), new { plan = new { raceName = "Flexible 10K", distanceKm = 10, raceDate = "2026-12-20", goalTime = "00:52:00", runDays = new[] { "Tuesday", "Thursday", "Sunday" }, longRunDay = "Sunday", currentWeeklyKm = 30, planFrom = "2026-10-19", version = 2 } }));
+        var url = $"/api/v1/me/plans/{saved.GetProperty("id").GetGuid()}";
+        static List<(string?, string?, double)> Runs(JsonElement plan) => [.. Sessions(plan).Select(s => (s.GetProperty("date").GetString(), s.GetProperty("type").GetString(), s.GetProperty("distanceKm").GetDouble()))];
+        var original = Runs((await Json(await client.GetAsync(Url(url)))).GetProperty("plan"));
+
+        // Tuesday's run moves to Friday. On Thursday the runner takes that back.
+        var change = new { situation = "MoveRun", date = "2026-11-03", moveTo = "2026-11-06" };
+        var preview = await Json(await client.PostAsJsonAsync(Url($"{url}/life-happens/preview"), change));
+        await Json(await client.PostAsJsonAsync(Url($"{url}/life-happens/apply"), new { change, token = preview.GetProperty("token").GetString() }));
+        factory.Time.SetUtcNow(new DateTimeOffset(2026, 11, 5, 5, 0, 0, TimeSpan.Zero));
+        await Json(await client.PostAsJsonAsync(Url($"{url}/adjustments/restore"), new { dates = new[] { "2026-11-06" } }));
+        Runs((await Json(await client.GetAsync(Url(url)))).GetProperty("plan")).ShouldBe(original);
+    }
 }

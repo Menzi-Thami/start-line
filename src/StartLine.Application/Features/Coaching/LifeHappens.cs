@@ -109,7 +109,7 @@ internal sealed class RestoreSessionsHandler(IApplicationDbContext db, CurrentRu
         if (movedTo.Count > 0 && (await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && restoredDates.Contains(c.Date))
             .Select(c => new { c.Date, c.SessionType }).ToListAsync(cancellationToken)).Any(c => movedTo.Contains((c.Date, (SessionType?)c.SessionType))))
             throw new ConflictException("moved_run_logged", "You've already logged that run on its new day. Remove its entry first.");
-        // Nor one done on yet another day: putting back the day it came from while its move stays would plan it twice.
+        // Nor one done on yet another day: its entry says where it had been moved to.
         if (saved.RanElsewhere.Any(done => done.Written >= today && restoredDates.Contains(done.Written) && (done.Planned < today || !restoredDates.Contains(done.Planned))
             && saved.Adjustments.Any(r => r.MovedFrom == done.Written && r.Date == done.Planned)))
             throw new ConflictException("moved_run_logged", "You've already logged that run on another day. Remove its entry first.");

@@ -41,6 +41,7 @@ public static class WeeklyPlanner
         var rationale = new List<string>();
         var edits = new List<SessionEdit>();
         LongRunFormat? format = null;
+        var repeat = week.Select(s => RepeatProgression.Suggest(evidence, assessment, s)).FirstOrDefault(edit => edit != null);
 
         if (assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained)
         {
@@ -54,10 +55,16 @@ public static class WeeklyPlanner
                 edits.Add(new SessionEdit(quality.Id, quality, easy.Sessions.Single(s => s.Id == quality.Id), "Pain or fatigue: this quality session becomes easy."));
             }
 
+            if (!strong && repeat is not null) edits.Add(repeat);
             var lighter = PrescriptionRevision.Apply(evidence.Plan, new CoachChange(CoachChangeKind.LighterWeek, evidence.ForWeek, PersonalCoach.LightestWeek), evidence.Today, evidence.ProtectedDates);
             foreach (var session in week.Where(s => edits.All(e => e.SessionId != s.Id)))
                 if (lighter.Sessions.Single(s => s.Id == session.Id) is var shorter && !PrescriptionRevision.Same(session, shorter))
                     edits.Add(new SessionEdit(session.Id, session, shorter, "Easy and long running 15% shorter while you recover."));
+        }
+        else if (repeat is not null)
+        {
+            edits.Add(repeat);
+            rationale.Add(repeat.Reason);
         }
         else if (Benchmark(evidence, assessment, limits, week) is { } benchmark)
         {

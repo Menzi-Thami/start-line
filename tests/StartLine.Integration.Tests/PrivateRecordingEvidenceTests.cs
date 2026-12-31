@@ -17,13 +17,13 @@ public partial class PrivateCoachPilotTests
         client.PostAsJsonAsync(Url(Pilot + "/recording-feedback"), new { activityId = id, hardEffort = hard, effort });
 
     private static async Task<Activity> Recording(PilotFactory factory, Runner owner, int daysAgo = 1, bool race = false,
-        bool upload = false, bool expired = false, bool mixed = false)
+        bool upload = false, bool expired = false, bool mixed = false, bool garmin = false)
     {
         var now = factory.Time.GetUtcNow(); var date = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-daysAgo);
         ActivitySample[] samples = [.. Enumerable.Range(0, 1501).Select(s => new ActivitySample(TimeSpan.FromSeconds(s), s * 5000d / 1500))];
         var run = Activity.Record(owner.RunnerId, new(date.ToDateTime(new(6, 0), DateTimeKind.Utc), ActivityKind.Run, samples, DeviceTotals.None), date,
             mixed ? [new("Synthetic QA", SessionType.Intervals, "Synthetic intervals", 5, 290, 310, Shape: WorkShape.Reps)] : [],
-            upload ? ActivityOrigin.Upload : ActivityOrigin.Strava(Random.Shared.NextInt64(1, long.MaxValue), expired ? now.AddDays(-7) : now, false, race));
+            upload ? ActivityOrigin.Upload with { RecordedOnGarmin = garmin } : ActivityOrigin.Strava(Random.Shared.NextInt64(1, long.MaxValue), expired ? now.AddDays(-7) : now, false, race));
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
         if (!upload && !await db.ProviderConnections.AnyAsync(c => c.RunnerId == owner.RunnerId))
@@ -124,14 +124,17 @@ public partial class PrivateCoachPilotTests
         (await Classify(owner.Client, run.Id)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
-    [Fact]
-    public async Task Fitness_review_uses_uploads_only_and_rechecks_evidence_before_saving()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fitness_review_uses_uploads_only_and_rechecks_evidence_before_saving(bool garmin)
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
         await Recording(factory, owner, race: true);
         var synced = await Context(owner.Client);
         (synced.TryGetProperty("paceReview", out var review) && review.ValueKind == JsonValueKind.Object).ShouldBeFalse();
-        var run = await Recording(factory, owner, daysAgo: 2, upload: true);
+        synced.GetProperty("paceReviewNote").GetString()!.ShouldContain("Recent Strava efforts");
+        var run = await Recording(factory, owner, daysAgo: 2, upload: true, garmin: garmin);
         await Json(await Classify(owner.Client, run.Id));
         var request = (await Context(owner.Client)).GetProperty("paceReview");
         request.GetProperty("benchmarkId").GetGuid().ShouldBe(run.Id);

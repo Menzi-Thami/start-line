@@ -295,6 +295,13 @@ public static class WeeklyProposalRules
             if (now.Type == SessionType.Strength) throw new DomainException("The weekly coach doesn't change gym sessions.");
             if (edit.After.Type is SessionType.Strength or SessionType.Race || !edit.After.Steps.All(Finite))
                 throw new DomainException("A run must stay a run, with finite distances and paces.");
+            // Less rest is more intense even if the distance falls and work minutes stay identical.
+            if (WeeklySpeed.Eligible(now) && now.Steps is [_, { Kind: StepKind.Repeat } beforeSet, _]
+                && edit.After.Steps is [_, { Kind: StepKind.Repeat } afterSet, _]
+                && (afterSet.Times > beforeSet.Times || (afterSet.Steps is [.., { Kind: StepKind.Recover } newRest]
+                    && beforeSet.Steps is [.., { Kind: StepKind.Recover } oldRest] && newRest.DurationSeconds < oldRest.DurationSeconds))
+                && (noIncrease || proposal.Edits.Count != 1))
+                throw new DomainException("More reps or shorter rests need a recovered week without other changes.");
             if (WeeklySpeed.Eligible(now) && now.DistanceKm == edit.After.DistanceKm
                 && !edit.After.IsTimeTrial && (noIncrease || proposal.Edits.Count != 1))
                 throw new DomainException("Speed changes need a recovered week without other edits.");

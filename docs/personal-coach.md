@@ -129,6 +129,15 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   format (easy, progression, marathon-pace blocks, fast finish, dress rehearsal about three weeks out). Never two quality
   long runs on consecutive weekends, never more volume and more intensity together, nothing added in the last 21 days or
   when evidence is missing.
+- **Repeat sets**. The weekly rules compare matching interval or threshold work in the previous two Garmin reviews.
+  A measured fade or shortfall can extend timed recoveries by up to 30 seconds (four minutes maximum). Repeated misses
+  or strained recovery can also remove one repetition. Pain and illness keep the existing easy replacement.
+  Two progressing weeks with complete, repeatable sets can earn one extra short rep in sets of eight or more,
+  or 15 seconds less rest when the watch supports it. Never both. The planned distance cannot increase, at least
+  1 km of distance-based cool-down remains when shortened, and added intensity stops inside six weeks.
+  Only a warm-up, one matching repeat block and a cool-down qualify. No automatic acceptance or rescheduling.
+  A measured proposal takes priority over the optional advisor. Direct Garmin files already enter pace review as
+  uploads after a successful weekly import. Cached Strava evidence can show a temporary comparison only.
 - **Goal outlook**: the saved goal, an estimated range, confidence and a test pace stay separate. A test pace is a
   workout; nothing rewrites the goal. Missing qualifying sessions (a 10 km trial and a 24 km marathon-pace long run before
   the assessment deadline, 28 days before the race) are listed as gaps.

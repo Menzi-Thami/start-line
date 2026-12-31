@@ -181,6 +181,22 @@ public class PrivateCoachPilotRevisionTests
     }
 
     [Fact]
+    public void A_future_time_trial_keeps_its_original_work_even_in_an_interval_zone()
+    {
+        var before = Prescription();
+        var trial = before.Sessions.Single(s => s.Date == Today.AddDays(1)) with
+        {
+            TimeTrial = true,
+            Type = SessionType.Intervals,
+            Steps = [Step(5, PaceZone.Interval)]
+        };
+        before = before with { Sessions = [.. before.Sessions.Select(s => s.Id == trial.Id ? trial : s)] };
+        var after = PrivateCoachPilotRevisionRules.Propose(before, before, PilotChangeKind.CalibratePaces, Today, Unprotected, paceShiftSeconds: 8);
+        PrescriptionRevision.Same(trial, after.Sessions.Single(s => s.Id == trial.Id)).ShouldBeTrue();
+        after.Sessions.Single(s => s.Date == Today.AddDays(7)).Steps[0].FastestSecondsPerKm.ShouldBe(352);
+    }
+
+    [Fact]
     public void Calibrating_duration_repetitions_keeps_their_seconds_and_repeat_count_fixed()
     {
         var before = Prescription();

@@ -16,6 +16,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   planId: string | null; today: string; units: Units; controls?: boolean; evidenceKey?: string; onManageEvidence?: () => void; onPlanChanged?: (plan: TrainingPlan) => void
 }) {
   const pilot = usePrivateCoachPilot(planId, evidenceKey)
+  const [paceNotice, setPaceNotice] = useState<{ planId: string; revision?: string } | null>(null)
   const [resultsRequest, setResultsRequest] = useState(0)
   const [proposal, setProposal] = useState(pendingPilotProposal)
   const [proposalNotice, setProposalNotice] = useState<string | null>(null)
@@ -32,15 +33,18 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   return <>
     <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={Date.parse(data.plan.race.date) - Date.parse(today) >= 28 * 86400000 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
+    {paceNotice?.planId === data.planId && paceNotice.revision === data.revisions[0]?.id &&
+      <p role="status">Speed work updated. Your race target and easy paces stayed the same.</p>}
     {data.paceReviewNote && <FitnessReview key={JSON.stringify([data.planId, data.plan.goalTime, data.paceReview, data.revisions[0]?.id])}
-      data={data} pilot={pilot} units={units} onPlanChanged={onPlanChanged} />}
+      data={data} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onSaved={next => setPaceNotice({ planId: next.planId, revision: next.revisions[0]?.id })} />}
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
   </>
 }
 
-function FitnessReview({ data, pilot, units, onPlanChanged }: {
+function FitnessReview({ data, pilot, units, onPlanChanged, onSaved }: {
+  onSaved: (next: PrivateCoachPilot) => void
   data: PrivateCoachPilot; pilot: Pilot; units: Units; onPlanChanged?: (plan: TrainingPlan) => void
 }) {
   const [preview, setPreview] = useState<PrivatePilotPreview | null>(null)
@@ -58,6 +62,7 @@ function FitnessReview({ data, pilot, units, onPlanChanged }: {
       } else {
         const saved = await pilot.run((token, signal) => api.me.privateCoachPilot.apply(token, preview.token, signal))
         if (!saved.applied || !pilot.replace(saved.context)) throw new Error('Refresh your plan to check the latest paces.')
+        onSaved(saved.context)
         onPlanChanged?.(saved.context.plan)
       }
     } catch (reason) {

@@ -35,7 +35,7 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && raceDays > 0 && raceDays < 56 &&
       <p className="field-help">{raceDays < 28 ? 'Training targets are locked in the last four weeks. You can still save a race goal.' :
         raceDays < 42 ? 'A faster target needs a recent hard result of at least 10 km from an upload or a benchmark.' :
-          'Less than eight weeks remain. Speed increases are limited to 4 seconds per km.'}</p>}
+          'Less than eight weeks remain. Without a time trial, speed work reviews go at most 4 seconds per km faster.'}</p>}
     <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={raceDays >= 28 ? refreshTraining : undefined} key={`outlook-${data.planId}`} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
     {paceNotice?.planId === data.planId && paceNotice.revision === data.revisions[0]?.id &&
@@ -68,6 +68,7 @@ function FitnessReview({ data, pilot, units, onPlanChanged, onSaved }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const request = data.paceReview
+  const marathon = Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1
   const shift = request?.paceShiftSeconds ?? 0
   const submit = async () => {
     if (!request || busy) return
@@ -92,8 +93,9 @@ function FitnessReview({ data, pilot, units, onPlanChanged, onSaved }: {
     <p>{data.paceReviewNote}</p>
     {request && <p>Tempo and intervals · {Math.abs(shift)} seconds per km {shift > 0 ? 'faster' : 'slower'}.</p>}
     <details>
-      <summary>How your target affects each run</summary>
-      <p>Your marathon target guides race pace, tempo and intervals. Changing the target alone can shift speed work by up to 8 seconds per km from the original plan. Speed work stays fixed for the final three weeks.</p>
+      <summary>{marathon ? 'How your target affects each run' : 'How your paces are set'}</summary>
+      <p>{marathon ? 'Your marathon target sets race pace and guides tempo and intervals. A new target alone moves tempo and intervals by up to 8 seconds per km from the original plan. A time trial or race can take them further.' :
+        'Tempo and intervals follow up to three recent hard runs.'}</p>
       <p>Easy, recovery and steady long-run paces stay the same. Time trials, logged runs, gym and the last two weeks are protected.</p>
       <ul>{data.plan.paces.map(p => <li key={p.zone}>{p.zone === 'LongRun' ? 'Long run' : p.zone} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
     </details>

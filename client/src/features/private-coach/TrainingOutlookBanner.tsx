@@ -1,6 +1,6 @@
 import { TrainingChange } from './TrainingChange'
 import { trainingChanges, type Update } from './training-changes'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api, ApiError } from '../../lib/api-client'
 import { type Units, formatDistance, formatPace, formatPaceRange, formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
@@ -111,8 +111,10 @@ export function RaceAim({ privatePlan, displayUnits, standard, onTrain, marathon
   const secs = draft % 60
 
   const generation = useRef(0)
-  const [proposal, setProposal] = useState<{ draft: number; current?: TrainingPlan; from: number; id: string; result: RaceAimPreview } | null>(null)
-  const proposed = proposal?.draft === draft && proposal.current === privatePlan && proposal.from === trainingSeconds && proposal.id === planId ? proposal.result : null
+  const [proposal, setProposal] = useState<{ draft: number; current?: string; from: number; id: string; result: RaceAimPreview } | null>(null)
+  // The plan is fetched again every minute. Only a plan that really changed makes the preview out of date.
+  const current = useMemo(() => JSON.stringify(privatePlan), [privatePlan])
+  const proposed = proposal?.draft === draft && proposal.current === current && proposal.from === trainingSeconds && proposal.id === planId ? proposal.result : null
   const changes = proposed && privatePlan ? trainingChanges(privatePlan, proposed.plan, displayUnits ?? 'km').changed : []
   const previewPanel = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -166,7 +168,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, onTrain, marathon
         if (attempt !== generation.current) return
         if (!result?.stamp?.trim() || !result.plan?.weeks || !Array.isArray(result.notes) || parseTimeSpan(result.plan.goalTime) !== value - 1)
           throw new Error('Could not verify the new target. Preview training again.')
-        setProposal({ draft: value, current: privatePlan, from: trainingSeconds, id: planId, result })
+        setProposal({ draft: value, current, from: trainingSeconds, id: planId, result })
         return
       }
       const pending = train && value != null && privatePlan ? { previous: trainingSeconds, target: value - 1 } : null
@@ -229,7 +231,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, onTrain, marathon
         </div>
         {faster && daysLeft < 42 && <p role="status">{daysLeft < 28 ? 'Faster training targets are locked for the last four weeks. You can save the race goal separately.' : 'With four to six weeks left, your weekly coach must support a faster target.'}</p>}
         <p aria-live="polite">Finish under {formatDuration(draft)}</p>
-        <p aria-live="polite">{!estimate ? 'No current estimate to compare with this time.' : ambitious ? 'This is faster than your estimated range. You can still choose it.' : draft - 1 > (estimate.upperSeconds ?? 0) ? 'This gives you more time than your current estimate.' : 'This falls within your estimated range.'}</p>
+        {estimate && <p aria-live="polite">{ambitious ? 'This is faster than your estimated range. You can still choose it.' : draft - 1 > (estimate.upperSeconds ?? 0) ? 'This gives you more time than your current estimate.' : 'This falls within your estimated range.'}</p>}
         {(ambitious || reviewSlower) && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
           <button className="link-button" type="button" disabled={busy} onClick={() => { resetPreview(); setDraft(suggested) }}>Use suggested time from your runs · {formatDuration(suggested - 1)}</button>}
         {standard ? preview?.proposed && <>

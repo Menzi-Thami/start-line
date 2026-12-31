@@ -225,6 +225,8 @@ export interface PersonalCoachSuggestion {
   summary: string
   status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
   proposal?: WeeklyProposal | null
+  /** Every run a new marathon target would change. */
+  edits?: SessionEdit[]
   /** Edited sessions already downloaded to the watch as they are now. */
   onWatch?: string[]
 }

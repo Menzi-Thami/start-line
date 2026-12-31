@@ -167,4 +167,111 @@ public class GoalTrainingTests
         foreach (var kept in new[] { 0, 1, 3, 5, 6 }) PrescriptionRevision.Same(after.Sessions[kept], plan.Sessions[kept]).ShouldBeTrue();
         after.Paces.Single(p => p.Zone == PaceZone.Race).FastestSecondsPerKm.ShouldBe(341);
     }
+
+    [Fact]
+    public void The_last_two_weeks_stay_and_only_race_day_moves_in_them()
+    {
+        var plan = Plan();
+        plan = plan with { Sessions = [.. plan.Sessions, Session(45, SessionType.Tempo, "Tempo", Step(6, PaceZone.Tempo, 320, 330)), Session(49, SessionType.Tempo, "Race pace", Step(5, PaceZone.Race, 341, 346)),
+            Session(40, SessionType.Tempo, "Tempo", Step(6, PaceZone.Tempo, 320, 330))] };
+        var saved = Saved(plan);
+        Train(saved, new(3, 45, 0));
+        PrescriptionRevision.Same(saved.Prescription!.Sessions[7], plan.Sessions[7]).ShouldBeTrue();
+        PrescriptionRevision.Same(saved.Prescription.Sessions[8], plan.Sessions[8]).ShouldBeTrue();
+        Fast(saved, 9).ShouldBe(312);
+        Fast(saved, 6, 1).ShouldBe(319);
+        Train(saved, Four);
+        saved.Prescription.Sessions.Zip(plan.Sessions).ShouldAllBe(p => PrescriptionRevision.Same(p.First, p.Second));
+    }
+
+    /// <summary>The plan as the old release left it: race pace at the new target everywhere it could reach, tempo as written.</summary>
+    private static PrivatePrescription TheOldWay(PrivatePrescription plan, double pace, int skipped = -1)
+    {
+        PrivateStep At(PrivateStep s) => s.Kind == StepKind.Repeat ? s with { Steps = [.. s.Steps.Select(At)] }
+            : s.Zone == PaceZone.Race ? s with { FastestSecondsPerKm = pace, SlowestSecondsPerKm = pace + 5, Effort = "marathon pace" } : s;
+        return plan with
+        {
+            Paces = [.. plan.Paces.Select(p => p.Zone == PaceZone.Race ? new PrivatePace(PaceZone.Race, pace, pace + 5) : p)],
+            Sessions = [.. plan.Sessions.Select((s, i) => s.IsTimeTrial || i == skipped ? s : s with { Steps = [.. s.Steps.Select(At)] })],
+        };
+    }
+
+    [Fact]
+    public void A_target_changed_before_moves_were_kept_does_not_slow_tempo_on_the_way_back()
+    {
+        var quick = Plan();
+        quick = quick with
+        {
+            Paces = [.. quick.Paces.Select(p => p.Zone == PaceZone.Tempo ? new PrivatePace(PaceZone.Tempo, 310, 320) : p)],
+        };
+        var saved = SavedPlan.CreatePrivate(Guid.NewGuid(), "Marathon", Saved().Inputs.WithGoal(new(3, 45, 0)), TheOldWay(quick, 319));
+        Train(saved, Four);
+        Fast(saved, 3, 1).ShouldBe(341);
+        saved.GoalTraining!.Speed.ShouldBe(0);
+        saved.Prescription!.Paces.Single(p => p.Zone == PaceZone.Tempo).FastestSecondsPerKm.ShouldBe(310);
+    }
+
+    [Fact]
+    public void An_older_change_that_kept_the_first_paces_says_what_the_plan_was_written_for()
+    {
+        var written = Plan();
+        // The old target reached everything but the long run, which the runner had moved.
+        var plan = TheOldWay(written, 319, skipped: 3);
+        PrescriptionChange[] changes = [new(Today.AddDays(-7), default, CoachChangeKind.MarathonGoal, "", [], written.Paces)];
+        var start = GoalTraining.Recover(plan, 13500, changes, null).ShouldNotBeNull();
+        var on = GoalTraining.Change(plan, start, 13500, 13200, Today, Nothing).Plan;
+        on.Sessions[3].Steps[1].FastestSecondsPerKm.ShouldBe(312);
+        on.Sessions[6].Steps[1].FastestSecondsPerKm.ShouldBe(312);
+        on.Sessions[4].Steps[0].FastestSecondsPerKm.ShouldBe(282);
+        var back = GoalTraining.Change(plan, start, 13500, 14400, Today, Nothing).Plan;
+        back.Sessions[3].Steps[1].FastestSecondsPerKm.ShouldBe(341);
+        back.Sessions[4].Steps[0].FastestSecondsPerKm.ShouldBe(290);
+        PrivateCoachPilotRevisionRules.SamePaces(back.Paces, written.Paces).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Race_pace_the_old_weekly_coach_moved_is_set_by_the_new_target_not_added_to()
+    {
+        var written = Plan();
+        var plan = TheOldWay(written, 333);
+        var start = GoalTraining.Recover(plan, 14400, [new(Today.AddDays(-7), default, CoachChangeKind.Paces, "", [], written.Paces)], null);
+        GoalTraining.Change(plan, start, 14400, 13800, Today, Nothing).Plan.Sessions[3].Steps[1].FastestSecondsPerKm.ShouldBe(327);
+        // Now it leaves race pace alone, so there's nothing to recover.
+        GoalTraining.Recover(written, 14400, [new(Today.AddDays(-7), default, CoachChangeKind.Paces, "", [], written.Paces)], written).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_long_run_the_coach_rewrote_after_the_target_changed_moves_once_not_twice()
+    {
+        var plan = Plan();
+        plan = plan with { Sessions = [.. plan.Sessions, Session(12, SessionType.LongRun, "Long run", Step(24, PaceZone.LongRun, 400, 430)), Session(13, SessionType.LongRunRacePace, "Long run", Step(18, PaceZone.LongRun, 400, 430), Step(6, PaceZone.Race, 341, 346))] };
+        var saved = Saved(plan);
+        Train(saved, new(3, 45, 0), [Today.AddDays(12), Today.AddDays(13)]);
+        // An easy long run has nothing to catch up on.
+        saved.GoalTraining!.Behind.ShouldHaveSingleItem().SessionId.ShouldBe(plan.Sessions[8].Id);
+        var now = saved.Prescription!;
+        var blocks = WeeklyOperations.AsLongRun(now.Sessions[8], LongRunFormat.MarathonPaceBlocks, now.Paces);
+        saved.ReviseByCoach(now with { Sessions = [.. now.Sessions.Select(s => s.Id == blocks.Id ? blocks : s)] },
+            new(Today, default, CoachChangeKind.MarathonBlock, "", [now.Sessions[8]], now.Paces), Today);
+        saved.GoalTraining.Behind.ShouldBeEmpty();
+        Train(saved, new(3, 40, 0));
+        saved.Prescription!.Sessions[8].Steps[1].Steps[0].FastestSecondsPerKm.ShouldBe(312);
+    }
+
+    [Theory]
+    [InlineData(3, 45, 334, "steady, no quicker than 5:34/km")]
+    [InlineData(4, 20, 384, "steady, no quicker than 6:24/km")]
+    public void A_steady_finish_follows_race_pace_and_its_words_follow_it(int hours, int minutes, double fastest, string words)
+    {
+        var plan = Plan();
+        var progression = WeeklyOperations.AsLongRun(Session(12, SessionType.LongRun, "Long run", Step(24, PaceZone.LongRun, 400, 430)), LongRunFormat.Progression, plan.Paces);
+        plan = plan with { Sessions = [.. plan.Sessions, progression] };
+        var saved = Saved(plan);
+        Train(saved, new(hours, minutes, 0));
+        var finish = saved.Prescription!.Sessions[7].Steps[1];
+        (finish.FastestSecondsPerKm, finish.Effort).ShouldBe((fastest, words));
+        PrivateCoachPilotRevisionRules.Propose(saved.Prescription, saved.WrittenForPilot(), PilotChangeKind.CalibratePaces, Today, Nothing, paceShiftSeconds: 2).Sessions[7].Steps[1].ShouldBe(finish);
+        Train(saved, Four);
+        PrescriptionRevision.Same(saved.Prescription.Sessions[7], progression).ShouldBeTrue();
+    }
 }

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { PersonalCoach } from '../../lib/types'
+import type { PersonalCoach, PrivateSession } from '../../lib/types'
 import { ApiError } from '../../lib/api-client'
 import { PersonalCoachCard } from './PersonalCoachCard'
 
@@ -51,6 +51,15 @@ describe('PersonalCoachCard', () => {
     await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('2026-10-12', false))
     fireEvent.click(screen.getByRole('button', { name: 'Accept change' }))
     await waitFor(() => expect(onAnswer).toHaveBeenCalledWith('2026-10-12', true))
+  })
+
+  it('lists every run a new marathon target would change before the runner accepts', () => {
+    const run = (pace: number): PrivateSession => ({ id: 'tempo', date: '2026-10-22', type: 'Tempo', title: 'Tempo', targetRpe: 6,
+      steps: [{ kind: 'Run', distanceKm: 6, durationSeconds: null, zone: 'Tempo', fastestSecondsPerKm: pace, slowestSecondsPerKm: pace + 10, effort: null, times: 1, steps: [] }] })
+    const suggestion = { weekStart: '2026-10-12', forWeek: '2026-10-19', kind: 'MarathonGoal' as const, summary: 'Train for 3:55.', status: 'Pending' as const,
+      edits: [{ sessionId: 'tempo', before: run(320), after: run(316), reason: '' }] }
+    render(<PersonalCoachCard coach={{ ...coach(), changes: [], suggestion }} onAnswer={vi.fn()} />)
+    expect(screen.getByText('What changes (1)').closest('details')).toHaveTextContent('5:16')
   })
 
   it('says what happened to an answered or lapsed suggestion, and when saving fails', async () => {

@@ -199,7 +199,21 @@ public sealed class SavedPlan
     /// <summary>The plan as a new target would have it. Nothing changes here.</summary>
     public GoalChange PreviewGoal(int goalSeconds, DateOnly today, IReadOnlySet<DateOnly> blocked) => GoalTraining.Change(
         Prescription ?? throw new DomainException("Only a private marathon plan can train for a new target."),
-        GoalTraining, (int)Inputs.GoalTime.TotalSeconds, goalSeconds, today, blocked);
+        GoalTraining ?? GoalTraining.Recover(Prescription, CurrentGoal, PrescriptionChanges, PilotWrittenPrescription), CurrentGoal, goalSeconds, today, blocked,
+        GoalTraining is null && GoalTraining.ChangedTheOldWay(Prescription, CurrentGoal));
+
+    private int CurrentGoal => (int)Inputs.GoalTime.TotalSeconds;
+
+    /// <summary>A session rewritten from the plan's paces of today has caught up with the target, so nothing is left behind on it.</summary>
+    private List<SessionPaceShift> CatchUp(PrivatePrescription revised)
+    {
+        if (GoalTraining is not { Behind.Count: > 0 } training) return [];
+        var was = Prescription!.Sessions.ToDictionary(s => s.Id);
+        var now = revised.Sessions.ToDictionary(s => s.Id);
+        var rebuilt = training.Behind.Where(b => !PrescriptionRevision.SameWorkPaces(was[b.SessionId], now[b.SessionId])).ToList();
+        if (rebuilt.Count > 0) GoalTraining = training with { Behind = [.. training.Behind.Except(rebuilt)] };
+        return rebuilt;
+    }
 
     private GoalChange TrainFor(int goalSeconds, DateOnly today, IReadOnlySet<DateOnly> blocked)
     {
@@ -441,6 +455,8 @@ public sealed class SavedPlan
         ArgumentNullException.ThrowIfNull(change);
         EnsureCoachMayChange(change.WeekStart);
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription!, revised, today);
+        // A pace change moves every run from where it stands. Anything else writes the run afresh.
+        if (change.Kind != Coaching.CoachChangeKind.Paces) CatchUp(revised);
         Prescription = revised;
         PrescriptionChanges = [.. PrescriptionChanges, change];
     }
@@ -463,6 +479,7 @@ public sealed class SavedPlan
             [.. Prescription.Sessions.Where(s => ids.Contains(s.Id))], Prescription.Paces)
         {
             After = [.. revised.Sessions.Where(s => ids.Contains(s.Id))],
+            Behind = CatchUp(revised) is { Count: > 0 } behind ? behind : null,
         }];
         Prescription = revised;
     }
@@ -498,6 +515,7 @@ public sealed class SavedPlan
         var restored = Prescription with { Sessions = [.. Prescription.Sessions.Select(s => before.GetValueOrDefault(s.Id) ?? s)] };
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, restored, today);
         Prescription = restored;
+        if (change.Behind is { } left && GoalTraining is { } training) GoalTraining = training with { Behind = [.. training.Behind, .. left] };
         PrescriptionChanges = [.. PrescriptionChanges.Select((c, i) => i == index ? c with { UndoneAt = now } : c)];
     }
 

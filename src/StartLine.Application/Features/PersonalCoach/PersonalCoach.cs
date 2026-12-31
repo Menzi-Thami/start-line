@@ -157,8 +157,10 @@ internal sealed partial class PersonalCoachRunner(
             var previous = await db.PersonalCoachWeeks.AsNoTracking()
                 .Where(w => w.RunnerId == runnerId && w.SavedPlanId == saved.Id && w.WeekStart == week.AddDays(-7) && w.Status == PersonalCoachWeekStatus.Done)
                 .Select(w => w.Review).SingleOrDefaultAsync(cancellationToken);
-            var feedback = (await FeedbackAsync(history, week, sunday, cancellationToken))
-                .Select(f => new PersonalFeedback(f.Date, f.Effort, f.Pain, f.SessionType)).ToList();
+            var feedback = await FeedbackAsync(history, week, sunday, cancellationToken);
+            var notHard = saved.PilotRecordingFeedback.Where(f => !f.HardEffort).Select(f => f.ActivityId).ToList();
+            var trainingOnly = notHard.Count == 0 ? [] : await db.Activities.AsNoTracking()
+                .Where(a => a.RunnerId == runnerId && a.LocalDate >= week && a.LocalDate <= sunday && notHard.Contains(a.Id)).Select(a => a.LocalDate).ToListAsync(cancellationToken);
             var race = saved.Prescription.Sessions.Single(s => s.Type == SessionType.Race);
             var limits = PersonalCoachLimits.FromMaxHeartRate(runner.MaxHeartRate ?? settings.MaxHeartRate ?? DefaultMaxHeartRate);
             review = Domain.Coaching.PersonalCoach.Review(new PersonalWeekInput(week, today, race.Date, saved.Prescription,
@@ -167,6 +169,7 @@ internal sealed partial class PersonalCoachRunner(
                 RaceKm = race.DistanceKm,
                 Goal = saved.Inputs.GoalTime,
                 Feedback = feedback,
+                TrainingOnlyDays = trainingOnly.ToHashSet(),
                 PastSessions = history.Sessions(week.AddDays(-28), sunday),
                 PlanChanged = history.ChangedBetween(week, sunday),
             });
@@ -214,6 +217,8 @@ internal sealed partial class PersonalCoachRunner(
                     }
                 }
             }
+            // Worked out for this target. A new one moves the same paces, so it can't be accepted on top of that.
+            if (review.Change.Kind == CoachChangeKind.Paces) review = review with { Change = review.Change with { GoalSeconds = (int)saved.Inputs.GoalTime.TotalSeconds } };
             claim.Complete(saved.Id, review, now);
             await db.SaveChangesAsync(cancellationToken);
             LogReviewed(logger, week, review.Verdict, review.Change.Kind);
@@ -397,6 +402,8 @@ internal sealed partial class PersonalCoachRunner(
                 Soreness = c.Soreness,
                 Ill = c.Ill,
                 Cramps = c.Cramps,
+                Niggle = c.Pain == PainLevel.Niggle,
+                NotAsPlanned = c.Status != CheckInStatus.Done,
             })];
     }
 
@@ -501,6 +508,9 @@ public sealed record PersonalCoachSuggestionDto(DateOnly WeekStart, DateOnly For
     /// <summary>The full weekly recommendation, with every session before and after, when the change is a weekly plan.</summary>
     public WeeklyProposal? Proposal { get; init; }
 
+    /// <summary>Every run a new marathon target would change, before and after.</summary>
+    public IReadOnlyList<SessionEdit> Edits { get; init; } = [];
+
     /// <summary>Edited sessions already downloaded to the watch as they are now: accepting makes that copy out of date.</summary>
     public IReadOnlyList<Guid> OnWatch { get; init; } = [];
 }
@@ -512,6 +522,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
     : IRequestHandler<GetPersonalCoachQuery, PersonalCoachDto>
 {
     internal const string FeedbackChangedMessage = "Your effort or pain feedback no longer supports faster paces. Keep your current paces and review the next coach suggestion.";
+    internal const string TargetChangedMessage = "Your target changed since this suggestion, and your paces with it. Keep your current plan; the next review will look again.";
     internal const string WeeklyPlanChangedMessage = "Your plan, training or feedback changed since this recommendation. Keep your current plan; the next review will look again.";
     public async Task<PersonalCoachDto> Handle(GetPersonalCoachQuery request, CancellationToken cancellationToken)
     {
@@ -544,6 +555,30 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         {
             suggestion = suggestion with { Status = "NeedsReview", Summary = FeedbackChangedMessage };
             display = display! with { Verdict = PersonalVerdict.Hold, Change = CoachChange.None };
+        }
+
+        if (suggestion?.Status == "Pending" && latest is not null && PacesForAnotherTarget(latest.Change, plan))
+        {
+            suggestion = suggestion with { Status = "NeedsReview", Summary = TargetChangedMessage };
+            display = display! with { Change = CoachChange.None };
+        }
+
+        if (suggestion?.Status == "Pending" && latest?.Change is { Kind: CoachChangeKind.MarathonGoal, GoalSeconds: { } goal })
+        {
+            try
+            {
+                var change = plan.PreviewGoal(goal, today, PersonalCoachRunner.ProtectedDates(plan));
+                var speed = change.Training.Speed - (plan.GoalTraining?.Speed ?? 0);
+                suggestion = suggestion with
+                {
+                    Summary = speed == 0 ? suggestion.Summary : FormattableString.Invariant($"{suggestion.Summary} Tempo runs and intervals get {Math.Abs(speed)} seconds per km {(speed > 0 ? "faster" : "easier")} too."),
+                    Edits = [.. prescription.Sessions.Zip(change.Plan.Sessions).Where(p => !PrescriptionRevision.Same(p.First, p.Second)).Select(p => new SessionEdit(p.First.Id, p.First, p.Second, ""))],
+                };
+            }
+            catch (Domain.Common.DomainException)
+            {
+                // It no longer fits the plan. Accepting it says so.
+            }
         }
 
         if (suggestion?.Status == "Pending" && latest is { Change.Kind: CoachChangeKind.WeeklyPlan })
@@ -624,6 +659,9 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         }
     }
 
+    internal static bool PacesForAnotherTarget(CoachChange change, SavedPlan saved) =>
+        change is { Kind: CoachChangeKind.Paces, GoalSeconds: { } goal } && goal != (int)saved.Inputs.GoalTime.TotalSeconds;
+
     internal static bool IsIncrease(CoachChange change) => MarathonProgression.IsBuild(change.Kind)
         || change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 };
 
@@ -634,7 +672,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
             .Where(c => c.SavedPlanId == saved.Id && !c.IsAdditional && c.Date >= from && c.Date <= today)
             .Select(c => new PersonalFeedback(c.Date, c.Status == CheckInStatus.Done ? c.Effort : null,
                 c.Pain == PainLevel.ChangedRunning, c.SessionType)
-            { Ill = c.Ill, Cramps = c.Cramps, Soreness = c.Soreness }).ToListAsync(cancellationToken);
+            { Ill = c.Ill, Cramps = c.Cramps, Soreness = c.Soreness, Niggle = c.Pain == PainLevel.Niggle }).ToListAsync(cancellationToken);
         return Domain.Coaching.PersonalCoach.FeedbackBlocksProgression(saved.PrescriptionAsRun!, feedback);
     }
 
@@ -690,6 +728,8 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
                     || review.Change.SessionId is { } target && !prescription.Sessions.Any(s => s.Id == target && s.Date > today))
                     throw new ConflictException("suggestion_changed", "Your plan or training changed. Review it before progressing.");
             }
+            if (GetPersonalCoachHandler.PacesForAnotherTarget(review.Change, saved))
+                throw new ConflictException("suggestion_changed", GetPersonalCoachHandler.TargetChangedMessage);
             if (GetPersonalCoachHandler.IsIncrease(review.Change))
             {
                 if (await GetPersonalCoachHandler.FeedbackBlocksProgressionAsync(db, saved, review.WeekStart, today, cancellationToken))

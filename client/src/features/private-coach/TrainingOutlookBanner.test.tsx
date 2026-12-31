@@ -143,11 +143,18 @@ describe('the private training outlook', () => {
     server.use(http.post('*/api/v1/me/plans/first/race-aim/preview', () => HttpResponse.json({
       plan: { ...planFixture, goalTime: '03:39:59' }, notes: [], stamp: 'old',
     })), http.put('*/api/v1/me/plans/first/race-aim', () => HttpResponse.json({ code: 'plan_changed' }, { status: 409 })))
-    render(<Signed><TrainingOutlookBanner planId="first" marathon privatePlan={planFixture} onTrain={async () => {}}
-      raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })} /></Signed>)
+    const banner = (plan: typeof planFixture) => <Signed><TrainingOutlookBanner planId="first" marathon privatePlan={plan} onTrain={async () => {}}
+      raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })} /></Signed>
+    const view = render(banner(planFixture))
     await user.click(screen.getByText('Edit race goal'))
     await user.click(screen.getByText('Preview training'))
     await screen.findByText('Train for this goal')
+    // The same plan, fetched again in the background, keeps the preview.
+    view.rerender(banner(structuredClone(planFixture)))
+    expect(screen.getByText('Train for this goal')).toBeVisible()
+    view.rerender(banner({ ...planFixture, goalTime: '03:50:00' }))
+    expect(screen.queryByText('Train for this goal')).toBeNull()
+    view.rerender(banner(planFixture))
     await user.selectOptions(screen.getByLabelText('Minutes'), '41')
     expect(screen.queryByText('Train for this goal')).toBeNull()
     await user.selectOptions(screen.getByLabelText('Minutes'), '40')

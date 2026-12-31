@@ -150,6 +150,50 @@ public class PersonalCoachTests
     }
 
     [Theory]
+    [InlineData(CoachChangeKind.Paces)]
+    [InlineData(CoachChangeKind.MarathonGoal)]
+    public async Task A_suggestion_shows_what_a_new_target_changes_and_one_for_the_old_target_is_not_added_to_it(CoachChangeKind kind)
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (owner, ownerId, planId) = await RunnerWithPrivatePlan(factory);
+        factory.Coach.RunnerId = ownerId;
+        factory.Time.SetUtcNow(MondayMorning);
+        var today = DateOnly.FromDateTime(MondayMorning.UtcDateTime);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+            db.SavedPlans.Remove(await db.SavedPlans.SingleAsync(p => p.Id == planId));
+            await db.SaveChangesAsync();
+            var plan = PrivateCoachPilotTests.SyntheticMarathon(ownerId, today);
+            db.SavedPlans.Add(plan);
+            await db.SaveChangesAsync();
+            planId = plan.Id;
+            var week = today.AddDays(-7);
+            var row = PersonalCoachWeek.Claim(ownerId, week, factory.Time.GetUtcNow());
+            row.Complete(planId, new PersonalWeekReview(week, PersonalVerdict.Progress, [], [], [], new(18, 18, 3, 3, 200, 200, 1, 0, 0, 7, null, null), [],
+                kind == CoachChangeKind.Paces ? new(kind, today, PaceShiftSeconds: 3, Summary: "Try quicker.") { GoalSeconds = 14400 } : new(kind, today, Summary: "Set the race target.") { GoalSeconds = 14100 }, null)
+            { Suggestion = CoachSuggestionStatus.Pending }, factory.Time.GetUtcNow());
+            db.PersonalCoachWeeks.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        var pending = (await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("suggestion");
+        pending.GetProperty("status").GetString().ShouldBe("Pending");
+        if (kind == CoachChangeKind.MarathonGoal)
+        {
+            pending.GetProperty("summary").GetString()!.ShouldContain("Tempo runs and intervals get");
+            pending.GetProperty("edits").GetArrayLength().ShouldBe(3);
+            return;
+        }
+
+        (await owner.PutAsJsonAsync(Url($"/api/v1/me/plans/{planId}/race-aim"), new { aim = "03:45:01", trainFrom = "04:00:00" })).EnsureSuccessStatusCode();
+        (await Json(await owner.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("suggestion").GetProperty("status").GetString().ShouldBe("NeedsReview");
+        var refused = await owner.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{today.AddDays(-7):yyyy-MM-dd}/accept"), null);
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("suggestion_changed");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task New_effort_or_pain_feedback_invalidates_an_older_faster_suggestion_but_the_owner_can_keep_the_plan(bool pain)

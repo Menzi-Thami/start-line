@@ -39,6 +39,12 @@ public sealed record PersonalFeedback(DateOnly Date, int? Effort, bool Pain, Ses
     public bool Ill { get; init; }
 
     public bool Cramps { get; init; }
+
+    /// <summary>Some pain, but not enough to change the run.</summary>
+    public bool Niggle { get; init; }
+
+    /// <summary>They cut it short, swapped it for an easy run or skipped it.</summary>
+    public bool NotAsPlanned { get; init; }
 }
 
 public enum CoachChangeKind
@@ -97,6 +103,9 @@ public sealed record PersonalWeekInput(
 
     /// <summary>The time the plan trains for. In a marathon plan it limits how quick a time trial can make tempo and intervals.</summary>
     public TimeSpan? Goal { get; init; }
+
+    /// <summary>Days with a run the runner marked as training only: never a time trial.</summary>
+    public IReadOnlySet<DateOnly> TrainingOnlyDays { get; init; } = new HashSet<DateOnly>();
 
     /// <summary>Check-ins for the reviewed week. Missing feedback is unknown, never a failure.</summary>
     public IReadOnlyList<PersonalFeedback> Feedback { get; init; } = [];
@@ -222,6 +231,7 @@ public static class PersonalCoach
         var wins = new List<string>();
         var outcomes = new List<SessionOutcome>();
         TimeTrialResult? timeTrial = null;
+        var trialDays = new HashSet<DateOnly>();
         var done = 0;
         var qualityFailed = 0;
 
@@ -288,8 +298,10 @@ public static class PersonalCoach
                 }
             }
 
-            if (runs.Count > 0 && session is { IsTimeTrial: true, TrialKm: { } km } && km * 1000 is var metres && TrialSeconds(runs, metres) is { } seconds)
+            if (runs.Count > 0 && session is { IsTimeTrial: true, TrialKm: { } km } && km * 1000 is var metres && TrialSeconds(runs, metres) is { } seconds
+                && WasTheTrial(input, session.Date, movedTo, seconds / km))
             {
+                trialDays.UnionWith([session.Date, movedTo ?? session.Date]);
                 var vdot = Daniels.Vdot(metres, seconds);
                 timeTrial = new TimeTrialResult((int)metres, (int)Math.Round(seconds), Math.Round(vdot, 1), (int)Math.Round(Daniels.RaceSeconds(vdot, 21097.5)))
                 {
@@ -365,7 +377,7 @@ public static class PersonalCoach
         var onPaceWork = outcomes.Any(o => o is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } held } && held >= WorkShareHeld * o.WorkMinutesPlanned.Value);
         var progress = verdict == PersonalVerdict.Progress && !input.PlanChanged && onPaceWork && harder.Count == 0
             && (feltEasyOnPace || (input.Previous is { Verdict: PersonalVerdict.Progress } previousGood && previousGood.Change.Kind != CoachChangeKind.Paces));
-        var change = Decide(input, verdict, ease, timeTrial, progress, harder.Count > 0 || pain.Count > 0 || feedback.Any(f => f.Ill || f.Cramps) || verdict == PersonalVerdict.Ease);
+        var change = Decide(input, verdict, ease, timeTrial, progress, harder.Count > 0 || pain.Count > 0 || feedback.Any(f => f.Ill || f.Cramps || f.Niggle && trialDays.Contains(f.Date)) || verdict == PersonalVerdict.Ease);
         return ForDisplay(new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial)
         {
             Suggestion = change.Kind == CoachChangeKind.None ? CoachSuggestionStatus.None : CoachSuggestionStatus.Pending,
@@ -425,7 +437,7 @@ public static class PersonalCoach
     /// <summary>Fresh owner feedback can invalidate an older faster-pace suggestion without changing any plan.</summary>
     public static bool FeedbackBlocksProgression(PrivatePrescription plan, IEnumerable<PersonalFeedback> feedback) =>
         feedback.Where(f => f.SessionType != SessionType.Strength).Any(f => f.Pain || f.Ill || f.Cramps || f.Soreness == LegSoreness.Heavy
-            || plan.Sessions.Any(s => MatchesFeedback(s, f) && AbovePlannedEffort(s, f)));
+            || plan.Sessions.Any(s => MatchesFeedback(s, f) && (AbovePlannedEffort(s, f) || f.Niggle && s.IsTimeTrial)));
 
     private static bool MatchesFeedback(PrivateSession session, PersonalFeedback feedback) =>
         session.Type != SessionType.Strength && session.Date == feedback.Date
@@ -447,10 +459,9 @@ public static class PersonalCoach
         {
             // In a marathon plan tempo gets no quicker than the target needs, as when the runner reviews their speed work.
             var marathon = GoalTraining.IsMarathon(input.RaceKm);
-            var goal = PrivateCoachPilotRevisionRules.ReviewPace([timeTrial.Vdot], marathon ? input.Goal : null);
             var which = marathon ? "tempo and interval paces" : "threshold, interval and race paces";
-            var current = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
-            var shift = (int)Math.Round(Math.Clamp(current - goal, -MaxPaceShiftAfterTimeTrial, MaxPaceShiftAfterTimeTrial));
+            var gap = PrivateCoachPilotRevisionRules.TempoGap(tempo, [timeTrial.Vdot], marathon ? input.Goal : null);
+            var shift = (int)Math.Round(Math.Clamp(gap, -MaxPaceShiftAfterTimeTrial, MaxPaceShiftAfterTimeTrial));
             if (shift != 0 && (shift < 0 || !blockQuickerPaces))
                 return new CoachChange(CoachChangeKind.Paces, target, PaceShiftSeconds: shift, Summary: shift > 0
                     ? $"Your time trial says you're fitter: make {which} {shift} s/km quicker from Monday."
@@ -599,6 +610,19 @@ public static class PersonalCoach
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// The same rules as everywhere else a trial is read: not when they said they didn't do it, and never an easy run that
+    /// happened to be that day.
+    /// </summary>
+    private static bool WasTheTrial(PersonalWeekInput input, DateOnly planned, DateOnly? movedTo, double secondsPerKm)
+    {
+        var day = movedTo ?? planned;
+        if (input.TrainingOnlyDays.Contains(day) || input.Feedback.Any(f => f.NotAsPlanned && f.SessionType != SessionType.Strength && (f.Date == planned || f.Date == day))) return false;
+        var paces = input.Plan.Paces;
+        return (movedTo is null ? paces.FirstOrDefault(p => p.Zone == PaceZone.Easy)?.FastestSecondsPerKm
+            : paces.FirstOrDefault(p => p.Zone == PaceZone.Tempo)?.SlowestSecondsPerKm) is not { } slowest || secondsPerKm < slowest;
     }
 
     /// <summary>The time over a trial's distance, allowing for a watch that reads a few metres short.</summary>

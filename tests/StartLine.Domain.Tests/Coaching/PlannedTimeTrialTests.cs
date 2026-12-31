@@ -118,4 +118,28 @@ public sealed class PlannedTimeTrialTests
         saved.PutOnDayRun(new RunOnAnotherDay(planned, planned, planned.AddDays(1), session.ToPlanned()));
         PlannedTimeTrial.Of(saved, Today.AddDays(-42), Today).Single().Date.ShouldBe(planned.AddDays(1));
     }
+
+    [Fact]
+    public void What_the_runner_said_on_the_plan_it_came_from_still_counts()
+    {
+        var run = Run(WarmedUp());
+        Assess([run], trial: Trial with { CheckIns = [Answer(ill: true)] }).LatestTrial!.Result.Hurt.ShouldBeTrue();
+        Assess([run], trial: Trial with { CheckIns = [Answer(effort: 3, status: CheckInStatus.SwappedForEasy)] }).LatestTrial.ShouldBeNull();
+        Assess([run], trial: Trial with { Feedback = [new(run.Id, false, null)] }).LatestTrial.ShouldBeNull();
+        Assess([], trial: Trial with { CheckIns = [Answer(effort: 9, km: 5, minutes: 25)] }).LatestTrial!.Result.ElapsedSeconds.ShouldBe(1500);
+    }
+
+    [Theory]
+    [InlineData(8, 8000, 2400)]
+    [InlineData(12, 12000, 3600)]
+    [InlineData(16.1, 16100, 4830)]
+    public void Any_distance_is_measured_inside_a_run_with_a_warm_up(double km, double metres, int seconds)
+    {
+        var run = Run(new RunBuilder().Run(2000, 420).Run(metres, 300).Run(1500, 420));
+        var result = Assess([run], trial: Trial with { Km = km }).Results.ShouldHaveSingleItem();
+        result.DistanceKm.ShouldBe(km);
+        ((double)result.ElapsedSeconds).ShouldBeInRange(seconds * 0.99, seconds * 1.02);
+        // Kept distances answer with the quickest stretch, which part of a run can be. The others need the whole stretch.
+        if (km < 16) Assess([Run(new RunBuilder().Run(2000, 420).Run(metres * 0.6, 300).Run(metres * 0.6, 420))], trial: Trial with { Km = km }).LatestTrial.ShouldBeNull();
+    }
 }

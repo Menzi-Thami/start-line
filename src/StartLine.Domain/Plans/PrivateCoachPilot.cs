@@ -38,6 +38,18 @@ public static partial class PrivateCoachPilotRevisionRules
         return Daniels.SecondsPerKm(fitness, 0.87);
     }
 
+    /// <summary>
+    /// How much faster (positive) or slower tempo should be for these results, in seconds per kilometre, before any limit.
+    /// A marathon target holds back faster paces it doesn't need. It never makes a good result look like a slow one.
+    /// </summary>
+    public static double TempoGap(PrivatePace tempo, IEnumerable<double> recentFitness, TimeSpan? marathonGoal)
+    {
+        ArgumentNullException.ThrowIfNull(tempo);
+        var now = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
+        var gap = now - ReviewPace(recentFitness, null);
+        return gap > 0 && marathonGoal is { } goal ? Math.Clamp(now - GoalTraining.TempoPace(goal.TotalSeconds), 0, gap) : gap;
+    }
+
     public static PrivatePrescription Propose(PrivatePrescription current, PrivatePrescription written,
         PilotChangeKind kind, DateOnly today, IReadOnlySet<DateOnly> protectedDates,
         Guid? sessionId = null, DateOnly? weekStart = null, int? paceShiftSeconds = null, bool provenByTimeTrial = false)
@@ -57,7 +69,8 @@ public static partial class PrivateCoachPilotRevisionRules
                 throw new DomainException("Calibrate only Tempo and Interval by 1–8 seconds per kilometre, using a recorded hard benchmark.");
             PrivateStep Shift(PrivateStep step) => step.Kind == StepKind.Repeat
                 ? step with { Steps = [.. step.Steps.Select(Shift)] }
-                : step.Zone is PaceZone.Tempo or PaceZone.Interval && step.FastestSecondsPerKm is { } fast && step.SlowestSecondsPerKm is { } slow
+                : step.Zone is PaceZone.Tempo or PaceZone.Interval && !WeeklyOperations.IsSteadyFinish(step)
+                    && step.FastestSecondsPerKm is { } fast && step.SlowestSecondsPerKm is { } slow
                     ? step with
                     {
                         FastestSecondsPerKm = fast - shift,

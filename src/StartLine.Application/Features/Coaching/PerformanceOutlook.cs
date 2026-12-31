@@ -40,21 +40,27 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
         var runner = await current.FindAsync(cancellationToken) ?? throw new NotFoundException("Runner", "me");
         var now = time.GetUtcNow();
         var today = CoachCalls.LocalToday(runner, time);
-        var from = today.AddDays(-PrivateObservedTraining.WindowDays);
         var race = saved.Status == SavedPlanStatus.Active && saved.Inputs.RaceSlug is { } slug ? catalogue.FindBySlug(slug) : null;
         var raceKm = race?.Distance.Kilometres ?? saved.Inputs.DistanceKm ?? 0;
-        var checkIns = await db.SessionCheckIns.AsNoTracking()
-            .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today).ToListAsync(cancellationToken);
-        var runs = await db.Activities.AsNoTracking().Visible(now).Include(a => a.Splits)
-            .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
-        var history = await RunnerHistory.PreviousAsync(db, runner.Id, saved.Id, from, today, cancellationToken);
-        var observed = PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, [], history,
-            await PlannedTimeTrials.ForAsync(db, saved, today, cancellationToken));
+        var observed = await ObservedAsync(db, saved, raceKm, today, now, cancellationToken);
         var outlook = PrivateObservedTraining.WithContext(
             PrivateTrainingOutlook.AssessObservations(raceKm, (int)saved.Inputs.GoalTime.TotalSeconds, today, observed.Results), observed.Training, raceKm);
         var training = observed.Training;
         return new(saved.RaceAim, outlook, training.Runs, training.StravaRuns, training.LongestRunKm,
             training.CompleteWeeks == 0 ? null : training.TypicalWeeklyKm, training.ExpiresAt, outlook.VerdictOn(saved.RaceAim));
+    }
+
+    /// <summary>Everything the runner can see about their own recent running, synced runs included. For showing only: never for changing a plan.</summary>
+    internal static async Task<PrivateObservedEvidence> ObservedAsync(IApplicationDbContext db, SavedPlan saved, double raceKm, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var from = today.AddDays(-PrivateObservedTraining.WindowDays);
+        var checkIns = await db.SessionCheckIns.AsNoTracking()
+            .Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today).ToListAsync(cancellationToken);
+        var runs = await db.Activities.AsNoTracking().Visible(now).Include(a => a.Splits)
+            .Where(a => a.RunnerId == saved.RunnerId && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
+        var history = await RunnerHistory.PreviousAsync(db, saved.RunnerId, saved.Id, from, today, cancellationToken);
+        return PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, [], history,
+            await PlannedTimeTrials.ForAsync(db, saved, today, cancellationToken));
     }
 }
 
@@ -89,7 +95,7 @@ internal static class WorkoutEvidence
             && r.ElapsedSeconds / r.DistanceKm is >= PrivateTrainingOutlook.MinimumSecondsPerKm and <= PrivateTrainingOutlook.MaximumSecondsPerKm).ToList();
         // A time trial was run to be measured. Efforts found in ordinary runs only say what the runner can do at least, so they
         // don't dilute it; a later race or result they entered still counts.
-        if (usable.Where(r => r.Trial).Select(r => (DateOnly?)r.Date).Max() is { } tested)
+        if (usable.Where(r => r.Trial && !r.Hurt).Select(r => (DateOnly?)r.Date).Max() is { } tested)
             usable.RemoveAll(r => !r.Trial && (r.Detected || r.Date < tested));
         return usable.OrderByDescending(r => r.Date).ThenByDescending(r => r.Trial).ThenByDescending(r => r.Effort).ThenByDescending(r => r.DistanceKm).ThenBy(r => r.Id)
             .DistinctBy(r => r.Date).Take(3).ToArray();
@@ -150,9 +156,13 @@ internal sealed class PreviewRaceAimHandler(IApplicationDbContext db, CurrentRun
         var stamp = Convert.ToBase64String(saved.Version);
         saved.SetRaceAim(RaceTarget.Rounded(request.Aim));
         var change = await RaceTarget.TrainAsync(db, builder, saved, expected, today, time.GetUtcNow(), cancellationToken);
-        var recent = await WorkoutEvidence.RecentAsync(db, saved, today, time.GetUtcNow(), true, cancellationToken);
-        var estimate = PrivateTrainingOutlook.AssessObservations(saved.Inputs.DistanceKm!.Value, (int)saved.Inputs.GoalTime.TotalSeconds, today, recent).CentralSeconds;
-        return new(builder.Build(saved, adjustments: saved.Adjustments, paceDate: today), RaceTarget.Notes(change, (int)saved.Inputs.GoalTime.TotalSeconds, estimate), stamp);
+        // The estimate the runner sees next to their target: from a time trial when there is one, or else from all their results.
+        var (raceKm, goal) = (saved.Inputs.DistanceKm!.Value, (int)saved.Inputs.GoalTime.TotalSeconds);
+        var observed = await GetPerformanceOutlookHandler.ObservedAsync(db, saved, raceKm, today, time.GetUtcNow(), cancellationToken);
+        var entered = saved.PilotBenchmarks.Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind));
+        var estimate = observed.LatestTrial is { } trial ? TimeTrialRead.Of(trial, raceKm, goal, today).EstimatedRaceSeconds
+            : PrivateTrainingOutlook.AssessObservations(raceKm, goal, today, [.. entered, .. observed.Results]).CentralSeconds;
+        return new(builder.Build(saved, adjustments: saved.Adjustments, paceDate: today), RaceTarget.Notes(change, goal, estimate), stamp);
     }
 }
 

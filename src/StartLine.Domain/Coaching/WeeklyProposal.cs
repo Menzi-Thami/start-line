@@ -176,6 +176,13 @@ public static class WeeklyOperations
         return session with { Steps = [.. session.Steps.Select((s, i) => i == index ? step with { DistanceKm = Math.Round(step.DistanceKm!.Value + delta, 2) } : s)] };
     }
 
+    private const string SteadyWords = "steady, no quicker than ";
+
+    /// <summary>How the last stretch of a progression long run reads.</summary>
+    internal static string SteadyFinish(double fastestSecondsPerKm) => $"{SteadyWords}{PersonalCoach.Clock(fastestSecondsPerKm)}/km";
+
+    internal static bool IsSteadyFinish(PrivateStep step) => step.Zone == PaceZone.Tempo && step.Effort?.StartsWith(SteadyWords, StringComparison.Ordinal) == true;
+
     /// <summary>A long run written in one of the five formats, at the same total distance, with explicit pace bands on every step.</summary>
     public static PrivateSession AsLongRun(PrivateSession session, LongRunFormat format, IReadOnlyList<PrivatePace> paces)
     {
@@ -192,7 +199,7 @@ public static class WeeklyOperations
             LongRunFormat.Easy => (SessionType.LongRun, "Long run", 4, [Easy(total)], null),
             LongRunFormat.Progression when total >= 16 => (SessionType.LongRunFastFinish, "Progression long run", 6,
                 [Easy(total - 5), new PrivateStep(StepKind.Run, 5, null, PaceZone.Tempo, race.SlowestSecondsPerKm + 10, race.SlowestSecondsPerKm + 20,
-                    string.Create(CultureInfo.InvariantCulture, $"steady, no quicker than {PersonalCoach.Clock(race.SlowestSecondsPerKm + 10)}/km"), 1, [])],
+                    SteadyFinish(race.SlowestSecondsPerKm + 10), 1, [])],
                 "Only speed up if the first part felt easy."),
             LongRunFormat.MarathonPaceBlocks when total >= 20 => (SessionType.LongRunRacePace, "Long run with marathon-pace blocks", 6,
                 [Easy(2, "easy warm-up"), new PrivateStep(StepKind.Repeat, null, null, null, null, null, null, total >= 26 ? 3 : 2,

@@ -1,4 +1,5 @@
 import type { BodyArea, CheckIn, CheckInStatus, PainLevel, SessionType } from '../../lib/types'
+import { TIME_TRIAL } from '../shared/run-type'
 
 /** The 1–10 effort scale in words, so "6" means the same to everyone. */
 export const EFFORT_WORDS: Record<number, string> = {
@@ -37,6 +38,9 @@ export const EXPECTED_EFFORT: Record<SessionType, string | null> = {
   Race: null,
   Strength: null,
 }
+
+/** A time trial is all out whatever type it's planned as, like a race, so there's no range to give. */
+export const expectedEffort = (type: SessionType, title: string) => type !== 'Easy' && TIME_TRIAL.test(title) ? null : EXPECTED_EFFORT[type]
 
 export const STATUSES: readonly { value: CheckInStatus; label: string }[] = [
   { value: 'Done', label: 'Done' },

@@ -307,11 +307,11 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
         if (tempo is null) return (null, "This plan has no tempo pace range.", false);
         var latest = recent[0];
-        var target = PrivateCoachPilotRevisionRules.ReviewPace(recent.Select(r => Daniels.Vdot(r.DistanceKm * 1000, r.ElapsedSeconds)),
+        var gap = PrivateCoachPilotRevisionRules.TempoGap(tempo, recent.Select(r => Daniels.Vdot(r.DistanceKm * 1000, r.ElapsedSeconds)),
             marathon ? access.Saved.Inputs.GoalTime : null);
-        if (!double.IsFinite(target)) return (null, "Keep current paces until another hard result is available.", false);
+        if (!double.IsFinite(gap)) return (null, "Keep current paces until another hard result is available.", false);
         var limit = PrivateCoachPilotRevisionRules.MaxPaceShiftSeconds;
-        var shift = (int)Math.Round(Math.Clamp((tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2 - target, -limit, limit));
+        var shift = (int)Math.Round(Math.Clamp(gap, -limit, limit));
         var proven = ProvenByTimeTrial(recent);
         // One hard run found in training is thin evidence for going faster. A time trial was run to be measured, so it isn't held back.
         var fasterLimit = latest is { Trial: true, Hurt: true } ? 0
@@ -455,7 +455,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             if (efforts.Count > 0)
             {
                 var goal = Math.Abs(access.Saved.Inputs.DistanceKm!.Value - 42.195) <= 0.1 ? access.Saved.Inputs.GoalTime : (TimeSpan?)null;
-                var pace = PrivateCoachPilotRevisionRules.ReviewPace(efforts.Select(r => Daniels.Vdot(r.DistanceKm * 1000, r.ElapsedSeconds)), goal);
+                var pace = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2 - PrivateCoachPilotRevisionRules.TempoGap(tempo, efforts.Select(r => Daniels.Vdot(r.DistanceKm * 1000, r.ElapsedSeconds)), goal);
                 if (double.IsFinite(pace))
                 {
                     var direction = pace > tempo.SlowestSecondsPerKm ? "slower than" : pace < tempo.FastestSecondsPerKm ? "faster than" : "within";

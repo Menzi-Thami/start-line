@@ -195,6 +195,12 @@ function Suggestion({ coach, units, onAnswer }: { coach: PersonalCoach; units: U
   return (
     <div className="personal-coach-suggestion">
       <p><strong>{suggestion.status === 'NeedsReview' ? 'Review needed' : `Suggested for the week of ${week}`}:</strong> {suggestion.summary}</p>
+      {suggestion.edits && suggestion.edits.length > 0 && (
+        <details>
+          <summary>What changes ({suggestion.edits.length})</summary>
+          <Diff edits={suggestion.edits} units={units} onWatch={suggestion.onWatch} />
+        </details>
+      )}
       <p className="field-help">Nothing changes unless you accept.</p>
       <div className="submit-row">
         {suggestion.status !== 'NeedsReview' && <button type="button" className="button" disabled={busy || !onAnswer} aria-busy={busy && choice === true} onClick={() => void respond(true)}>Accept change</button>}

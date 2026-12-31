@@ -68,13 +68,14 @@ public static class PrivateObservedTraining
         var signals = new List<string>();
         var trialRuns = new Dictionary<Guid, (PlannedTimeTrial Trial, int Seconds)>();
         var trialResults = new List<TimeTrialRun>();
-        bool Hurt(DateOnly day) => checkIns.Any(c => c.Date == day && (c.Pain != PainLevel.None || c.Ill || c.Cramps));
+        IReadOnlyList<SessionCheckIn> Said(PlannedTimeTrial trial) => trial.CheckIns.Count == 0 ? checkIns : [.. checkIns, .. trial.CheckIns];
+        bool Hurt(PlannedTimeTrial trial, DateOnly day) => Said(trial).Any(c => c.Date == day && (c.Pain != PainLevel.None || c.Ill || c.Cramps));
         PrivateOutlookObservation TrialResult(Guid id, DateOnly day, PlannedTimeTrial trial, int seconds) =>
-            new(id, day, trial.Km, seconds, null, PrivateBenchmarkKind.Benchmark) { Trial = true, Hurt = Hurt(day) };
+            new(id, day, trial.Km, seconds, null, PrivateBenchmarkKind.Benchmark) { Trial = true, Hurt = Hurt(trial, day) };
         foreach (var trial in (trials ?? []).Where(t => PrivateTrainingOutlook.CanProject(t.Km, raceKm)))
         {
-            if (trial.Find(runs, checkIns) is { } found) trialRuns.TryAdd(found.Run.Id, (trial, found.Seconds));
-            else if (trial.Date >= from && trial.Date <= today && !runs.Any(a => a.LocalDate == trial.Date) && trial.Typed(checkIns) is { } typed)
+            if (trial.Find(runs, Said(trial)) is { } found) trialRuns.TryAdd(found.Run.Id, (trial, found.Seconds));
+            else if (trial.Date >= from && trial.Date <= today && !runs.Any(a => a.LocalDate == trial.Date) && trial.Typed(Said(trial)) is { } typed)
                 trialResults.Add(new(trial.PlannedOn, TrialResult(Guid.Empty, trial.Date, trial, typed)));
         }
         foreach (var run in runs)
@@ -128,7 +129,9 @@ public static class PrivateObservedTraining
                 || Math.Max(raceKm / run.DistanceKm, run.DistanceKm / raceKm) > PrivateTrainingOutlook.MaximumDistanceRatio))
                 problem = "This effort is too far from the supported race distance for a speed projection. It still informs training coverage.";
             var saidNo = own is { HardEffort: false } || entry is { Status: not CheckInStatus.Done };
-            if (!saidNo && trialRuns.TryGetValue(run.Id, out var timed))
+            if (!saidNo && trialRuns.TryGetValue(run.Id, out var timed)
+                && !timed.Trial.Feedback.Any(f => f.ActivityId == run.Id && !f.HardEffort)
+                && !timed.Trial.CheckIns.Any(c => c.Date == run.LocalDate && !c.IsAdditional && c.Status != CheckInStatus.Done))
             {
                 trialResults.Add(new(timed.Trial.PlannedOn, TrialResult(run.Id, run.LocalDate, timed.Trial, timed.Seconds)));
                 candidates.Add(new(run.Id, run.LocalDate, Math.Round(run.DistanceKm, 2), (int)Math.Round(run.ElapsedTime.TotalSeconds),

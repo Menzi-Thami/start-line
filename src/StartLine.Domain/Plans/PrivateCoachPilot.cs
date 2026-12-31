@@ -38,13 +38,25 @@ public static partial class PrivateCoachPilotRevisionRules
         return Daniels.SecondsPerKm(fitness, 0.87);
     }
 
+    /// <summary>
+    /// How much faster (positive) or slower tempo should be for these results, in seconds per kilometre, before any limit.
+    /// A marathon target holds back faster paces it doesn't need. It never makes a good result look like a slow one.
+    /// </summary>
+    public static double TempoGap(PrivatePace tempo, IEnumerable<double> recentFitness, TimeSpan? marathonGoal)
+    {
+        ArgumentNullException.ThrowIfNull(tempo);
+        var now = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
+        var gap = now - ReviewPace(recentFitness, null);
+        return gap > 0 && marathonGoal is { } goal ? Math.Clamp(now - GoalTraining.TempoPace(goal.TotalSeconds), 0, gap) : gap;
+    }
+
     public static PrivatePrescription Propose(PrivatePrescription current, PrivatePrescription written,
         PilotChangeKind kind, DateOnly today, IReadOnlySet<DateOnly> protectedDates,
-        Guid? sessionId = null, DateOnly? weekStart = null, int? paceShiftSeconds = null)
+        Guid? sessionId = null, DateOnly? weekStart = null, int? paceShiftSeconds = null, bool provenByTimeTrial = false)
     {
         var race = current.Sessions.Single(s => s.Type == SessionType.Race);
         var marathonSpeed = kind == PilotChangeKind.CalibratePaces && Math.Abs(race.DistanceKm - 42.195) <= 0.1;
-        if (marathonSpeed && (race.Date <= today.AddDays(21) || (paceShiftSeconds > 0 && race.Date < today.AddDays(42))))
+        if (marathonSpeed && (race.Date <= today.AddDays(21) || (paceShiftSeconds > 0 && race.Date < today.AddDays(provenByTimeTrial ? GoalTraining.ClosedDays : 42))))
             throw new DomainException("Keep speed work fixed during taper and avoid faster repetitions with under six weeks left.");
         if (!Enum.IsDefined(kind) || kind == PilotChangeKind.Undo || today >= race.Date.AddDays(-TaperDays))
             throw new DomainException("The pilot keeps the last 14 days before the race unchanged.");
@@ -57,7 +69,8 @@ public static partial class PrivateCoachPilotRevisionRules
                 throw new DomainException("Calibrate only Tempo and Interval by 1–8 seconds per kilometre, using a recorded hard benchmark.");
             PrivateStep Shift(PrivateStep step) => step.Kind == StepKind.Repeat
                 ? step with { Steps = [.. step.Steps.Select(Shift)] }
-                : step.Zone is PaceZone.Tempo or PaceZone.Interval && step.FastestSecondsPerKm is { } fast && step.SlowestSecondsPerKm is { } slow
+                : step.Zone is PaceZone.Tempo or PaceZone.Interval && !WeeklyOperations.IsSteadyFinish(step)
+                    && step.FastestSecondsPerKm is { } fast && step.SlowestSecondsPerKm is { } slow
                     ? step with
                     {
                         FastestSecondsPerKm = fast - shift,
@@ -150,28 +163,29 @@ public static partial class PrivateCoachPilotRevisionRules
 
     // Only replace quoted bands that match an edited quality step. Other numbers and race/easy bands stay intact.
     private static string? ShiftQuotedPaces(string? text, IReadOnlyList<PrivateStep> steps, int shift) =>
-        ReplaceQuotedPaces(text, steps, zone => zone is PaceZone.Tempo or PaceZone.Interval, band => (band.Fast - shift, band.Slow - shift));
+        RequotePaces(text, steps, zone => zone is PaceZone.Tempo or PaceZone.Interval ? shift : 0);
 
-    /// <summary>Rewrites each quoted pace band that belongs to one of these steps in the given zones. Other numbers stay.</summary>
-    internal static string? ReplaceQuotedPaces(string? text, IReadOnlyList<PrivateStep> steps, Func<PaceZone?, bool> inZone, Func<(int Fast, int Slow), (int Fast, int Slow)> replacement)
+    /// <summary>Rewrites each quoted pace band that belongs to one of these steps by how much its zone gets faster. Other numbers stay.</summary>
+    internal static string? RequotePaces(string? text, IReadOnlyList<PrivateStep> steps, Func<PaceZone?, int> fasterBy)
     {
         if (text is null) return null;
         IEnumerable<PrivateStep> Leaves(IEnumerable<PrivateStep> source) => source.SelectMany(s =>
             s.Kind == StepKind.Repeat ? Leaves(s.Steps) : [s]);
-        var bands = Leaves(steps).Where(s => inZone(s.Zone)
-            && s.FastestSecondsPerKm is not null && s.SlowestSecondsPerKm is not null)
-            .Select(s => (Fast: (int)Math.Round(s.FastestSecondsPerKm!.Value), Slow: (int)Math.Round(s.SlowestSecondsPerKm!.Value))).ToHashSet();
+        var bands = Leaves(steps).Where(s => fasterBy(s.Zone) != 0 && s.FastestSecondsPerKm is not null && s.SlowestSecondsPerKm is not null)
+            .GroupBy(s => (Fast: (int)Math.Round(s.FastestSecondsPerKm!.Value), Slow: (int)Math.Round(s.SlowestSecondsPerKm!.Value)))
+            .ToDictionary(g => g.Key, g => fasterBy(g.First().Zone));
         return QuotedPaceBand().Replace(text, match =>
         {
-            var fast = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
-            var slow = int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture);
-            if (!bands.Contains((fast, slow))) return match.Value;
-            var now = replacement((fast, slow));
-            return $"{PersonalCoach.Clock(now.Fast)}–{PersonalCoach.Clock(now.Slow)}";
+            int Seconds(int minutes) => int.Parse(match.Groups[minutes].Value, CultureInfo.InvariantCulture) * 60
+                + int.Parse(match.Groups[minutes + 1].Value, CultureInfo.InvariantCulture);
+            var (fast, slow) = (Seconds(1), Seconds(4));
+            // The dash stays as it was written, so going back to the first paces puts back the same words.
+            return bands.TryGetValue((fast, slow), out var by)
+                ? $"{PersonalCoach.Clock(fast - by)}{match.Groups[3].Value}{PersonalCoach.Clock(slow - by)}" : match.Value;
         });
     }
 
-    [GeneratedRegex(@"(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})", RegexOptions.CultureInvariant, 200)]
+    [GeneratedRegex(@"(\d{1,2}):(\d{2})(\s*[-–]\s*)(\d{1,2}):(\d{2})", RegexOptions.CultureInvariant, 200)]
     private static partial Regex QuotedPaceBand();
 
     public static void EnsureSafe(PrivatePrescription before, PrivatePrescription after, DateOnly today, IReadOnlySet<DateOnly> protectedDates)
@@ -193,6 +207,10 @@ public static partial class PrivateCoachPilotRevisionRules
 
     public static bool SamePaces(IReadOnlyList<PrivatePace> a, IReadOnlyList<PrivatePace> b) =>
         a.Count == b.Count && a.OrderBy(p => p.Zone).SequenceEqual(b.OrderBy(p => p.Zone));
+
+    /// <summary>The target hasn't moved in between, so sessions put back would still match it.</summary>
+    public static bool SameRacePace(IReadOnlyList<PrivatePace> a, IReadOnlyList<PrivatePace> b) =>
+        a.Where(p => p.Zone == PaceZone.Race).SequenceEqual(b.Where(p => p.Zone == PaceZone.Race));
 
     private static bool SameMeasuredWork(PrivateSession a, PrivateSession b) => a.Type == b.Type && a.Zone == b.Zone
         && a.TargetRpe == b.TargetRpe && a.Steps.Count == b.Steps.Count && a.Steps.Zip(b.Steps).All(p => SameMeasuredStep(p.First, p.Second));

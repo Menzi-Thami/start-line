@@ -3101,6 +3101,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/plans/{id}/race-aim/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RaceAimDto"];
+                    "text/json": components["schemas"]["RaceAimDto"];
+                    "application/*+json": components["schemas"]["RaceAimDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["RaceAimPreviewDto"];
+                        "application/json": components["schemas"]["RaceAimPreviewDto"];
+                        "text/json": components["schemas"]["RaceAimPreviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plans/{id}/strava-completions": {
         parameters: {
             query?: never;
@@ -7906,6 +7973,7 @@ export interface components {
             summary: string;
             status: string;
             proposal?: null | components["schemas"]["WeeklyProposal"];
+            edits?: components["schemas"]["SessionEdit"][];
             onWatch?: string[];
         };
         PersonalSignals: {
@@ -8213,9 +8281,10 @@ export interface components {
             importedTraining?: null | components["schemas"]["PrivateTrainingSnapshot"];
             paceReview?: null | components["schemas"]["PrivateCoachPilotPreviewRequest"];
             paceReviewNote?: null | string;
-            weeklyCoach?: null | components["schemas"]["WeeklyCoachView"];
+            timeTrial?: null | components["schemas"]["TimeTrialRead"];
             raceAim?: null | string;
             raceAimVerdict?: components["schemas"]["GoalVerdict"];
+            weeklyCoach?: null | components["schemas"]["WeeklyCoachView"];
         };
         PrivateCoachPilotPreviewDto: {
             token: string;
@@ -8569,6 +8638,45 @@ export interface components {
         RaceAimDto: {
             aim: null | string;
             trainFrom?: null | string;
+            stamp?: null | string;
+        };
+        RaceAimPreviewDto: {
+            plan: components["schemas"]["TrainingPlanDto"];
+            notes: string[];
+            stamp: string;
+        };
+        GoalTraining: {
+            /** Format: int32 */
+            writtenGoalSeconds: number;
+            /** Format: int32 */
+            race: number;
+            /** Format: int32 */
+            speed: number;
+            behind: components["schemas"]["SessionPaceShift"][];
+        };
+        SessionPaceShift: {
+            /** Format: uuid */
+            sessionId: string;
+            /** Format: int32 */
+            race: number;
+            /** Format: int32 */
+            speed: number;
+        };
+        /** @enum {unknown} */
+        TimeTrialReach: "NotAssessed" | "WithinReach" | "Stretch" | "Beyond";
+        TimeTrialRead: {
+            /** Format: date */
+            plannedOn: string;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            distanceKm: number;
+            /** Format: int32 */
+            elapsedSeconds: number;
+            /** Format: int32 */
+            estimatedRaceSeconds: null | number;
+            reach: components["schemas"]["TimeTrialReach"];
+            fasterPacesHeld: boolean;
         };
         RaceDto: {
             slug: string;
@@ -9126,6 +9234,7 @@ export interface components {
             past?: null | components["schemas"]["PastTraining"];
             breaks?: null | components["schemas"]["TrainingBreak"][];
             raceAim?: null | string;
+            goalTraining?: null | components["schemas"]["GoalTraining"];
         };
         SavedPlanInputs: {
             raceSlug: null | string;

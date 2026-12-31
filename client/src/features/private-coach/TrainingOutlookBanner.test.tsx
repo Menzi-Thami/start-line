@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
+import { trainingChanges } from './training-changes'
 import { TrainingChange } from './TrainingChange'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthContext, accountsOff } from '../../app/auth-context'
@@ -119,6 +120,50 @@ describe('the private training outlook', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('compares each speed zone inside repeats and leaves unchanged runs out', () => {
+    const plan = (pace: number) => {
+      const week = planFixture.weeks[0]!
+      const zones = ['Tempo', 'Interval', 'Race', 'Easy'] as const
+      const sessions = zones.map(zone => {
+        const work = { kind: 'Run' as const, zone, times: 1, distanceKm: 1, durationSeconds: null,
+          fastestSecondsPerKm: pace, slowestSecondsPerKm: pace + 5, effort: null, steps: [] }
+        return { ...week.sessions[0]!, type: 'Intervals' as const, title: zone, prescriptionId: zone,
+          steps: [{ ...work, kind: 'Repeat' as const, times: 3, zone: null, steps: [work] }] }
+      })
+      return { ...planFixture, weeks: [{ ...week, sessions }] }
+    }
+    const result = trainingChanges(plan(310), plan(305), 'km')
+    expect(result.changed.map(run => run.title)).toEqual(['Tempo', 'Interval', 'Race'])
+    expect(result.changed[0]).toMatchObject({ from: '5:10–5:15/km', to: '5:05–5:10/km' })
+    expect(trainingChanges(plan(310), plan(310), 'km').changed).toEqual([])
+  })
+
+  it('discards an edited or stale private preview', async () => {
+    const user = userEvent.setup()
+    server.use(http.post('*/api/v1/me/plans/first/race-aim/preview', () => HttpResponse.json({
+      plan: { ...planFixture, goalTime: '03:39:59' }, notes: [], stamp: 'old',
+    })), http.put('*/api/v1/me/plans/first/race-aim', () => HttpResponse.json({ code: 'plan_changed' }, { status: 409 })))
+    const banner = (plan: typeof planFixture) => <Signed><TrainingOutlookBanner planId="first" marathon privatePlan={plan} onTrain={async () => {}}
+      raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })} /></Signed>
+    const view = render(banner(planFixture))
+    await user.click(screen.getByText('Edit race goal'))
+    await user.click(screen.getByText('Preview training'))
+    await screen.findByText('Train for this goal')
+    // The same plan, fetched again in the background, keeps the preview.
+    view.rerender(banner(structuredClone(planFixture)))
+    expect(screen.getByText('Train for this goal')).toBeVisible()
+    view.rerender(banner({ ...planFixture, goalTime: '03:50:00' }))
+    expect(screen.queryByText('Train for this goal')).toBeNull()
+    view.rerender(banner(planFixture))
+    await user.selectOptions(screen.getByLabelText('Minutes'), '41')
+    expect(screen.queryByText('Train for this goal')).toBeNull()
+    await user.selectOptions(screen.getByLabelText('Minutes'), '40')
+    await user.click(screen.getByText('Preview training'))
+    await user.click(await screen.findByText('Train for this goal'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Preview training again')
+    expect(screen.queryByText('Train for this goal')).toBeNull()
+  })
+
   it('compares the saved workouts and lets the runner reopen the result', async () => {
     const user = userEvent.setup()
     server.use(http.put('*/api/v1/me/plans/first/race-aim', () => HttpResponse.json({ aim: '03:40:00' })))
@@ -134,7 +179,13 @@ describe('the private training outlook', () => {
     }
     render(<Signed><TrainingOutlookBanner planId="first" marathon raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })}
       privatePlan={plan('03:59:00', 339)} onTrain={async () => plan('03:39:59', 312)} /></Signed>)
+    server.use(http.post('*/api/v1/me/plans/first/race-aim/preview', () => HttpResponse.json({
+      plan: plan('03:39:59', 312), notes: ['Your original race shape stays.'], stamp: 'current',
+    })))
     await user.click(screen.getByText('Edit race goal'))
+    await user.click(screen.getByText('Preview training'))
+    expect(await screen.findByText('Your original race shape stays.')).toBeVisible()
+    expect(screen.getByRole('list', { name: 'Changed workouts' })).toHaveTextContent('Sunday finish')
     await user.click(screen.getByText('Train for this goal'))
     expect(await screen.findByText('Training updated')).toBeVisible()
     const summary = screen.getByRole('dialog')
@@ -157,10 +208,15 @@ describe('the private training outlook', () => {
     render(<Signed><TrainingOutlookBanner planId="first" marathon raceAim="03:40:00" outlook={outlook({ goalSeconds: 14340 })}
       onTrain={async () => { refreshed = true }} /></Signed>)
     await user.click(screen.getByText('Edit race goal'))
-    expect(screen.getByText(/5:12–5:17/)).toBeVisible()
+    server.use(http.post('*/api/v1/me/plans/first/race-aim/preview', () => HttpResponse.json({
+      plan: { ...planFixture, goalTime: '03:39:59' }, notes: [], stamp: 'checked',
+    })))
+    await user.click(screen.getByText('Preview training'))
+    await screen.findByText('Train for this goal')
+    expect(sent).toBeUndefined()
     await user.click(screen.getByText('Train for this goal'))
     await waitFor(() => expect(refreshed).toBe(true))
-    expect(sent).toEqual({ aim: '03:40:00', trainFrom: '03:59:00' })
+    expect(sent).toEqual({ aim: '03:40:00', trainFrom: '03:59:00', stamp: 'checked' })
   })
 
   it('saves the ambition with the plan, separate from the training target', async () => {

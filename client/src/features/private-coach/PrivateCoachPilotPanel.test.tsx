@@ -153,6 +153,18 @@ it('opens the evidence form from the empty outlook and explains why a saved shor
   expect(apply).not.toHaveBeenCalled()
 })
 
+it('keeps the measured time visible during a hold and handles an unknown finish', async () => {
+  const data = privateCoachFixture()
+  data.timeTrial = { plannedOn: '2026-10-16', date: '2026-10-17', distanceKm: 5, elapsedSeconds: 1500,
+    estimatedRaceSeconds: null, reach: 'NotAssessed', fasterPacesHeld: true }
+  await open('2026-10-18', data)
+  const trial = screen.getByRole('region', { name: 'Time trial result' })
+  expect(trial).toHaveTextContent('25:00')
+  expect(trial).toHaveTextContent('More evidence')
+  expect(trial).toHaveTextContent('Your time counts')
+  expect(trial).not.toHaveTextContent('Estimated race time')
+})
+
 it('reviews evidence-based speed work without writing until the exact preview is accepted', async () => {
   const data = privateCoachFixture()
   data.paceReviewNote = 'Based on a recent hard effort.'

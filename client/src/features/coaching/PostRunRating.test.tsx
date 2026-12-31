@@ -37,6 +37,12 @@ function setup(options: { entry?: CheckIn; pending?: boolean; save?: (answers: C
 }
 
 describe('the two-tap rating', () => {
+  it('gives no expected range for a time trial, which is all out', () => {
+    render(<PostRunRating session={{ ...easy, type: 'Tempo', title: '5 km time trial' }} coach={{ today: easy.date, units: 'km', get: () => undefined, save: vi.fn(), remove: vi.fn() }} quickTick onFullForm={vi.fn()} onDismiss={vi.fn()} />)
+    expect(screen.getByRole('group', { name: 'How hard did it feel?' })).toBeInTheDocument()
+    expect(screen.queryByText(/Expected for/)).toBeNull()
+  })
+
   it('offers ten labelled effort choices, none chosen, with the expected range for the run', () => {
     setup()
     const scale = screen.getByRole('group', { name: 'How hard did it feel?' })

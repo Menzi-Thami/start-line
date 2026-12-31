@@ -779,6 +779,53 @@ public class PersonalCoachTests
     }
 
     [Fact]
+    public void In_a_marathon_plan_a_time_trial_moves_tempo_and_intervals_only_as_far_as_the_target_needs()
+    {
+        var plan = Plan(thursday: d => d == Week.AddDays(3)
+            ? new PrivateSession(Guid.NewGuid(), d, SessionType.Tempo, "5 km time trial", 8, PaceZone.Race,
+                [Easy(2), new(StepKind.Run, 5, null, PaceZone.Race, 270, 320, "time trial", 1, []), Easy(1)])
+            : null);
+        var tempo = plan.Paces.Single(p => p.Zone == PaceZone.Tempo);
+        var middle = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
+        // The target whose tempo pace is so many seconds quicker than the plan's.
+        TimeSpan Needing(double faster) => TimeSpan.FromSeconds(Enumerable.Range(7200, 18000).First(s => GoalTraining.TempoPace(s) >= middle - faster));
+        PersonalWeekReview Read(TimeSpan goal, params PersonalFeedback[] feedback) => PersonalCoach.Review(new PersonalWeekInput(Week, Week.AddDays(6), Race, plan,
+            [.. History(), .. AsPlanned(load: 80), Run(Week.AddDays(3), 80, (2, 420, 140), (5, 230, 185), (1, 420, 150))],
+            Recovery(), Limits, new HashSet<DateOnly>(), null)
+        { RaceKm = 42.195, Goal = goal, Feedback = feedback });
+
+        Read(Needing(30)).Change.PaceShiftSeconds.ShouldBe(8);
+        var some = Read(Needing(3)).Change;
+        some.PaceShiftSeconds.ShouldBe(3);
+        some.Summary.ShouldContain("tempo and interval paces");
+        some.Summary.ShouldNotContain("race pace");
+        // All out is how a time trial should feel. Being ill is another matter.
+        Read(Needing(30), new PersonalFeedback(Week.AddDays(3), 10, false)).Change.PaceShiftSeconds.ShouldBe(8);
+        Read(Needing(30), new PersonalFeedback(Week.AddDays(3), 10, false) { Ill = true }).Change.Kind.ShouldNotBe(CoachChangeKind.Paces);
+        Read(Needing(30), new PersonalFeedback(Week.AddDays(3), 9, false) { Niggle = true }).Change.Kind.ShouldNotBe(CoachChangeKind.Paces);
+        // A target that needs less than the plan's tempo asks for no change. It doesn't turn a fast trial into a slow one.
+        Read(Needing(-20)).Change.Kind.ShouldNotBe(CoachChangeKind.Paces);
+    }
+
+    [Fact]
+    public void An_easy_or_unfinished_run_on_the_day_is_not_the_time_trial()
+    {
+        var plan = Plan(thursday: d => d == Week.AddDays(3)
+            ? new PrivateSession(Guid.NewGuid(), d, SessionType.Tempo, "5 km time trial", 8, PaceZone.Race,
+                [Easy(2), new(StepKind.Run, 5, null, PaceZone.Race, 270, 320, "time trial", 1, []), Easy(1)])
+            : null);
+        PersonalWeekReview Read(double pace, bool trainingOnly = false, params PersonalFeedback[] feedback) => PersonalCoach.Review(new PersonalWeekInput(Week, Week.AddDays(6), Race, plan,
+            [.. History(), .. AsPlanned(load: 80), Run(Week.AddDays(3), 80, (2, 420, 140), (5, pace, 185), (1, 420, 150))],
+            Recovery(), Limits, new HashSet<DateOnly>(), null)
+        { RaceKm = 42.195, Goal = TimeSpan.FromHours(4), Feedback = feedback, TrainingOnlyDays = trainingOnly ? new HashSet<DateOnly> { Week.AddDays(3) } : new HashSet<DateOnly>() });
+
+        Read(300).TimeTrial.ShouldNotBeNull();
+        Read(425).TimeTrial.ShouldBeNull();
+        Read(300, trainingOnly: true).TimeTrial.ShouldBeNull();
+        Read(300, false, new PersonalFeedback(Week.AddDays(3), null, false) { NotAsPlanned = true }).TimeTrial.ShouldBeNull();
+    }
+
+    [Fact]
     public void A_suggestion_is_answered_once()
     {
         var week = PersonalCoachWeek.Claim(Guid.NewGuid(), Week, DateTimeOffset.UnixEpoch);

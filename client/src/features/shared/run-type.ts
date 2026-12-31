@@ -24,7 +24,7 @@ const TYPES: Record<SessionType, { family: RunFamily; label: string }> = {
 }
 
 const FOUR_BY_FOUR = /\b4\s*[x×]\s*4\b(?!\s*(?:k|m\b|00))/i
-const TIME_TRIAL = /\btime trial\b/i
+export const TIME_TRIAL = /\btime trial\b/i
 
 /** Plans name a Norwegian 4x4 or a time trial in the title only: both are too different from their type to share its label. */
 export function runType({ type, title }: { type: SessionType; title?: string | null }) {

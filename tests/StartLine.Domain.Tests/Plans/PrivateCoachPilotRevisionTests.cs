@@ -251,7 +251,7 @@ public class PrivateCoachPilotRevisionTests
         var after = PrivateCoachPilotRevisionRules.Propose(before, before, PilotChangeKind.CalibratePaces, Today, Unprotected, paceShiftSeconds: 8);
         var changed = after.Sessions.Single(s => s.Id == quality.Id);
         changed.Title.ShouldBe("Tempo at 5:52–6:52/km");
-        changed.Notes.ShouldBe("3 repeats at 5:52–6:52/km; recover at 7:00–8:00/km.");
+        changed.Notes.ShouldBe("3 repeats at 5:52-6:52/km; recover at 7:00–8:00/km.");
         changed.Steps[0].Steps[0].Effort.ShouldBe("Controlled 5:52–6:52/km");
         changed.Steps[0].Steps[1].Effort.ShouldBe("Recovery 7:00–8:00/km");
     }

@@ -219,7 +219,19 @@ public sealed class MyPlansController(IDispatcher dispatcher) : ControllerBase
     public async Task<IActionResult> SetRaceAim(Guid id, [FromBody] RaceAimDto request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim, request.TrainFrom), cancellationToken));
+        return Ok(await dispatcher.Send(new SetRaceAimCommand(id, request.Aim, request.TrainFrom, request.Stamp), cancellationToken));
+    }
+
+    /// <summary>What training for this finish would change in a private marathon plan. Nothing is saved.</summary>
+    [HttpPost("{id:guid}/race-aim/preview")]
+    [ProducesResponseType<RaceAimPreviewDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> PreviewRaceAim(Guid id, [FromBody] RaceAimDto request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dispatcher.Send(new PreviewRaceAimQuery(id, request.Aim, request.TrainFrom), cancellationToken));
     }
 
     /// <summary>Previews what a situation (a missed run, a short day, travel, illness, moving the long run) would change.</summary>

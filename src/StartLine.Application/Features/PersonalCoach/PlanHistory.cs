@@ -40,6 +40,9 @@ internal sealed class PlanHistory
     /// <summary>The plans whose check-ins may count: only on the days each was current.</summary>
     public IReadOnlyList<Guid> PlanIds => [active.Id, .. earlier.Select(p => p.Id)];
 
+    /// <summary>Replaced private plans, newest first.</summary>
+    public IReadOnlyList<SavedPlan> Earlier => earlier;
+
     /// <summary>
     /// The plan that was current when the day's first run started, or at the start of a day without one. An earlier plan was
     /// current from when it was saved until it was archived; days no earlier plan covers belong to today's plan, as before.

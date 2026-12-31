@@ -4,7 +4,7 @@ import { formatDistance, parseTimeSpan, toKilometres, toTimeSpan, type Units } f
 import type { ActivitySummary, BodyArea, CheckInStatus, PainLevel, Session, SessionType } from '../../lib/types'
 import { DurationInput } from '../builder/controls'
 import { durationSeconds, toDuration, type Duration } from '../builder/duration'
-import { BODY_AREAS, checkInSummary, EFFORT_WORDS, EXPECTED_EFFORT, PAIN, STATUSES } from './check-in-copy'
+import { BODY_AREAS, checkInSummary, EFFORT_WORDS, expectedEffort, PAIN, STATUSES } from './check-in-copy'
 import { RunResult } from './RunResult'
 import { RUN_TYPES } from './run-types'
 import type { SessionCoach } from './useCheckIns'
@@ -68,7 +68,7 @@ export function CheckInCard({
   if (session.date > coach.today) return null
 
   const skipped = status === 'Skipped'
-  const expected = EXPECTED_EFFORT[actualType || (status === 'SwappedForEasy' ? 'Easy' : session.type)]
+  const expected = expectedEffort(actualType || (status === 'SwappedForEasy' ? 'Easy' : session.type), actualType ? '' : session.title)
   const distanceKm =
     distance.trim() === ''
       ? null

@@ -225,6 +225,8 @@ export interface PersonalCoachSuggestion {
   summary: string
   status: 'Pending' | 'Accepted' | 'Declined' | 'Expired' | 'NeedsReview'
   proposal?: WeeklyProposal | null
+  /** Every run a new marathon target would change. */
+  edits?: SessionEdit[]
   /** Edited sessions already downloaded to the watch as they are now. */
   onWatch?: string[]
 }
@@ -341,7 +343,15 @@ export interface PerformanceOutlook {
   longestRunKm: number; typicalWeeklyKm: number | null; expiresAt: string | null
 }
 
+export interface RaceAimPreview { plan: TrainingPlan; notes: string[]; stamp: string }
+
 export interface PrivateCoachPilot {
+  timeTrial?: {
+    plannedOn: string; date: string; distanceKm: number; elapsedSeconds: number
+    estimatedRaceSeconds: number | null
+    reach: 'WithinReach' | 'Stretch' | 'Beyond' | 'NotAssessed'
+    fasterPacesHeld: boolean
+  } | null
   paceReview?: PrivatePilotChange | null
   paceReviewNote?: string | null
   importedTraining?: PrivateTrainingSnapshot | null

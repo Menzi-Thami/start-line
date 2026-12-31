@@ -202,6 +202,11 @@ public sealed record PrivateSession(Guid Id, DateOnly Date, SessionType Type, st
     /// <summary>A timed benchmark: the explicit flag when the plan has one, otherwise the older title convention.</summary>
     public bool IsTimeTrial => TimeTrial ?? (Type is not (SessionType.Strength or SessionType.Race) && Title.Contains("time trial", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>How far a time trial is timed over, without its warm-up and cool-down.</summary>
+    public double? TrialKm => Longest(PaceZone.Race) ?? Longest(PaceZone.Interval) ?? Longest(PaceZone.Tempo);
+
+    private double? Longest(PaceZone zone) => Steps.Where(s => s.Kind == StepKind.Run && s.Zone == zone).Max(s => s.DistanceKm);
+
     public PlannedSession ToPlanned() => new(Date, Type, Title,
         string.Create(CultureInfo.InvariantCulture, $"{(Gym is { } gym ? $"{gym} body · {DurationMinutes} min{(Sets is { } sets ? $" · {sets} sets" : "")}{(ReducedLoad ? " · Reduced load" : "")}. " : "")}Target effort {TargetRpe}/10.{(Steps.Count == 0 ? "" : $" {string.Join("; ", Steps.Select(s => s.Describe()))}.")}{(Notes is null ? "" : $" {Notes}")}"),
         "Follow your private prescription; warm-up, recoveries and cool-down are included.", DistanceKm, Zone,

@@ -42,13 +42,13 @@ public class MarathonProgressionTests
         var updated = saved.Prescription.ShouldNotBeNull();
         updated.Sessions[0].ShouldBe(past);
         updated.Sessions[1].ShouldBe(easy);
-        updated.Sessions[2].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
+        updated.Sessions[2].Steps.Single().FastestSecondsPerKm.ShouldBe(313);
         updated.Sessions[2].DistanceKm.ShouldBe(22);
         updated.Sessions[3].ShouldBe(moved);
-        updated.Sessions[4].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
+        updated.Sessions[4].Steps.Single().FastestSecondsPerKm.ShouldBe(313);
         updated.Sessions[4].Title.ShouldBe(race.Title);
-        updated.Sessions[5].Steps.Single().FastestSecondsPerKm.ShouldBe(312);
-        updated.Sessions[5].Title.ShouldBe("Finish at 5:12–5:17");
+        updated.Sessions[5].Steps.Single().FastestSecondsPerKm.ShouldBe(313);
+        updated.Sessions[5].Title.ShouldBe("Finish at 5:13-5:18");
         updated.Sessions[5].Notes.ShouldBe(finish.Notes);
         updated.Sessions[6].ShouldBe(trial);
         Should.Throw<DomainException>(() => saved.TrainForRaceAim(target, today, blocked));
@@ -104,8 +104,8 @@ public class MarathonProgressionTests
         final.ShouldNotBeNull().GoalSeconds.ShouldBe(13499);
         MarathonProgression.Propose(plan, goalReview, previous, today, blocked, TimeSpan.FromSeconds(13499), aim).ShouldBeNull();
         MarathonProgression.NextTarget(goal, TimeSpan.FromHours(4)).ShouldBe((int)goal.TotalSeconds);
-        var calibrated = PrescriptionRevision.Apply(plan, faster, today, blocked);
-        calibrated.Paces.Single().FastestSecondsPerKm.ShouldBe(312);
+        var calibrated = GoalTraining.Change(plan, null, (int)goal.TotalSeconds, faster.GoalSeconds!.Value, today, blocked).Plan;
+        calibrated.Paces.Single().FastestSecondsPerKm.ShouldBe(313);
         calibrated.Sessions[0].ShouldBe(past);
         Suggest(week with { TimeTrial = trial with { Metres = 5000 } }).ShouldBeNull();
     }

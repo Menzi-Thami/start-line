@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../lib/api-client'
 import type { BodyArea, CheckIn, CheckInRequest, CheckInStatus, LegSoreness, PainLevel, Session } from '../../lib/types'
-import { BODY_AREAS, EFFORT_WORDS, EXPECTED_EFFORT, PAIN, ratingSummary, STATUSES } from './check-in-copy'
+import { BODY_AREAS, EFFORT_WORDS, expectedEffort, PAIN, ratingSummary, STATUSES } from './check-in-copy'
 import { AdaptationPrompt } from './AdaptationPrompt'
 import type { SessionCoach } from './useCheckIns'
 
@@ -92,7 +92,7 @@ export function PostRunRating({ session, coach, onFullForm, onDismiss, quickTick
   if (session.date > coach.today || session.type === 'Race' || session.type === 'Strength') return null
 
   const skipped = status === 'Skipped'
-  const expected = EXPECTED_EFFORT[status === 'SwappedForEasy' ? 'Easy' : session.type]
+  const expected = expectedEffort(status === 'SwappedForEasy' ? 'Easy' : session.type, session.title)
   const ready = skipped || effort !== null
   const pending = coach.pendingFor?.(session) ?? false
   // An in-week self-report is durable; meaningful advice must not vanish on refresh or navigation.

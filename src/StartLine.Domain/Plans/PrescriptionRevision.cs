@@ -28,7 +28,6 @@ public static partial class PrescriptionRevision
         {
             case CoachChangeKind.AddDistance:
             case CoachChangeKind.MarathonBlock:
-            case CoachChangeKind.MarathonGoal:
                 return BuildMarathon(prescription, change, today, protectedDates);
             case CoachChangeKind.None:
                 return prescription;
@@ -58,6 +57,13 @@ public static partial class PrescriptionRevision
             case CoachChangeKind.Paces:
                 if (change.PaceShiftSeconds is not { } shift || Math.Abs(shift) > PersonalCoach.MaxPaceShiftAfterTimeTrial || shift == 0)
                     throw new DomainException($"Paces move by 1 to {PersonalCoach.MaxPaceShiftAfterTimeTrial} seconds per kilometre at a time.");
+                // Marathon pace belongs to the runner's target, so only a new target moves it.
+                if (GoalTraining.IsMarathon(prescription.Sessions.Single(s => s.Type == SessionType.Race).DistanceKm))
+                    return prescription with
+                    {
+                        Paces = [.. prescription.Paces.Select(p => Quicker(p, 0, shift))],
+                        Sessions = [.. prescription.Sessions.Select(s => Changeable(s) && s.Type != SessionType.Race && !s.IsTimeTrial ? Quicker(s, 0, shift) : s)],
+                    };
                 return prescription with
                 {
                     Paces = [.. prescription.Paces.Select(p => QualityZones.Contains(p.Zone) ? Faster(p, shift) : p)],
@@ -96,26 +102,6 @@ public static partial class PrescriptionRevision
         if (change.Kind != CoachChangeKind.AddDistance && change.GoalSeconds is not (>= 7200 and <= 25200))
             throw new DomainException("The marathon target is missing.");
         var pace = Math.Floor(change.GoalSeconds.GetValueOrDefault() / race.DistanceKm);
-        PrivateStep AtGoal(PrivateStep step) => step.Kind == StepKind.Repeat
-            ? step with { Steps = [.. step.Steps.Select(AtGoal)] }
-            : step.Zone == PaceZone.Race ? step with { FastestSecondsPerKm = pace, SlowestSecondsPerKm = pace + 5, Effort = "marathon pace" } : step;
-        static bool HasRacePace(IReadOnlyList<PrivateStep> steps) => steps.Any(s => s.Kind == StepKind.Repeat ? HasRacePace(s.Steps) : s.Zone == PaceZone.Race);
-        // Words that quote the old race pace move with it, or the title would say one pace and the steps another.
-        string? Requoted(string? text, IReadOnlyList<PrivateStep> steps) =>
-            PrivateCoachPilotRevisionRules.ReplaceQuotedPaces(text, steps, zone => zone == PaceZone.Race, _ => ((int)pace, (int)pace + 5));
-        if (change.Kind == CoachChangeKind.MarathonGoal)
-        {
-            if (blocked.Contains(race.Date)) throw new DomainException("The race has been edited.");
-            return plan with
-            {
-                Paces = [.. plan.Paces.Select(p => p.Zone == PaceZone.Race ? new PrivatePace(PaceZone.Race, pace, pace + 5) : p)],
-                Sessions = [.. plan.Sessions.Select(s => s.Date > today && !blocked.Contains(s.Date)
-                    && s.Type != SessionType.Strength && !s.IsTimeTrial && HasRacePace(s.Steps)
-                    ? s.Type == SessionType.Race ? s with { Steps = [.. s.Steps.Select(AtGoal)] }
-                        : s with { Steps = [.. s.Steps.Select(AtGoal)], Title = Requoted(s.Title, s.Steps)!, Notes = Requoted(s.Notes, s.Steps) }
-                    : s)],
-            };
-        }
         var run = plan.Sessions.SingleOrDefault(s => s.Id == change.SessionId);
         if (run is null || run.Date <= today || blocked.Contains(run.Date) || run.Date < start || run.Date >= start.AddDays(7)
             || run.Steps is not [{ Kind: StepKind.Run, DistanceKm: > 0, Zone: PaceZone.Easy or PaceZone.LongRun }])
@@ -139,6 +125,56 @@ public static partial class PrescriptionRevision
         };
         return plan with { Sessions = [.. plan.Sessions.Select(s => s.Id == run.Id ? updated : s)] };
     }
+
+    internal static PrivatePace Quicker(PrivatePace pace, int race, int speed) => By(pace.Zone, race, speed) is var by and not 0
+        ? pace with { FastestSecondsPerKm = pace.FastestSecondsPerKm - by, SlowestSecondsPerKm = pace.SlowestSecondsPerKm - by } : pace;
+
+    /// <summary>Moves race pace, and tempo with intervals, by so many seconds per kilometre. Words that quote those paces move too.</summary>
+    internal static PrivateSession Quicker(PrivateSession session, int race, int speed)
+    {
+        if (!Leaves(session.Steps).Any(s => By(s, race, speed) != 0)) return session;
+        PrivateStep Step(PrivateStep step) => step.Kind == StepKind.Repeat ? step with { Steps = [.. step.Steps.Select(Step)] }
+            : By(step, race, speed) is var by and not 0 && step.FastestSecondsPerKm is { } fast && step.SlowestSecondsPerKm is { } slow
+                ? step with
+                {
+                    FastestSecondsPerKm = fast - by,
+                    SlowestSecondsPerKm = slow - by,
+                    Effort = WeeklyOperations.IsSteadyFinish(step) ? WeeklyOperations.SteadyFinish(fast - by) : Words(step.Effort),
+                } : step;
+        string? Words(string? text) => PrivateCoachPilotRevisionRules.RequotePaces(text, session.Steps, zone => By(zone, race, speed));
+        return session with
+        {
+            Steps = [.. session.Steps.Select(Step)],
+            Title = session.Type == SessionType.Race ? session.Title : Words(session.Title)!,
+            Notes = Words(session.Notes),
+        };
+    }
+
+    /// <summary>A steady finish is written from race pace, though it's no quicker than tempo, so it follows race pace.</summary>
+    private static int By(PrivateStep step, int race, int speed) => WeeklyOperations.IsSteadyFinish(step) ? race : By(step.Zone, race, speed);
+
+    private static IEnumerable<PrivateStep> Leaves(IEnumerable<PrivateStep> steps) => steps.SelectMany(s => s.Kind == StepKind.Repeat ? Leaves(s.Steps) : [s]);
+
+    /// <summary>Has something a new target could move.</summary>
+    internal static bool HasWorkPaces(PrivateSession session) => Leaves(session.Steps).Any(s => s.Zone is { } zone && QualityZones.Contains(zone) && s.FastestSecondsPerKm is not null);
+
+    internal static IReadOnlyList<double> RacePaces(PrivateSession session) =>
+        [.. Leaves(session.Steps).Where(s => s is { Zone: PaceZone.Race, FastestSecondsPerKm: not null }).Select(s => s.FastestSecondsPerKm!.Value)];
+
+    /// <summary>The same work at the same paces, whatever happened to the distances around it.</summary>
+    internal static bool SameWorkPaces(PrivateSession a, PrivateSession b)
+    {
+        static IEnumerable<(PaceZone?, double?, double?)> Work(PrivateSession s) => Leaves(s.Steps).Where(l => l.Zone is { } zone && QualityZones.Contains(zone))
+            .Select(l => (l.Zone, l.FastestSecondsPerKm, l.SlowestSecondsPerKm)).Distinct();
+        return Work(a).ToHashSet().SetEquals(Work(b));
+    }
+
+    private static int By(PaceZone? zone, int race, int speed) => zone switch
+    {
+        PaceZone.Race => race,
+        PaceZone.Tempo or PaceZone.Interval => speed,
+        _ => 0,
+    };
 
     private static PrivateStep Shorter(PrivateStep step, double factor) =>
         step.Kind == StepKind.Repeat || step.DistanceKm is not { } km || step.Zone is not (PaceZone.Easy or PaceZone.LongRun or PaceZone.Recovery)
@@ -187,4 +223,7 @@ public sealed record PrescriptionChange(DateOnly WeekStart, DateTimeOffset At, C
     public IReadOnlyList<PrivateSession>? After { get; init; }
 
     public DateTimeOffset? UndoneAt { get; init; }
+
+    /// <summary>What an earlier target had left on the sessions it rebuilt, for undo.</summary>
+    public IReadOnlyList<SessionPaceShift>? Behind { get; init; }
 }

@@ -75,7 +75,7 @@ public sealed record PrivateTrainingOutlook(
         }
 
         var minimumKm = Math.Ceiling(Math.Max(MinimumResultKm, raceKm / MaximumDistanceRatio) * 10) / 10;
-        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, from a declared race or an effort rated 8–10/10. Taperday looks for one in your recordings, so nothing needs marking. Easy runs and individual interval repetitions are not race results.");
+        var requirement = FormattableString.Invariant($"Use an elapsed-time result of at least {minimumKm:0.#} km from the last {EvidenceWindowDays} days, from a declared race, a time trial in your plan or an effort rated 8–10/10. Taperday looks for one in your recordings, so nothing needs marking. Easy runs and individual interval repetitions are not race results.");
         var ultra = raceKm > MaximumRaceKm;
         if (ultra)
             requirement = FormattableString.Invariant($"For {raceKm:0.##} km, use a recent race or confirmed hard effort within 2% of that distance from the last {EvidenceWindowDays} days. Shorter workouts still count towards training.");
@@ -222,7 +222,7 @@ public sealed record PrivateTrainingOutlook(
             || !double.IsFinite(result.DistanceKm) || result.DistanceKm < MinimumResultKm
             || result.ElapsedSeconds <= 0 || (result.DistanceKm > MaximumRaceKm && !ComparableUltra(result.DistanceKm, raceKm))
             || !(result.Effort is >= MinimumHardEffort and <= MaximumEffort
-                || result.Effort is null && (result.Detected || result.DeclaredRace && result.Kind == PrivateBenchmarkKind.Race)))
+                || result.Effort is null && (result.Detected || result.Trial || result.DeclaredRace && result.Kind == PrivateBenchmarkKind.Race)))
         {
             return "Invalid, easy or unmeasured results were ignored; a hard elapsed-time measurement is required.";
         }

@@ -296,7 +296,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             return (null, "Paces stay fixed in the final two weeks.");
         var recent = await WorkoutEvidence.RecentAsync(db, access.Saved, access.Today, access.Now, hasUploads, cancellationToken);
         if (recent.Length == 0)
-            return (null, "Speed reviews use hard efforts from direct Garmin imports, uploaded files or entered results. Strava comparisons are temporary.");
+            return (null, "Speed reviews start once there’s a hard effort in your Garmin runs, uploaded files or entered results.");
         var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
         if (tempo is null) return (null, "This plan has no tempo pace range.");
         var latest = recent[0];
@@ -441,7 +441,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
                 if (double.IsFinite(pace))
                 {
                     var direction = pace > tempo.SlowestSecondsPerKm ? "slower than" : pace < tempo.FastestSecondsPerKm ? "faster than" : "within";
-                    fitness = (null, $"Recent Strava efforts point to a tempo pace {direction} your current range. This comparison expires with the recordings. Direct Garmin imports, files and entered results can support a saved change.");
+                    fitness = (null, $"Your recent hard efforts point to a tempo pace {direction} your current range.");
                 }
             }
         }

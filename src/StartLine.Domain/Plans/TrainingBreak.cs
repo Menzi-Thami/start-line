@@ -150,6 +150,7 @@ public static class TrainingBreaks
         var ordered = breaks.OrderBy(b => b.From).ToList();
         var returns = new Return?[ordered.Count];
         var since = (Km: 0.0, WrittenKm: 0.0);
+        var peakKm = plan.Weeks.Where(w => w.Phase is not (TrainingPhase.Taper or TrainingPhase.RaceWeek)).Select(w => w.PlannedKm).DefaultIfEmpty().Max();
         for (var i = 0; i < ordered.Count; i++)
         {
             var rest = ordered[i];
@@ -169,7 +170,7 @@ public static class TrainingBreaks
             var from = returns[i] = ReturnTo(asPlanned, rest, first, For(rest, ordered), earlier < 0 ? null : ordered[earlier], earlier < 0 ? null : returns[earlier]);
             if (from is null) continue;
             var back = ComeBack(plan, rest, from.Way, from.Before, until, scale, growsFromReal: true);
-            if (scale) (plan, since) = GrowFromReal(plan, back, rest, from.Before, until, since);
+            if (scale) (plan, since) = GrowFromReal(plan, back, rest, from, until, since, peakKm);
             else (plan, since) = (back, default);
             // A rebuild starts the plan itself from less, so there's no way back left to finish.
             if (!scale) returns[i] = null;
@@ -289,7 +290,8 @@ public static class TrainingBreaks
 
     /// <summary>What someone comes back to after a break in version 5, and how.</summary>
     /// <param name="Before">The biggest week and longest run they had before it.</param>
-    private sealed record Return((double WeekKm, double LongestKm) Before, WayBack Way, DateOnly Back, double FitnessShare)
+    /// <param name="IsUnfinished">They were still on the way back from an earlier break when this one began.</param>
+    private sealed record Return((double WeekKm, double LongestKm) Before, WayBack Way, DateOnly Back, double FitnessShare, bool IsUnfinished = false)
     {
         /// <summary>How far back they are by a day, as a share of what they did before.</summary>
         public double ShareBy(DateOnly day) => Way.StartShare + Way.WeeklyStep * ((day.DayNumber - Back.DayNumber) / 7);
@@ -310,7 +312,7 @@ public static class TrainingBreaks
             var had = (WeekKm: last.Before.WeekKm * last.FitnessShare, LongestKm: last.Before.LongestKm * last.FitnessShare);
             var share = last.ShareBy(first.From);
             return share < 1
-                ? new(had, way with { StartShare = way.StartShare * share, WeeklyStep = way.WeeklyStep > 0 ? way.WeeklyStep : last.Way.WeeklyStep }, rest.Back, rest.FitnessShare)
+                ? new(had, way with { StartShare = way.StartShare * share, WeeklyStep = way.WeeklyStep > 0 ? way.WeeklyStep : last.Way.WeeklyStep }, rest.Back, rest.FitnessShare, IsUnfinished: true)
                 : new((Math.Max(had.WeekKm, recent.WeekKm), Math.Max(had.LongestKm, recent.LongestKm)), way, rest.Back, rest.FitnessShare);
         }
 
@@ -376,11 +378,12 @@ public static class TrainingBreaks
     /// by its normal step, so neither jumps to what was written nor stays where the break left it. The taper comes down from
     /// the weeks since the break by as much as it was written to.
     /// </summary>
+    /// <param name="peakKm">The biggest week before the taper, as the plan was written.</param>
     /// <param name="earlier">The biggest whole week since the breaks before this one, and as it was written. The taper goes by it when no whole week follows this one.</param>
     private static (TrainingPlan Plan, (double Km, double WrittenKm) Since) GrowFromReal(TrainingPlan written, TrainingPlan plan, TrainingBreak rest,
-        (double WeekKm, double LongestKm) before, DateOnly until, (double Km, double WrittenKm) earlier)
+        Return from, DateOnly until, (double Km, double WrittenKm) earlier, double peakKm)
     {
-        var (reachedKm, longestKm) = (before.WeekKm * rest.FitnessShare, before.LongestKm * rest.FitnessShare);
+        var (reachedKm, longestKm) = (from.Before.WeekKm * rest.FitnessShare, from.Before.LongestKm * rest.FitnessShare);
         var (sinceKm, writtenSinceKm, longSinceKm) = (0.0, 0.0, 0.0);
         var weeks = plan.Weeks.ToList();
         for (var i = 0; i < weeks.Count; i++)
@@ -395,7 +398,9 @@ public static class TrainingBreaks
             var mostKm = isLighter ? fullKm * TrainingPlanGenerator.CutbackFactor
                 : isBuilding ? reachedKm * (1 + GrowthPastBefore)
                 : writtenSinceKm > 0 ? askedKm * Math.Min(1, sinceKm / writtenSinceKm)
-                : Math.Min(reachedKm * (1 + GrowthPastBefore), earlier.WrittenKm > 0 ? askedKm * Math.Min(1, earlier.Km / earlier.WrittenKm) : double.MaxValue);
+                : Math.Min(reachedKm * (1 + GrowthPastBefore), earlier.WrittenKm > 0 ? askedKm * Math.Min(1, earlier.Km / earlier.WrittenKm)
+                    // No whole week since either break: the taper comes down from where the way back has them, by as much as it was written to.
+                    : from.IsUnfinished && peakKm > 0 ? askedKm * Math.Min(1, reachedKm * Math.Min(1, from.ShareBy(week.StartDate)) / peakKm) : double.MaxValue);
             // What they ran earlier in the week of the break is part of that week, though the days left always keep their share of it.
             if (week.StartDate < rest.From)
             {

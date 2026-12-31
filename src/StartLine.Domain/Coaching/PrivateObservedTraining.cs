@@ -186,7 +186,6 @@ public static class PrivateObservedTraining
     public static PrivateTrainingOutlook WithContext(PrivateTrainingOutlook outlook, PrivateTrainingSnapshot training, double raceKm)
     {
         var reasons = outlook.Reasons.Concat(training.Reasons).ToList();
-        if (training.StravaRuns > 0) reasons.Add("Strava-derived evidence is calculated from available recordings on each read. It disappears when the source expires or is disconnected and is never copied into manual benchmarks or sent to external MCP clients.");
         if (outlook.Status != "Estimate") return outlook with { Reasons = reasons };
         var thin = training.CompleteWeeks < RequiredCompleteWeeks || training.TypicalWeeklyKm < raceKm * MinimumWeeklyRaceShare
             || training.LongestRunKm < raceKm * .5;

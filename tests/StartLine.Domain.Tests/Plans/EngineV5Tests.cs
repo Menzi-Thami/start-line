@@ -876,6 +876,20 @@ public sealed class EngineV5Tests
             select $"{race.Km} km {level} {runner}, {days} days off: the taper starts at {first}, after {most} at most");
 
     [Fact]
+    public void A_second_break_before_a_whole_week_back_does_not_make_the_taper_bigger() =>
+        ShouldHold(
+            from race in Races.Skip(3).Take(2)
+            from level in Levels
+            from runner in new[] { (3, 25.0), (4, 35.0), (5, 45.0), (7, 70.0) }
+            let written = TrainingPlanGenerator.Generate(Runner(race.Km, race.Minutes, 12, runner.Item1, runner.Item2, level))
+            let gone = Off(Today.AddDays(24), 21)
+            let laid = TrainingBreaks.Apply(written, [gone, Off(Today.AddDays(54), 3)], growsFromReal: true)
+            let most = laid.Weeks.Where(w => IsBuilding(w) && w.StartDate.AddDays(7) > gone.Back).Max(w => w.PlannedKm)
+            let taper = laid.Weeks.Where(w => w.Phase == TrainingPhase.Taper).Max(w => w.PlannedKm)
+            where taper > most
+            select $"{race.Km} km {level} {runner}: the taper reaches {taper}, after {most} at most");
+
+    [Fact]
     public void Weeks_go_on_growing_when_runs_are_at_their_shortest()
     {
         var written = TrainingPlanGenerator.Generate(Runner(42.195, 300, 20, 3, 25, TrainingLevel.Easy));

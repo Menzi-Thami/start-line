@@ -337,7 +337,7 @@ export interface PrivateTrainingSnapshot {
 /** Any runner's outlook for their own plan, worked out from held runs on each read. */
 export interface PerformanceOutlook {
   raceAim: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; runs: number; stravaRuns: number
-  longestRunKm: number; typicalWeeklyKm: number | null; expiresAt: string | null; suggestedFinishSeconds?: number | null
+  longestRunKm: number; typicalWeeklyKm: number | null; expiresAt: string | null
 }
 
 export interface PrivateCoachPilot {

@@ -73,7 +73,7 @@ it('refreshes the actual Home outlook when a recording disappears and reopens th
   const home = (runs: import('../../lib/types').ActivitySummary[]) => <AuthContext.Provider value={auth}><Home {...props} runs={runs} /></AuthContext.Provider>
   const mounted = render(home([run]))
   const banner = await screen.findByRole('region', { name: 'Your training outlook' })
-  expect(banner).toHaveTextContent('11 from Strava')
+  expect(banner).toHaveTextContent('Reviewed 12 available runs')
   const reads = get.mock.calls.length
   get.mockResolvedValue(empty)
   mounted.rerender(home([]))

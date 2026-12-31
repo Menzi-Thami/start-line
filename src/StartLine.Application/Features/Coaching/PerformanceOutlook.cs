@@ -21,12 +21,9 @@ namespace StartLine.Application.Features.Coaching;
 /// they've been running. <see cref="RaceAim"/> is the finish they dream of; the outlook's goal is what the plan trains for.
 /// </summary>
 /// <param name="ExpiresAt">When the first synced run behind it lapses, and the outlook has to be worked out again.</param>
-/// <param name="SuggestedFinishSeconds">
-/// A time to offer as the next goal. Once taken it's kept with the plan, so it comes from uploads only, never from a synced run.
-/// </param>
 public sealed record PerformanceOutlookDto(
     TimeSpan? RaceAim, PrivateTrainingOutlook Outlook, int Runs, int StravaRuns, double LongestRunKm, double? TypicalWeeklyKm, DateTimeOffset? ExpiresAt,
-    GoalVerdict RaceAimVerdict = GoalVerdict.NotAssessed, int? SuggestedFinishSeconds = null);
+    GoalVerdict RaceAimVerdict = GoalVerdict.NotAssessed);
 
 /// <summary>
 /// The outlook for any runner's own current plan. Worked out on each read and never stored: a synced run is a 7-day cache, and
@@ -51,19 +48,12 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
         var runs = await db.Activities.AsNoTracking().Visible(now).Include(a => a.Splits)
             .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
         var history = await RunnerHistory.PreviousAsync(db, runner.Id, saved.Id, from, today, cancellationToken);
-        (PrivateTrainingOutlook Outlook, PrivateTrainingSnapshot Training) From(IReadOnlyList<Activity> recordings)
-        {
-            var observed = PrivateObservedTraining.Assess(raceKm, today, now, recordings, checkIns, saved.PilotRecordingFeedback, [], history);
-            return (PrivateObservedTraining.WithContext(
-                PrivateTrainingOutlook.AssessObservations(raceKm, (int)saved.Inputs.GoalTime.TotalSeconds, today, observed.Results), observed.Training, raceKm), observed.Training);
-        }
-
-        var (outlook, training) = From(runs);
-        var uploads = runs.Where(a => a.Source == ActivitySource.Upload).ToList();
-        var own = uploads.Count == runs.Count ? outlook : From(uploads).Outlook;
+        var observed = PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, [], history);
+        var outlook = PrivateObservedTraining.WithContext(
+            PrivateTrainingOutlook.AssessObservations(raceKm, (int)saved.Inputs.GoalTime.TotalSeconds, today, observed.Results), observed.Training, raceKm);
+        var training = observed.Training;
         return new(saved.RaceAim, outlook, training.Runs, training.StravaRuns, training.LongestRunKm,
-            training.CompleteWeeks == 0 ? null : training.TypicalWeeklyKm, training.ExpiresAt, outlook.VerdictOn(saved.RaceAim),
-            own.ProjectionOnly ? null : own.CentralSeconds);
+            training.CompleteWeeks == 0 ? null : training.TypicalWeeklyKm, training.ExpiresAt, outlook.VerdictOn(saved.RaceAim));
     }
 }
 

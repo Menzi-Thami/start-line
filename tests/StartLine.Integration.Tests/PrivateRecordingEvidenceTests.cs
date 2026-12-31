@@ -133,7 +133,7 @@ public partial class PrivateCoachPilotTests
         await Recording(factory, owner, race: true);
         var synced = await Context(owner.Client);
         (synced.TryGetProperty("paceReview", out var review) && review.ValueKind == JsonValueKind.Object).ShouldBeFalse();
-        synced.GetProperty("paceReviewNote").GetString()!.ShouldContain("Recent Strava efforts");
+        synced.GetProperty("paceReviewNote").GetString()!.ShouldContain("Your recent hard efforts");
         var run = await Recording(factory, owner, daysAgo: 2, upload: true, garmin: garmin);
         await Json(await Classify(owner.Client, run.Id));
         var request = (await Context(owner.Client)).GetProperty("paceReview");

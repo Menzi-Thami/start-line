@@ -55,8 +55,9 @@ Rate limits (per app, shared by every runner): 200 requests per 15 min and 2,000
   - **The coach's weekly call** (`CoachWeek`, kept for good so a plan never changes after the fact) is made only from
     check-ins and uploaded runs (`CoachEvidence`): no synced run counts as evidence, and the fitness estimate behind a
     call's paces uses uploads' best efforts only. Calls made before 26 Oct 2026 may have used a synced run.
-  - **The time Home offers as a next goal** is kept with the plan once a runner takes it, so it's worked out from uploads
-    only. The estimate beside it can use synced runs: it's only shown, and never stored. A time the runner types is their own.
+  - **The time Home offers as a next goal** is the estimate beside it, from all of the runner's runs. Nothing is
+    stored by offering it: it only fills in the picker. What's kept is the goal the runner chooses and confirms, their own
+    answer (owner's decision, 31 Dec 2026).
   - **The saved-only running log** (`RunningLog.Of`, default `GET /me/running`) counts ticked sessions at their planned distance (the
     runner's own distance if they gave one; half for a run cut short, as the coach counts it) and uploads at their
     measured distance. A day with an upload counts the upload and none of that day's ticks. Home's read-only current

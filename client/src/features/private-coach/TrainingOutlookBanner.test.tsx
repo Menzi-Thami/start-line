@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
+import { trainingChanges } from './training-changes'
 import { TrainingChange } from './TrainingChange'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthContext, accountsOff } from '../../app/auth-context'
@@ -117,6 +118,24 @@ describe('the private training outlook', () => {
       act(() => { vi.advanceTimersByTime(11000) })
       expect(dismiss).toHaveBeenCalledTimes(1)
     } finally { vi.useRealTimers() }
+  })
+
+  it('compares each speed zone inside repeats and leaves unchanged runs out', () => {
+    const plan = (pace: number) => {
+      const week = planFixture.weeks[0]!
+      const zones = ['Tempo', 'Interval', 'Race', 'Easy'] as const
+      const sessions = zones.map(zone => {
+        const work = { kind: 'Run' as const, zone, times: 1, distanceKm: 1, durationSeconds: null,
+          fastestSecondsPerKm: pace, slowestSecondsPerKm: pace + 5, effort: null, steps: [] }
+        return { ...week.sessions[0]!, type: 'Intervals' as const, title: zone, prescriptionId: zone,
+          steps: [{ ...work, kind: 'Repeat' as const, times: 3, zone: null, steps: [work] }] }
+      })
+      return { ...planFixture, weeks: [{ ...week, sessions }] }
+    }
+    const result = trainingChanges(plan(310), plan(305), 'km')
+    expect(result.changed.map(run => run.title)).toEqual(['Tempo', 'Interval', 'Race'])
+    expect(result.changed[0]).toMatchObject({ from: '5:10–5:15/km', to: '5:05–5:10/km' })
+    expect(trainingChanges(plan(310), plan(310), 'km').changed).toEqual([])
   })
 
   it('discards an edited or stale private preview', async () => {

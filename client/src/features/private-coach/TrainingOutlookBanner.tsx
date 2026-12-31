@@ -1,6 +1,6 @@
 import { TrainingChange } from './TrainingChange'
 import { trainingChanges, type Update } from './training-changes'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
 import { api, ApiError } from '../../lib/api-client'
 import { type Units, formatDistance, formatPace, formatPaceRange, formatDate, formatDuration, parseTimeSpan, toTimeSpan } from '../../lib/format'
@@ -114,6 +114,10 @@ export function RaceAim({ privatePlan, displayUnits, standard, onTrain, marathon
   const [proposal, setProposal] = useState<{ draft: number; current?: TrainingPlan; from: number; id: string; result: RaceAimPreview } | null>(null)
   const proposed = proposal?.draft === draft && proposal.current === privatePlan && proposal.from === trainingSeconds && proposal.id === planId ? proposal.result : null
   const changes = proposed && privatePlan ? trainingChanges(privatePlan, proposed.plan, displayUnits ?? 'km').changed : []
+  const previewPanel = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (proposed) previewPanel.current?.focus()
+  }, [proposed])
   function resetPreview() {
     generation.current++
     setProposal(null)
@@ -240,7 +244,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, onTrain, marathon
           </details>
         </> : canTrain ? <>
           <p>Training target <strong>{target} → {formatDuration(draft - 1)}</strong></p>
-          {proposed ? <section aria-label="Training preview" style={{ overflowWrap: 'anywhere' }}>
+          {proposed ? <section tabIndex={-1} ref={previewPanel} aria-label="Training preview" style={{ overflowWrap: 'anywhere' }}>
             <p role="status">{changes.length ? count(changes.length, 'workout') + ' with new pace targets' : 'No individual workout pace changes found.'} Nothing saved yet.</p>
             {proposed.notes.map((note, index) => <p key={index}>{note}</p>)}
             {changes.length > 0 && <ul aria-label="Changed workouts">{changes.map(run => <li key={run.id}>

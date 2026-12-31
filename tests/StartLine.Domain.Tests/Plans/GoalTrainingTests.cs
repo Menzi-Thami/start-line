@@ -172,8 +172,11 @@ public class GoalTrainingTests
     public void The_last_two_weeks_stay_and_only_race_day_moves_in_them()
     {
         var plan = Plan();
-        plan = plan with { Sessions = [.. plan.Sessions, Session(45, SessionType.Tempo, "Tempo", Step(6, PaceZone.Tempo, 320, 330)), Session(49, SessionType.Tempo, "Race pace", Step(5, PaceZone.Race, 341, 346)),
-            Session(40, SessionType.Tempo, "Tempo", Step(6, PaceZone.Tempo, 320, 330))] };
+        plan = plan with
+        {
+            Sessions = [.. plan.Sessions, Session(45, SessionType.Tempo, "Tempo", Step(6, PaceZone.Tempo, 320, 330)), Session(49, SessionType.Tempo, "Race pace", Step(5, PaceZone.Race, 341, 346)),
+            Session(40, SessionType.Tempo, "Tempo", Step(6, PaceZone.Tempo, 320, 330))]
+        };
         var saved = Saved(plan);
         Train(saved, new(3, 45, 0));
         PrescriptionRevision.Same(saved.Prescription!.Sessions[7], plan.Sessions[7]).ShouldBeTrue();

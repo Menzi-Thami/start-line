@@ -40,7 +40,7 @@ function resultDate(value: string | null | undefined): string | null {
 /** A current estimate and the runner's chosen goal are separate facts. No timed evidence means no estimate. */
 type StandardPlan = { marathonDate?: string; units?: Units; today: string; applied: () => void }
 
-export function TrainingOutlookBanner({ privatePlan, displayUnits, standard, suggestedSeconds, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; suggestedSeconds?: number | null; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
+export function TrainingOutlookBanner({ privatePlan, displayUnits, standard, onTrain, marathon = false, progression = false, planId, raceAim = null, raceAimVerdict = 'NotAssessed', outlook, training, onManageEvidence, inPlan = false }: { standard?: StandardPlan; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon?: boolean; progression?: boolean; planId?: string; raceAim?: string | null; raceAimVerdict?: GoalVerdict; outlook: PrivateTrainingOutlook; training?: PrivateTrainingSnapshot | null; onManageEvidence?: () => void; inPlan?: boolean }) {
   const headingId = useId()
   const hasEstimate = outlook.status === 'Estimate' && outlook.evidenceCount > 0 &&
     validSeconds(outlook.lowerSeconds) && validSeconds(outlook.upperSeconds) && validSeconds(outlook.centralSeconds) &&
@@ -56,7 +56,7 @@ export function TrainingOutlookBanner({ privatePlan, displayUnits, standard, sug
           <p className="training-outlook-empty">No current race-time estimate yet</p>}
       </div>
       <div className="training-outlook-goal">
-        {planId ? <RaceAim privatePlan={privatePlan} displayUnits={displayUnits} standard={standard} suggestedSeconds={standard ? suggestedSeconds : hasEstimate && !outlook.projectionOnly && training?.stravaRuns === 0 ? outlook.centralSeconds : null} onTrain={onTrain} marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
+        {planId ? <RaceAim privatePlan={privatePlan} displayUnits={displayUnits} standard={standard} onTrain={onTrain} marathon={marathon} progression={progression} trainingSeconds={outlook.goalSeconds} estimate={hasEstimate && !outlook.projectionOnly ? outlook : null} planId={planId} aim={raceAim} verdict={raceAimVerdict} target={formatDuration(outlook.goalSeconds)} /> : <p>Goal <strong>{formatDuration(outlook.goalSeconds)}</strong></p>}
         {hasEstimate && <p>{outlook.projectionOnly ? 'Race-distance readiness is uncertain' : planId ? `Training target · ${GOAL_READ[outlook.goalVerdict]}` : GOAL_READ[outlook.goalVerdict]}</p>}
       </div>
     </div>
@@ -69,7 +69,7 @@ export function TrainingOutlookBanner({ privatePlan, displayUnits, standard, sug
     {!training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
     <details className="training-outlook-why">
       <summary>Why this outlook</summary>
-    {training && <p className="training-outlook-evidence">Reviewed {count(training.runs, 'available run')} · {training.stravaRuns} from Strava · {training.qualityRuns} with assessed work. Training changes need your approval.</p>}
+    {training && <p className="training-outlook-evidence">Reviewed {count(training.runs, 'available run')} · {training.qualityRuns} with assessed work. Training changes need your approval.</p>}
     {training && !hasEstimate && outlook.evidenceRequirement && <p className="training-outlook-evidence">{outlook.evidenceRequirement}</p>}
 
 
@@ -89,7 +89,7 @@ function editedVerdict(seconds: number | null, estimate: PrivateTrainingOutlook 
   return seconds <= estimate.upperSeconds ? 'OnTrack' : 'AheadOfGoal'
 }
 
-export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; suggestedSeconds?: number | null; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
+export function RaceAim({ privatePlan, displayUnits, standard, onTrain, marathon, progression, trainingSeconds, planId, aim: saved, verdict, target, estimate }: { standard?: StandardPlan; privatePlan?: TrainingPlan; displayUnits?: Units; onTrain?: () => Promise<TrainingPlan | void>; marathon: boolean; progression: boolean; trainingSeconds: number; estimate: PrivateTrainingOutlook | null; planId: string; aim: string | null; verdict: GoalVerdict; target: string }) {
   const auth = useAuth()
   const [goalOnly, setGoalOnly] = useState(false)
   const [update, setUpdate] = useState<Update | null>(null)
@@ -112,8 +112,8 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
 
   const [review, setReview] = useState<GoalReview | null>(null)
   const preview = review?.suggestedGoal && parseTimeSpan(review.suggestedGoal) === draft - 1 ? review : null
-  // A time that's taken is kept with the plan, so it's never one worked out from a synced run (docs/strava-sync.md).
-  const suggested = suggestedSeconds ? Math.floor(suggestedSeconds) + 1 : null
+  // The estimate on screen, offered as a start for the runner's own choice. Nothing is saved until they confirm it.
+  const suggested = estimate?.centralSeconds ? Math.floor(estimate.centralSeconds) + 1 : null
   const units = standard?.units ?? 'km'
   const ambitious = !!estimate?.lowerSeconds && draft - 1 < estimate.lowerSeconds
   const daysLeft = standard?.marathonDate ? (Date.parse(standard.marathonDate) - Date.parse(standard.today)) / 86400000 : Infinity
@@ -201,7 +201,7 @@ export function RaceAim({ privatePlan, displayUnits, standard, suggestedSeconds,
         {faster && daysLeft < 42 && <p role="status">{daysLeft < 28 ? 'Faster training targets are locked for the last four weeks. You can save the race goal separately.' : 'With four to six weeks left, your weekly coach must support a faster target.'}</p>}
         <p aria-live="polite">Finish under {formatDuration(draft)}</p>
         <p aria-live="polite">{!estimate ? 'No current estimate to compare with this time.' : ambitious ? 'This is faster than your estimated range. You can still choose it.' : draft - 1 > (estimate.upperSeconds ?? 0) ? 'This gives you more time than your current estimate.' : 'This falls within your estimated range.'}</p>
-        {(ambitious || (reviewSlower && suggested && suggested - 1 === estimate?.centralSeconds)) && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
+        {(ambitious || reviewSlower) && suggested && suggested >= 600 && suggested <= 108000 && (standard || (marathon && onTrain && suggested > 7200 && suggested <= 25200)) &&
           <button className="link-button" type="button" disabled={busy} onClick={() => { setReview(null); setProblem(null); setDraft(suggested) }}>Use suggested time from your runs · {formatDuration(suggested - 1)}</button>}
         {standard ? preview?.proposed && <>
           <p>Training target {target} → {formatDuration(draft - 1)}</p>

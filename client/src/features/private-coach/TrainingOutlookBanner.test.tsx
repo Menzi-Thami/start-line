@@ -6,6 +6,7 @@ import { TrainingChange } from './TrainingChange'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthContext, accountsOff } from '../../app/auth-context'
 import type { PrivateTrainingOutlook } from '../../lib/types'
+import { privateTrainingFixture } from '../../test/private-coach-fixture'
 import { planFixture, server } from '../../test/server'
 import { TrainingOutlookBanner } from './TrainingOutlookBanner'
 
@@ -21,10 +22,10 @@ const outlook = (overrides: Partial<PrivateTrainingOutlook> = {}): PrivateTraini
 })
 
 describe('the private training outlook', () => {
-  it('shows a slower target immediately and keeps synced estimates read-only', () => {
+  it('shows a slower target immediately and offers it only while it is due', () => {
     const { rerender } = render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => {} }} outlook={outlook({ reviewSlowerGoal: true })} /></Signed>)
     expect(screen.getByText(/Two recent workouts/)).toHaveTextContent('1:07:30')
-    expect(screen.queryByText(/Use suggested time/)).not.toBeInTheDocument()
+    expect(screen.getByText('Use suggested time from your runs · 1:07:30')).toBeInTheDocument()
     rerender(<Signed><TrainingOutlookBanner planId="first" outlook={outlook({ reviewSlowerGoal: false })} /></Signed>)
     expect(screen.queryByText(/Two recent workouts/)).not.toBeInTheDocument()
   })
@@ -39,7 +40,7 @@ describe('the private training outlook', () => {
         goalPaceSecondsPerKm: 405, paces: [], weeks: [{ number: 2, startDate: '2030-04-15', plannedKm: 32, phase: 'Build' }],
       } })
     }))
-    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} suggestedSeconds={outlook().centralSeconds} outlook={outlook()} /></Signed>)
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} outlook={outlook()} /></Signed>)
     await user.click(screen.getByText('Set race goal'))
     expect(screen.getByText(/faster than your estimated range/)).toBeVisible()
     await user.click(screen.getByText(/Use suggested time/))
@@ -54,12 +55,14 @@ describe('the private training outlook', () => {
     expect(sent).toEqual([{ chosenAim: '01:07:31' }, { chosenAim: '01:07:31', token: 'review' }])
   })
 
-  it('offers no time to take when the estimate may rest on synced runs', async () => {
+  it('offers a private plan the estimated time whatever its runs came from', async () => {
     const user = userEvent.setup()
-    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => {} }} suggestedSeconds={null} outlook={outlook()} /></Signed>)
+    const training = { ...privateTrainingFixture(), stravaRuns: 11 }
+    render(<Signed><TrainingOutlookBanner planId="first" marathon onTrain={async () => {}} training={training}
+      outlook={outlook({ goalSeconds: 12600, lowerSeconds: 13800, centralSeconds: 14100, upperSeconds: 14400 })} /></Signed>)
     await user.click(screen.getByText('Set race goal'))
-    expect(screen.getByText(/faster than your estimated range/)).toBeVisible()
-    expect(screen.queryByText(/Use suggested time/)).toBeNull()
+    await user.click(screen.getByText('Use suggested time from your runs · 3:55:00'))
+    expect(screen.getByText('Finish under 3:55:01')).toBeVisible()
   })
 
   it.each([
@@ -73,7 +76,7 @@ describe('the private training outlook', () => {
         ? HttpResponse.error()
         : HttpResponse.json({ token: 'review', suggestedGoal: '01:07:30', proposed: { goalPaceSecondsPerKm: 405, paces: [{ zone: 'LongRun', fastestSecondsPerKm: 400, slowestSecondsPerKm: 420 }], weeks: [] } })),
       http.get('*/api/v1/me/plans/first/outlook', () => HttpResponse.json({ outlook: outlook({ goalSeconds }) })))
-    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} suggestedSeconds={4050} outlook={outlook({ goalSeconds: 3600 })} /></Signed>)
+    render(<Signed><TrainingOutlookBanner planId="first" standard={{ today: '2030-04-18', applied: () => { applied = true } }} outlook={outlook({ goalSeconds: 3600 })} /></Signed>)
     await user.click(screen.getByText('Set race goal'))
     await user.click(screen.getByText(/Use suggested time/))
     await user.click(screen.getByText('Preview training'))

@@ -177,26 +177,59 @@ public sealed class SavedPlan
     public static readonly TimeSpan FastestRaceAim = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan SlowestRaceAim = TimeSpan.FromHours(30);
 
-    public void TrainForRaceAim(TimeSpan expected, DateOnly today, IReadOnlySet<DateOnly> blocked, IReadOnlyList<PrivateOutlookObservation>? evidence = null)
+    public GoalChange TrainForRaceAim(TimeSpan expected, DateOnly today, IReadOnlySet<DateOnly> blocked, IReadOnlyList<PrivateOutlookObservation>? evidence = null)
     {
         if (Status != SavedPlanStatus.Active || Prescription is null || RaceAim is not { } aim || Inputs.GoalTime != expected)
             throw new DomainException("Refresh your active private marathon plan before updating training.");
         var seconds = (int)aim.TotalSeconds - 1;
-        if (seconds is < 7200 or > 25200)
-            throw new DomainException("Choose a marathon goal above two hours and up to seven hours.");
         var race = Prescription.Sessions.Single(s => s.Type == SessionType.Race);
-        if (seconds < expected.TotalSeconds && race.Date < today.AddDays(42))
+        if (seconds is >= 7200 and <= 25200 && seconds < expected.TotalSeconds && race.Date < today.AddDays(42))
         {
-            var supported = PrivateCoachPilotRevisionRules.ReviewPace((evidence ?? []).Where(b => b.Date >= today.AddDays(-42) && b.Date <= today
-                && b.DistanceKm is >= 10 and <= 42.195 && (b.Effort >= 8 || b.Detected)).Select(b => Daniels.Vdot(b.DistanceKm * 1000, b.ElapsedSeconds)), null);
-            if (race.Date < today.AddDays(28) || !double.IsFinite(supported) || supported > Daniels.SecondsPerKm(Daniels.Vdot(42195, seconds), 0.87))
+            var supported = PrivateCoachPilotRevisionRules.ReviewPace((evidence ?? []).Where(b => b.Date >= today.AddDays(-42) && b.Date <= today && !b.Hurt
+                && b.DistanceKm is >= 10 and <= 42.195 && (b.Effort >= 8 || b.Detected || b.Trial)).Select(b => Daniels.Vdot(b.DistanceKm * 1000, b.ElapsedSeconds)), null);
+            if (race.Date < today.AddDays(GoalTraining.ClosedDays) || !double.IsFinite(supported) || supported > GoalTraining.TempoPace(seconds))
                 throw new DomainException("A faster goal needs a supporting hard result of at least 10 km with four to six weeks left. Faster goals close inside four weeks.");
         }
-        var change = new CoachChange(CoachChangeKind.MarathonGoal, today, GoalSeconds: seconds);
-        var revised = PrescriptionRevision.Apply(Prescription, change, today, blocked);
-        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
-        Inputs = Inputs.WithGoal(TimeSpan.FromSeconds(seconds));
-        Prescription = revised;
+        return TrainFor(seconds, today, blocked);
+    }
+
+    /// <summary>How far the runner's target has moved this plan from the paces it was written with. Null until they change it.</summary>
+    public GoalTraining? GoalTraining { get; private set; }
+
+    /// <summary>The plan as a new target would have it. Nothing changes here.</summary>
+    public GoalChange PreviewGoal(int goalSeconds, DateOnly today, IReadOnlySet<DateOnly> blocked) => GoalTraining.Change(
+        Prescription ?? throw new DomainException("Only a private marathon plan can train for a new target."),
+        GoalTraining, (int)Inputs.GoalTime.TotalSeconds, goalSeconds, today, blocked);
+
+    private GoalChange TrainFor(int goalSeconds, DateOnly today, IReadOnlySet<DateOnly> blocked)
+    {
+        var change = PreviewGoal(goalSeconds, today, blocked);
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription!, change.Plan, today);
+        // The limits on later pace reviews count from what the target asks, not from the target before it.
+        PilotWrittenPrescription = change.Shift(WrittenForPilot());
+        Prescription = change.Plan;
+        GoalTraining = change.Training;
+        Inputs = Inputs.WithGoal(TimeSpan.FromSeconds(goalSeconds));
+        return change;
+    }
+
+    /// <summary>The runner accepts the faster target their weekly coach suggested.</summary>
+    public void TrainForCoachGoal(int goalSeconds, PrescriptionChange change, DateOnly today, IReadOnlySet<DateOnly> blocked)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        EnsureCoachMayChange(change.WeekStart);
+        if (goalSeconds >= Inputs.GoalTime.TotalSeconds || goalSeconds != MarathonProgression.NextTarget(Inputs.GoalTime, RaceAim))
+            throw new DomainException("Review the updated marathon goal before applying this change.");
+        TrainFor(goalSeconds, today, blocked);
+        PrescriptionChanges = [.. PrescriptionChanges, change];
+    }
+
+    private void EnsureCoachMayChange(DateOnly week)
+    {
+        if (Prescription is null || Status != SavedPlanStatus.Active)
+            throw new DomainException("Only the current private plan can be revised by the coach.");
+        if (PrescriptionChanges.Any(c => c.WeekStart == week))
+            throw new DomainException("The coach has already changed this week.");
     }
 
     public void SetRaceAim(TimeSpan? aim)
@@ -402,22 +435,12 @@ public sealed class SavedPlan
     /// The weekly coach changes the current private prescription in place: same plan, same chapter, every tick kept. Only
     /// sessions after <paramref name="today"/> may differ, and a week gets one change at most.
     /// </summary>
-    public void ReviseByCoach(PrivatePrescription revised, PrescriptionChange change, DateOnly today, int? goalSeconds = null)
+    public void ReviseByCoach(PrivatePrescription revised, PrescriptionChange change, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(revised);
         ArgumentNullException.ThrowIfNull(change);
-        if (Prescription is null || Status != SavedPlanStatus.Active)
-            throw new DomainException("Only the current private plan can be revised by the coach.");
-        if (PrescriptionChanges.Any(c => c.WeekStart == change.WeekStart))
-            throw new DomainException("The coach has already changed this week.");
-        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
-        if (change.Kind == CoachChangeKind.MarathonGoal)
-        {
-            if (goalSeconds is not (>= 7200 and <= 25200) || goalSeconds.Value >= Inputs.GoalTime.TotalSeconds
-                || goalSeconds.Value != MarathonProgression.NextTarget(Inputs.GoalTime, RaceAim))
-                throw new DomainException("Review the updated marathon goal before applying this change.");
-            Inputs = Inputs with { GoalTime = TimeSpan.FromSeconds(goalSeconds.Value) };
-        }
+        EnsureCoachMayChange(change.WeekStart);
+        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription!, revised, today);
         Prescription = revised;
         PrescriptionChanges = [.. PrescriptionChanges, change];
     }
@@ -460,6 +483,8 @@ public sealed class SavedPlan
         var ids = change.Before.Select(s => s.Id).ToHashSet();
         if (PrescriptionChanges.Skip(index + 1).Any(c => c.UndoneAt is null && c.Before.Any(s => ids.Contains(s.Id))))
             throw new DomainException("A newer change touched the same sessions. Undo that first.");
+        if (!PrivateCoachPilotRevisionRules.SameRacePace(change.PacesBefore, Prescription.Paces))
+            throw new DomainException("Your target has changed since. Undo isn't possible.");
         var current = Prescription.Sessions.ToDictionary(s => s.Id);
         foreach (var written in after)
         {

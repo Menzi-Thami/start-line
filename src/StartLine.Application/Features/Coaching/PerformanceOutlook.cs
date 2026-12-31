@@ -48,7 +48,8 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
         var runs = await db.Activities.AsNoTracking().Visible(now).Include(a => a.Splits)
             .Where(a => a.RunnerId == runner.Id && a.LocalDate >= from && a.LocalDate <= today).ToListAsync(cancellationToken);
         var history = await RunnerHistory.PreviousAsync(db, runner.Id, saved.Id, from, today, cancellationToken);
-        var observed = PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, [], history);
+        var observed = PrivateObservedTraining.Assess(raceKm, today, now, runs, checkIns, saved.PilotRecordingFeedback, [], history,
+            await PlannedTimeTrials.ForAsync(db, saved, today, cancellationToken));
         var outlook = PrivateObservedTraining.WithContext(
             PrivateTrainingOutlook.AssessObservations(raceKm, (int)saved.Inputs.GoalTime.TotalSeconds, today, observed.Results), observed.Training, raceKm);
         var training = observed.Training;
@@ -58,7 +59,7 @@ internal sealed class GetPerformanceOutlookHandler(IApplicationDbContext db, Cur
 }
 
 /// <summary>Sets the finish the runner dreams of, or clears it with null. Training stays as it is.</summary>
-public sealed record SetRaceAimCommand(Guid PlanId, TimeSpan? Aim, TimeSpan? TrainFrom = null) : IRequest<RaceAimDto>;
+public sealed record SetRaceAimCommand(Guid PlanId, TimeSpan? Aim, TimeSpan? TrainFrom = null, string? Stamp = null) : IRequest<RaceAimDto>;
 
 internal static class WorkoutEvidence
 {
@@ -73,23 +74,36 @@ internal static class WorkoutEvidence
             .OrderByDescending(a => a.LocalDate).ThenBy(a => a.Id).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
         var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= from && c.Date <= today)
             .ToListAsync(cancellationToken);
-        if (uploads.Count > 0)
+        var trials = await PlannedTimeTrials.ForAsync(db, saved, today, cancellationToken);
+        if (uploads.Count > 0 || trials.Count > 0)
         {
             var observed = PrivateObservedTraining.Assess(saved.Inputs.DistanceKm!.Value, today, now,
-                uploads, entries, saved.PilotRecordingFeedback, saved.Prescription!.Sessions);
+                uploads, entries, saved.PilotRecordingFeedback, saved.Prescription!.Sessions, trials: trials);
             results.AddRange(observed.Results);
         }
 
-        return results.Where(r => r.Date >= from && r.Date <= today
-            && !entries.Any(c => c.Date == r.Date && (c.Pain != PainLevel.None || c.Ill || c.Cramps))
+        var usable = results.Where(r => r.Date >= from && r.Date <= today
+            // A time trial stands on its time, even on a bad day. It just never supports faster training then.
+            && (r.Trial || !entries.Any(c => c.Date == r.Date && (c.Pain != PainLevel.None || c.Ill || c.Cramps)))
             && r.DistanceKm >= minimumKm && r.DistanceKm <= PrivateTrainingOutlook.MaximumRaceKm
-            && r.ElapsedSeconds / r.DistanceKm is >= PrivateTrainingOutlook.MinimumSecondsPerKm and <= PrivateTrainingOutlook.MaximumSecondsPerKm)
-            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Effort).ThenByDescending(r => r.DistanceKm).ThenBy(r => r.Id)
+            && r.ElapsedSeconds / r.DistanceKm is >= PrivateTrainingOutlook.MinimumSecondsPerKm and <= PrivateTrainingOutlook.MaximumSecondsPerKm).ToList();
+        // A time trial was run to be measured. Efforts found in ordinary runs only say what the runner can do at least, so they
+        // don't dilute it; a later race or result they entered still counts.
+        if (usable.Where(r => r.Trial).Select(r => (DateOnly?)r.Date).Max() is { } tested)
+            usable.RemoveAll(r => !r.Trial && (r.Detected || r.Date < tested));
+        return usable.OrderByDescending(r => r.Date).ThenByDescending(r => r.Trial).ThenByDescending(r => r.Effort).ThenByDescending(r => r.DistanceKm).ThenBy(r => r.Id)
             .DistinctBy(r => r.Date).Take(3).ToArray();
     }
 }
 
-public sealed record RaceAimDto(TimeSpan? Aim, TimeSpan? TrainFrom = null);
+/// <param name="Stamp">From the preview: the plan the runner looked at. Training changes only while it's still that plan.</param>
+public sealed record RaceAimDto(TimeSpan? Aim, TimeSpan? TrainFrom = null, string? Stamp = null);
+
+/// <summary>What training for a target would change in a private marathon plan. Saves nothing.</summary>
+public sealed record PreviewRaceAimQuery(Guid PlanId, TimeSpan? Aim, TimeSpan? TrainFrom) : IRequest<RaceAimPreviewDto>;
+
+/// <param name="Notes">What the runner should know before choosing it, in plain words. Often empty.</param>
+public sealed record RaceAimPreviewDto(TrainingPlanDto Plan, IReadOnlyList<string> Notes, string Stamp);
 
 internal sealed class SetRaceAimValidator : AbstractValidator<SetRaceAimCommand>
 {
@@ -105,29 +119,83 @@ internal sealed class SetRaceAimHandler(IApplicationDbContext db, CurrentRunner 
         var runner = await current.RequireConsentedAsync(cancellationToken);
         var saved = await db.SavedPlans.SingleOrDefaultAsync(p => p.Id == request.PlanId && p.RunnerId == runner.Id, cancellationToken)
             ?? throw new NotFoundException("Saved plan", request.PlanId.ToString());
-        saved.SetRaceAim(request.Aim is { } aim ? TimeSpan.FromSeconds(Math.Round(aim.TotalSeconds)) : null);
+        if (request.Stamp is { } stamp && stamp != Convert.ToBase64String(saved.Version)) throw Changed();
+        saved.SetRaceAim(RaceTarget.Rounded(request.Aim));
         if (request.TrainFrom is { } expected)
-        {
-            var today = CoachCalls.LocalToday(runner, time);
-            var blocked = PersonalCoachRunner.ProtectedDates(saved);
-            blocked.UnionWith(await db.SessionCheckIns.AsNoTracking()
-                .Where(c => c.SavedPlanId == saved.Id && c.Date > today).Select(c => c.Date).ToListAsync(cancellationToken));
-            PrivateOutlookObservation[] evidence = [];
-            if (saved.Prescription is not null && saved.Inputs.RaceDate < today.AddDays(42) && saved.RaceAim <= expected)
-                evidence = await WorkoutEvidence.RecentAsync(db, saved, today, time.GetUtcNow(), true, cancellationToken, 10);
-            saved.TrainForRaceAim(expected, today, blocked, evidence);
-            var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
-            saved.Prescription!.Validate(baseline, baseline.StartDate);
-        }
+            await RaceTarget.TrainAsync(db, builder, saved, expected, CoachCalls.LocalToday(runner, time), time.GetUtcNow(), cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ConflictException("plan_changed", "Your plan changed. Refresh it before saving the goal again.");
+            throw Changed();
         }
         return new(saved.RaceAim);
+    }
+
+    private static ConflictException Changed() => new("plan_changed", "Your plan changed. Refresh it before saving the goal again.");
+}
+
+internal sealed class PreviewRaceAimHandler(IApplicationDbContext db, CurrentRunner current, PlanBuilder builder, TimeProvider time) : IRequestHandler<PreviewRaceAimQuery, RaceAimPreviewDto>
+{
+    public async Task<RaceAimPreviewDto> Handle(PreviewRaceAimQuery request, CancellationToken cancellationToken)
+    {
+        var runner = await current.RequireAsync(cancellationToken);
+        // Untracked, so the same code that saves a target can show it without saving anything.
+        var saved = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == request.PlanId && p.RunnerId == runner.Id, cancellationToken)
+            ?? throw new NotFoundException("Saved plan", request.PlanId.ToString());
+        if (request.Aim is null || request.TrainFrom is not { } expected) throw new Domain.Common.DomainException("Choose the finish time you want to train for.");
+        var today = CoachCalls.LocalToday(runner, time);
+        var stamp = Convert.ToBase64String(saved.Version);
+        saved.SetRaceAim(RaceTarget.Rounded(request.Aim));
+        var change = await RaceTarget.TrainAsync(db, builder, saved, expected, today, time.GetUtcNow(), cancellationToken);
+        var recent = await WorkoutEvidence.RecentAsync(db, saved, today, time.GetUtcNow(), true, cancellationToken);
+        var estimate = PrivateTrainingOutlook.AssessObservations(saved.Inputs.DistanceKm!.Value, (int)saved.Inputs.GoalTime.TotalSeconds, today, recent).CentralSeconds;
+        return new(builder.Build(saved, adjustments: saved.Adjustments, paceDate: today), RaceTarget.Notes(change, (int)saved.Inputs.GoalTime.TotalSeconds, estimate), stamp);
+    }
+}
+
+/// <summary>The one way a runner's target changes their training, whether it's previewed or saved.</summary>
+internal static class RaceTarget
+{
+    public static TimeSpan? Rounded(TimeSpan? aim) => aim is { } time ? TimeSpan.FromSeconds(Math.Round(time.TotalSeconds)) : null;
+
+    public static async Task<GoalChange> TrainAsync(IApplicationDbContext db, PlanBuilder builder, SavedPlan saved, TimeSpan expected, DateOnly today,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var blocked = PersonalCoachRunner.ProtectedDates(saved);
+        blocked.UnionWith(await db.SessionCheckIns.AsNoTracking()
+            .Where(c => c.SavedPlanId == saved.Id && c.Date > today).Select(c => c.Date).ToListAsync(cancellationToken));
+        PrivateOutlookObservation[] evidence = [];
+        if (saved.Prescription is not null && saved.Inputs.RaceDate < today.AddDays(42) && saved.RaceAim <= expected)
+            evidence = await WorkoutEvidence.RecentAsync(db, saved, today, now, true, cancellationToken, 10);
+        var change = saved.TrainForRaceAim(expected, today, blocked, evidence);
+        var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
+        saved.Prescription!.Validate(baseline, baseline.StartDate);
+        return change;
+    }
+
+    public static IReadOnlyList<string> Notes(GoalChange change, int goalSeconds, int? estimate)
+    {
+        var notes = new List<string>();
+        if (TimeTrialRead.ReachOf(goalSeconds, estimate) is var reach and (TimeTrialReach.Stretch or TimeTrialReach.Beyond))
+        {
+            var time = TimeSpan.FromSeconds(estimate!.Value).ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture);
+            notes.Add(reach == TimeTrialReach.Stretch
+                ? $"Your recent results point to about {time}, so this target is a stretch."
+                : $"Your recent results point to about {time}, so this target is beyond them for now. You can still train for it.");
+        }
+
+        if (change.Limited)
+            notes.Add(change.WantedSpeed > 0
+                ? FormattableString.Invariant($"This target needs tempo runs about {change.WantedSpeed} seconds per km faster. They move {change.Training.Speed} for now. A time trial or race can take them further.")
+                : FormattableString.Invariant($"Tempo runs and intervals ease by {-change.Training.Speed} seconds per km, the most a new target changes them."));
+        var race = change.Plan.Paces.FirstOrDefault(p => p.Zone == Domain.Running.PaceZone.Race);
+        var tempo = change.Plan.Paces.FirstOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
+        if (race is not null && race.FastestSecondsPerKm <= tempo?.FastestSecondsPerKm)
+            notes.Add("Marathon pace would be as fast as your tempo runs. That's too fast to hold for a whole marathon, so choose a slower target.");
+        return notes;
     }
 }
 

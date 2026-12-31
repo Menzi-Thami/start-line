@@ -1089,6 +1089,9 @@ namespace StartLine.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("DeclinedGoalSeconds");
 
+                    b.Property<string>("GoalTraining")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("GymCompletions")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

@@ -17,7 +17,11 @@ public sealed record PrivateTrainingSnapshot(DateOnly From, DateOnly Through, in
     internal bool RepeatedMisses { get; init; }
     public string StravaStatus { get; init; } = "Unknown";
 }
-public sealed record PrivateObservedEvidence(PrivateTrainingSnapshot Training, IReadOnlyList<PrivateOutlookObservation> Results);
+public sealed record PrivateObservedEvidence(PrivateTrainingSnapshot Training, IReadOnlyList<PrivateOutlookObservation> Results)
+{
+    /// <summary>The latest time trial from the plan, once it has been run.</summary>
+    public TimeTrialRun? LatestTrial { get; init; }
+}
 
 /// <summary>Owner-only, computed on read. No provider measurements or conclusions are written to saved history.</summary>
 public static class PrivateObservedTraining
@@ -33,7 +37,7 @@ public static class PrivateObservedTraining
     public static PrivateObservedEvidence Assess(double raceKm, DateOnly today, DateTimeOffset now,
         IReadOnlyList<Activity> recordings, IReadOnlyList<SessionCheckIn> checkIns,
         IReadOnlyList<PrivateRecordingFeedback> feedback, IReadOnlyList<PrivateSession> sessions,
-        IReadOnlyList<SessionCheckIn>? previous = null)
+        IReadOnlyList<SessionCheckIn>? previous = null, IReadOnlyList<PlannedTimeTrial>? trials = null)
     {
         var from = today.AddDays(-WindowDays);
         var runs = recordings.Where(a => a.LocalDate >= from && a.LocalDate <= today && Usable(a)
@@ -62,6 +66,17 @@ public static class PrivateObservedTraining
         var performance = new List<(DateOnly Date, bool Slow)>();
         var drifts = new List<double>();
         var signals = new List<string>();
+        var trialRuns = new Dictionary<Guid, (PlannedTimeTrial Trial, int Seconds)>();
+        var trialResults = new List<TimeTrialRun>();
+        bool Hurt(DateOnly day) => checkIns.Any(c => c.Date == day && (c.Pain != PainLevel.None || c.Ill || c.Cramps));
+        PrivateOutlookObservation TrialResult(Guid id, DateOnly day, PlannedTimeTrial trial, int seconds) =>
+            new(id, day, trial.Km, seconds, null, PrivateBenchmarkKind.Benchmark) { Trial = true, Hurt = Hurt(day) };
+        foreach (var trial in (trials ?? []).Where(t => PrivateTrainingOutlook.CanProject(t.Km, raceKm)))
+        {
+            if (trial.Find(runs, checkIns) is { } found) trialRuns.TryAdd(found.Run.Id, (trial, found.Seconds));
+            else if (trial.Date >= from && trial.Date <= today && !runs.Any(a => a.LocalDate == trial.Date) && trial.Typed(checkIns) is { } typed)
+                trialResults.Add(new(trial.PlannedOn, TrialResult(Guid.Empty, trial.Date, trial, typed)));
+        }
         foreach (var run in runs)
         {
             var explicitEntries = checkIns.Where(c => c.ActivityId == run.Id).ToList();
@@ -88,7 +103,7 @@ public static class PrivateObservedTraining
                 if (entry.Pain != PainLevel.None) pain = true;
                 if (entry.Effort is { } effort && target is { } expected)
                 {
-                    if (effort >= expected + 2)
+                    if (effort >= expected + 2 && !trialRuns.ContainsKey(run.Id))
                     {
                         hard++;
                         signals.Add(FormattableString.Invariant($"{run.LocalDate:dd MMM}: your effort was {effort}/10 against a target of {expected}/10; meeting pace does not override that report."));
@@ -112,7 +127,17 @@ public static class PrivateObservedTraining
             if (!ultra && problem == null && (!double.IsFinite(raceKm) || raceKm < PrivateTrainingOutlook.MinimumRaceKm || raceKm > PrivateTrainingOutlook.MaximumRaceKm
                 || Math.Max(raceKm / run.DistanceKm, run.DistanceKm / raceKm) > PrivateTrainingOutlook.MaximumDistanceRatio))
                 problem = "This effort is too far from the supported race distance for a speed projection. It still informs training coverage.";
-            var trainingOnly = own is { HardEffort: false } || entry is { Status: not CheckInStatus.Done }
+            var saidNo = own is { HardEffort: false } || entry is { Status: not CheckInStatus.Done };
+            if (!saidNo && trialRuns.TryGetValue(run.Id, out var timed))
+            {
+                trialResults.Add(new(timed.Trial.PlannedOn, TrialResult(run.Id, run.LocalDate, timed.Trial, timed.Seconds)));
+                candidates.Add(new(run.Id, run.LocalDate, Math.Round(run.DistanceKm, 2), (int)Math.Round(run.ElapsedTime.TotalSeconds),
+                    run.Source, run.CachedUntil, run.RecordedOnGarmin, run.Source == ActivitySource.Strava ? "https://www.strava.com/activities/" + run.ExternalId : null,
+                    true, false, true, own != null, own?.Effort ?? entry?.Effort,
+                    FormattableString.Invariant($"Counted as your planned {timed.Trial.Km:0.##} km time trial, on its time alone. You can mark it as training only.")));
+                continue;
+            }
+            var trainingOnly = saidNo
                 || entry?.Effort is < PrivateTrainingOutlook.MinimumHardEffort;
             if (ultra && run.Kind == ActivityKind.TreadmillRun) problem = "Treadmill distances cannot establish an ultra result.";
             var use = problem == null && !trainingOnly && (own?.HardEffort == true || run.ProviderRace || entry?.Effort == 10);
@@ -135,6 +160,7 @@ public static class PrivateObservedTraining
             else if (detected is not null) results.Add(new(run.Id, run.LocalDate, detected.DistanceMetres / 1000,
                 (int)Math.Round(detected.Elapsed.TotalSeconds), null, PrivateBenchmarkKind.Benchmark, Detected: true));
         }
+        results.AddRange(trialResults.Select(t => t.Result));
         var advice = pain || hard >= 2 ? "ReviewRecovery" : hard > 0 ? "HoldIntensity"
             : comfortable >= ComfortableSessions ? "ReviewProgression" : "KeepSteady";
         var reasons = new List<string>
@@ -162,7 +188,8 @@ public static class PrivateObservedTraining
             candidates.OrderByDescending(c => c.Used).ThenBy(c => c.TrainingOnly).ThenBy(c => c.ElapsedSeconds / c.DistanceKm).ThenByDescending(c => c.Date).ToList(), expires)
         {
             RepeatedMisses = !pain && recent.FirstOrDefault() && recent.Count(slow => slow) >= 2
-        }, results);
+        }, results)
+        { LatestTrial = trialResults.OrderByDescending(t => t.Result.Date).FirstOrDefault() };
     }
 
     public static string? BenchmarkProblem(Activity run)

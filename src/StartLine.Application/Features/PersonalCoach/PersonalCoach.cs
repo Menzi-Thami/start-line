@@ -165,6 +165,7 @@ internal sealed partial class PersonalCoachRunner(
                 read.Runs, read.Recovery, limits, ProtectedDates(saved), previous)
             {
                 RaceKm = race.DistanceKm,
+                Goal = saved.Inputs.GoalTime,
                 Feedback = feedback,
                 PastSessions = history.Sessions(week.AddDays(-28), sunday),
                 PlanChanged = history.ChangedBetween(week, sunday),
@@ -187,7 +188,7 @@ internal sealed partial class PersonalCoachRunner(
                     {
                         try
                         {
-                            PrescriptionRevision.Apply(saved.Prescription, proposal, today, blocked).Validate(baseline, baseline.StartDate);
+                            Revised(saved, proposal, today, blocked).Validate(baseline, baseline.StartDate);
                             var choice = pilot.GarminAssistantRunnerId == runnerId
                                 ? await advisor.ChooseAsync(review, previous, proposal, cancellationToken) : null;
                             var note = choice switch
@@ -362,7 +363,7 @@ internal sealed partial class PersonalCoachRunner(
             {
                 try
                 {
-                    PrescriptionRevision.Apply(saved.Prescription!, goal, today, blocked).Validate(baseline, baseline.StartDate);
+                    Revised(saved, goal, today, blocked).Validate(baseline, baseline.StartDate);
                     return review with { Change = goal with { PlanStamp = stamp }, Suggestion = CoachSuggestionStatus.Pending };
                 }
                 catch (Domain.Common.DomainException)
@@ -398,6 +399,11 @@ internal sealed partial class PersonalCoachRunner(
                 Cramps = c.Cramps,
             })];
     }
+
+    /// <summary>The plan with one coach change in it. A faster target moves everything the runner's own new target would.</summary>
+    internal static PrivatePrescription Revised(SavedPlan saved, CoachChange change, DateOnly today, IReadOnlySet<DateOnly> blocked) =>
+        change is { Kind: CoachChangeKind.MarathonGoal, GoalSeconds: { } goal } ? saved.PreviewGoal(goal, today, blocked).Plan
+            : PrescriptionRevision.Apply(saved.Prescription!, change, today, blocked);
 
     /// <summary>Dates the runner already changed themselves: the coach leaves those sessions alone.</summary>
     internal static HashSet<DateOnly> ProtectedDates(SavedPlan saved) => saved.Adjustments.Select(a => a.Date)
@@ -689,11 +695,14 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
                 if (await GetPersonalCoachHandler.FeedbackBlocksProgressionAsync(db, saved, review.WeekStart, today, cancellationToken))
                     throw new ConflictException("suggestion_feedback_changed", GetPersonalCoachHandler.FeedbackChangedMessage);
             }
-            var revised = PrescriptionRevision.Apply(prescription, review.Change, today, PersonalCoachRunner.ProtectedDates(saved));
+            var protectedDates = PersonalCoachRunner.ProtectedDates(saved);
+            var revised = PersonalCoachRunner.Revised(saved, review.Change, today, protectedDates);
             var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
             revised.Validate(baseline, baseline.StartDate);
             var touched = prescription.Sessions.Where(s => !revised.Sessions.Contains(s)).ToList();
-            saved.ReviseByCoach(revised, new PrescriptionChange(review.WeekStart, now, review.Change.Kind, review.Change.Summary, touched, prescription.Paces), today, review.Change.GoalSeconds);
+            var change = new PrescriptionChange(review.WeekStart, now, review.Change.Kind, review.Change.Summary, touched, prescription.Paces);
+            if (review.Change.Kind == CoachChangeKind.MarathonGoal) saved.TrainForCoachGoal(review.Change.GoalSeconds!.Value, change, today, protectedDates);
+            else saved.ReviseByCoach(revised, change, today);
         }
 
         week.Answer(request.Accept, now);

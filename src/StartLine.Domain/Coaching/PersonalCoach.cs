@@ -95,6 +95,9 @@ public sealed record PersonalWeekInput(
     /// <summary>The race distance, for the time trial's race prediction.</summary>
     public double RaceKm { get; init; } = 21.0975;
 
+    /// <summary>The time the plan trains for. In a marathon plan it limits how quick a time trial can make tempo and intervals.</summary>
+    public TimeSpan? Goal { get; init; }
+
     /// <summary>Check-ins for the reviewed week. Missing feedback is unknown, never a failure.</summary>
     public IReadOnlyList<PersonalFeedback> Feedback { get; init; } = [];
 
@@ -266,7 +269,8 @@ public static class PersonalCoach
                 if (runs.All(HasCompletePaceTrace) && observed >= wanted)
                 {
                     workAtPace = held / 60;
-                    if (held < WorkShareFailed * wanted)
+                    // A time trial is a measurement: a slow one is a result, not a session gone wrong.
+                    if (held < WorkShareFailed * wanted && !session.IsTimeTrial)
                     {
                         qualityFailed++;
                         flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: {held / 60:0} of {wanted / 60:0} min at work pace ({Clock(slowest)}/km or faster)."));
@@ -284,7 +288,7 @@ public static class PersonalCoach
                 }
             }
 
-            if (runs.Count > 0 && IsTimeTrial(session) && TrialMetres(session) is { } metres && BestEffort(runs, metres) is { } seconds)
+            if (runs.Count > 0 && session is { IsTimeTrial: true, TrialKm: { } km } && km * 1000 is var metres && TrialSeconds(runs, metres) is { } seconds)
             {
                 var vdot = Daniels.Vdot(metres, seconds);
                 timeTrial = new TimeTrialResult((int)metres, (int)Math.Round(seconds), Math.Round(vdot, 1), (int)Math.Round(Daniels.RaceSeconds(vdot, 21097.5)))
@@ -337,7 +341,7 @@ public static class PersonalCoach
             var onPace = outcome is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } held } && held >= WorkShareHeld * outcome.WorkMinutesPlanned.Value;
             if (AbovePlannedEffort(session, f) && harder.Add(f.Date))
                 flags.Add(string.Create(CultureInfo.InvariantCulture, $"Effort on {session.Date:ddd d MMM}: {HistoricalLabel(session.Title)} felt {f.Effort}/10 against {session.TargetRpe}/10 planned. Keep the current work paces."));
-            if (f.Effort <= session.TargetRpe - EffortMargin && onPace)
+            if (f.Effort <= session.TargetRpe - EffortMargin && onPace && !session.IsTimeTrial)
             {
                 feltEasyOnPace = true;
                 wins.Add($"{session.Title}: on pace, and you rated it easier than planned.");
@@ -361,7 +365,7 @@ public static class PersonalCoach
         var onPaceWork = outcomes.Any(o => o is { WorkMinutesPlanned: > 0, WorkMinutesAtPace: { } held } && held >= WorkShareHeld * o.WorkMinutesPlanned.Value);
         var progress = verdict == PersonalVerdict.Progress && !input.PlanChanged && onPaceWork && harder.Count == 0
             && (feltEasyOnPace || (input.Previous is { Verdict: PersonalVerdict.Progress } previousGood && previousGood.Change.Kind != CoachChangeKind.Paces));
-        var change = Decide(input, verdict, ease, timeTrial, progress, harder.Count > 0 || pain.Count > 0 || verdict == PersonalVerdict.Ease);
+        var change = Decide(input, verdict, ease, timeTrial, progress, harder.Count > 0 || pain.Count > 0 || feedback.Any(f => f.Ill || f.Cramps) || verdict == PersonalVerdict.Ease);
         return ForDisplay(new PersonalWeekReview(input.WeekStart, verdict, ease, flags, wins, signals, outcomes, change, timeTrial)
         {
             Suggestion = change.Kind == CoachChangeKind.None ? CoachSuggestionStatus.None : CoachSuggestionStatus.Pending,
@@ -428,7 +432,7 @@ public static class PersonalCoach
             && (feedback.SessionType is null || session.Type == feedback.SessionType);
 
     private static bool AbovePlannedEffort(PrivateSession session, PersonalFeedback feedback) =>
-        feedback.Effort is >= 1 and <= 10 && feedback.Effort >= session.TargetRpe + EffortMargin;
+        !session.IsTimeTrial && feedback.Effort is >= 1 and <= 10 && feedback.Effort >= session.TargetRpe + EffortMargin;
 
     /// <summary>
     /// At most one suggestion, and a small one, for the week after the one reviewed. Nothing for a week inside the taper;
@@ -441,18 +445,21 @@ public static class PersonalCoach
         if (input.Today >= taperFrom || target >= taperFrom) return CoachChange.None;
         if (timeTrial is not null && input.Plan.Paces.SingleOrDefault(p => p.Zone == PaceZone.Tempo) is { } tempo)
         {
-            var goal = Daniels.SecondsPerKm(timeTrial.Vdot, 0.87);
+            // In a marathon plan tempo gets no quicker than the target needs, as when the runner reviews their speed work.
+            var marathon = GoalTraining.IsMarathon(input.RaceKm);
+            var goal = PrivateCoachPilotRevisionRules.ReviewPace([timeTrial.Vdot], marathon ? input.Goal : null);
+            var which = marathon ? "tempo and interval paces" : "threshold, interval and race paces";
             var current = (tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2;
             var shift = (int)Math.Round(Math.Clamp(current - goal, -MaxPaceShiftAfterTimeTrial, MaxPaceShiftAfterTimeTrial));
             if (shift != 0 && (shift < 0 || !blockQuickerPaces))
                 return new CoachChange(CoachChangeKind.Paces, target, PaceShiftSeconds: shift, Summary: shift > 0
-                    ? $"Your time trial says you're fitter: make threshold, interval and race paces {shift} s/km quicker from Monday."
-                    : $"Your time trial came in slower than the plan's paces: make threshold, interval and race paces {-shift} s/km easier from Monday.");
+                    ? $"Your time trial says you're fitter: make {which} {shift} s/km quicker from Monday."
+                    : $"Your time trial came in slower than the plan's paces: make {which} {-shift} s/km easier from Monday.");
         }
 
         if (progress && verdict == PersonalVerdict.Progress)
             return new CoachChange(CoachChangeKind.Paces, target, PaceShiftSeconds: ProgressPaceStep,
-                Summary: $"The work has been on pace: try threshold, interval and race paces {ProgressPaceStep} s/km quicker from Monday. Distances stay as written.");
+                Summary: $"The work has been on pace: try {(GoalTraining.IsMarathon(input.RaceKm) ? "tempo and interval paces" : "threshold, interval and race paces")} {ProgressPaceStep} s/km quicker from Monday. Distances stay as written.");
 
         if (verdict != PersonalVerdict.Ease) return CoachChange.None;
         var future = input.Plan.Sessions.Where(s => s.Date > input.Today && s.Date >= target && s.Date < target.AddDays(7) && s.Date < taperFrom
@@ -484,9 +491,6 @@ public static class PersonalCoach
         day >= planStart && double.IsFinite(km) && plannedKm > 0 && km >= DoneShare * plannedKm && km <= MaximumMovedDistanceShare * plannedKm;
 
     private static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
-    private static bool IsTimeTrial(PrivateSession s) => s.IsTimeTrial;
-    private static double? TrialMetres(PrivateSession s) => s.Steps.Where(x => x.Kind == StepKind.Run && x.Zone == PaceZone.Race && x.DistanceKm is not null)
-        .Select(x => x.DistanceKm!.Value * 1000).DefaultIfEmpty().Max() is var m and > 0 ? m : null;
 
     private static bool SameKind(string a, string b) => a.Split(' ')[0] == b.Split(' ')[0];
 
@@ -596,6 +600,10 @@ public static class PersonalCoach
 
         return best;
     }
+
+    /// <summary>The time over a trial's distance, allowing for a watch that reads a few metres short.</summary>
+    private static double? TrialSeconds(IReadOnlyList<PersonalRun> runs, double metres) => BestEffort(runs, metres)
+        ?? (BestEffort(runs, metres * PlannedTimeTrial.WholeDistanceShare) is { } seconds ? seconds / PlannedTimeTrial.WholeDistanceShare : null);
 
     /// <summary>Median pace (s/km) of steady kilometres held within 10 bpm under the easy cap: lower means fitter.</summary>
     public static double? PaceAtCap(IEnumerable<PersonalRun> runs, int cap)

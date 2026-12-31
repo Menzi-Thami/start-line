@@ -149,7 +149,7 @@ public class WeeklyPlannerTests
     }
 
     [Theory]
-    [InlineData(true, SpeedWorkout.SixtyOneTwenty, 7, 150)]
+    [InlineData(true, SpeedWorkout.SixtyOneTwenty, 7, 135)]
     [InlineData(false, SpeedWorkout.SixtyOneTwenty, 9, 120)]
     [InlineData(false, SpeedWorkout.FourByFour, 4, 165)]
     public void Measured_repeats_adapt_one_workout_without_adding_distance(bool miss, SpeedWorkout workout, int count, int rest)
@@ -162,7 +162,12 @@ public class WeeklyPlannerTests
         edit.After.Steps[1].Steps[0].ShouldBe(edit.Before.Steps[1].Steps[0]);
         edit.After.DistanceKm.ShouldBeLessThanOrEqualTo(edit.Before.DistanceKm);
         WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits).Sessions.ShouldContain(edit.After);
-        if (!miss)
+        if (miss)
+        {
+            edit.After.DistanceKm.ShouldBeLessThan(edit.Before.DistanceKm);
+            (count * (60 + rest)).ShouldBeLessThan(8 * (60 + 120));
+        }
+        else
             Should.Throw<DomainException>(() => WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits with { NoIncrease = true }));
     }
 

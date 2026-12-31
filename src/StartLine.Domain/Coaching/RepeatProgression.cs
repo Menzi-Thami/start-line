@@ -14,7 +14,7 @@ public static class RepeatProgression
             || evidence.Race.Date.DayNumber - session.Date.DayNumber <= WeeklyProposalRules.TaperDays
             || assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Unknown
             || session.Steps is not [{ Kind: StepKind.WarmUp }, { Kind: StepKind.Repeat } block, { Kind: StepKind.CoolDown } cool]
-            || block.Steps is not [{ Kind: StepKind.Run, Zone: PaceZone.Tempo or PaceZone.Interval } work,
+            || block.Steps is not [{ Kind: StepKind.Run, Zone: PaceZone.Tempo or PaceZone.Interval, FastestSecondsPerKm: > 0, SlowestSecondsPerKm: > 0 } work,
             { Kind: StepKind.Recover, Zone: PaceZone.Easy or PaceZone.Recovery, DurationSeconds: >= 30 and <= 240 } rest])
             return null;
 
@@ -42,7 +42,16 @@ public static class RepeatProgression
         {
             if (count > 2 && (assessment.Recovery.Status == RecoveryState.Strained || history.Count == 2 && Miss(history[1].Outcome)))
                 count--;
-            recovery = Math.Min(240, seconds + 30);
+            // The extra jogs must not consume the whole removed repetition, even for short sets.
+            var extra = 30;
+            if (count < block.Times)
+            {
+                var workSeconds = work.DurationSeconds ?? work.Kilometres * (work.FastestSecondsPerKm!.Value + work.SlowestSecondsPerKm!.Value) / 2;
+                var distanceBudget = (work.Kilometres + rest.Kilometres) * seconds / rest.Kilometres;
+                var budget = Math.Min(workSeconds + seconds, distanceBudget);
+                while (extra > 0 && extra * count >= budget) extra -= 15;
+            }
+            recovery = Math.Min(240, seconds + extra);
             if (count == block.Times && recovery == seconds) return null;
             reason = "Recent repetitions slowed or fell short of pace.";
         }

@@ -32,10 +32,59 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
   return <>
     <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={Date.parse(data.plan.race.date) - Date.parse(today) >= 28 * 86400000 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
+    {data.paceReviewNote && <FitnessReview key={JSON.stringify([data.planId, data.plan.goalTime, data.paceReview, data.revisions[0]?.id])}
+      data={data} pilot={pilot} units={units} onPlanChanged={onPlanChanged} />}
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
     {proposalNotice && <p role="status" className="private-pilot-proposal-notice">{proposalNotice}</p>}
     {controls && <PilotControls key={data.planId} resultsRequest={resultsRequest} data={data} pilot={pilot} today={today} units={units} onPlanChanged={onPlanChanged} />}
   </>
+}
+
+function FitnessReview({ data, pilot, units, onPlanChanged }: {
+  data: PrivateCoachPilot; pilot: Pilot; units: Units; onPlanChanged?: (plan: TrainingPlan) => void
+}) {
+  const [preview, setPreview] = useState<PrivatePilotPreview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const request = data.paceReview
+  const shift = request?.paceShiftSeconds ?? 0
+  const submit = async () => {
+    if (!request || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      if (!preview) {
+        setPreview(await pilot.run((token, signal) => api.me.privateCoachPilot.preview(token, request, signal)))
+      } else {
+        const saved = await pilot.run((token, signal) => api.me.privateCoachPilot.apply(token, preview.token, signal))
+        if (!saved.applied || !pilot.replace(saved.context)) throw new Error('Refresh your plan to check the latest paces.')
+        onPlanChanged?.(saved.context.plan)
+      }
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 409) setPreview(null)
+      setError(reason instanceof Error ? reason.message : 'Could not check your paces.')
+    } finally { setBusy(false) }
+  }
+  return <section className="training-outlook" aria-label="Workout pace review">
+    <h3>{request ? 'Review your speed work' : 'Your training paces'}</h3>
+    <p>{data.paceReviewNote}</p>
+    {request && <p>Tempo and intervals · {Math.abs(shift)} seconds per km {shift > 0 ? 'faster' : 'slower'}.</p>}
+    <details>
+      <summary>How your target affects each run</summary>
+      <p>Race-pace blocks follow the training target you approve. Tempo and intervals follow your recent fitness.</p>
+      <p>Easy, recovery and steady long-run paces stay the same. Time trials, logged runs, gym and the last two weeks are protected.</p>
+      <ul>{data.plan.paces.map(p => <li key={p.zone}>{p.zone === 'LongRun' ? 'Long run' : p.zone} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
+    </details>
+    {preview && <>
+      <p>Your training goal, dates and race pace stay the same.</p>
+      <PlanDifference before={preview.before} proposed={preview.proposed} units={units} />
+      <button type="button" className="link-button" disabled={busy} onClick={() => setPreview(null)}>Keep current paces</button>
+    </>}
+    {request && <button type="button" className="button" disabled={busy} onClick={() => void submit()}>
+      {busy ? 'Checking…' : preview ? 'Apply reviewed paces' : 'Preview new paces'}
+    </button>}
+    {error && <p role="alert">{error}</p>}
+  </section>
 }
 
 function PilotControls({ data, pilot, today, units, onPlanChanged, resultsRequest }: { resultsRequest: number; data: PrivateCoachPilot; pilot: Pilot; today: string; units: Units; onPlanChanged?: (plan: TrainingPlan) => void }) {

@@ -340,6 +340,8 @@ export interface PerformanceOutlook {
 }
 
 export interface PrivateCoachPilot {
+  paceReview?: PrivatePilotChange | null
+  paceReviewNote?: string | null
   importedTraining?: PrivateTrainingSnapshot | null
   /** The finish the runner dreams of, as a time span. */
   raceAim?: string | null
@@ -353,6 +355,7 @@ export interface PrivateCoachPilot {
 }
 
 export interface PrivatePilotChange {
+  fitnessReview?: boolean
   kind: PrivatePilotChangeKind
   reason: string
   sessionId?: string | null

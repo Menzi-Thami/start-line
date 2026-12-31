@@ -56,7 +56,7 @@ public static partial class PrivateCoachPilotRevisionRules
             {
                 Paces = [.. current.Paces.Select(p => p.Zone is PaceZone.Tempo or PaceZone.Interval
                     ? p with { FastestSecondsPerKm = p.FastestSecondsPerKm - shift, SlowestSecondsPerKm = p.SlowestSecondsPerKm - shift } : p)],
-                Sessions = [.. current.Sessions.Select(s => s.Date > today && s.Type is not (SessionType.Race or SessionType.Strength) && !protectedDays.Contains(s.Date)
+                Sessions = [.. current.Sessions.Select(s => s.Date > today && s.Type is not (SessionType.Race or SessionType.Strength) && !s.IsTimeTrial && !protectedDays.Contains(s.Date)
                     ? s with { Steps = [.. s.Steps.Select(Shift)], Title = ShiftQuotedPaces(s.Title, s.Steps, shift)!,
                         Notes = ShiftQuotedPaces(s.Notes, s.Steps, shift) } : s)],
             };

@@ -33,7 +33,7 @@ public sealed record PrivateCoachPilotConsentRequest(bool AssistantAccess, bool 
 public sealed record PrivateCoachPilotRecordingFeedbackRequest(Guid ActivityId, bool HardEffort, int? Effort);
 public sealed record PrivateCoachPilotBenchmarkRequest(DateOnly Date, double DistanceKm, int ElapsedSeconds, int Effort, PrivateBenchmarkKind Kind);
 public sealed record PrivateCoachPilotPreviewRequest(PilotChangeKind Kind, string Reason, Guid? SessionId = null,
-    DateOnly? WeekStart = null, int? PaceShiftSeconds = null, Guid? BenchmarkId = null);
+    DateOnly? WeekStart = null, int? PaceShiftSeconds = null, Guid? BenchmarkId = null, bool FitnessReview = false);
 public sealed record PrivateCoachPilotApplyRequest(string Token);
 public sealed record PrivateCoachPilotUndoRequest(Guid RevisionId);
 public sealed record PrivateCoachPilotRevisionDto(Guid Id, DateTimeOffset At, PilotChangeKind Kind, string Reason,
@@ -61,6 +61,8 @@ public sealed record PrivateCoachPilotDto(Guid PlanId, PrivateCoachPilotConsent 
 
     /// <summary>Owner-app only. Never included in external MCP context, previews or receipts.</summary>
     public PrivateTrainingSnapshot? ImportedTraining { get; init; }
+    public PrivateCoachPilotPreviewRequest? PaceReview { get; init; }
+    public string? PaceReviewNote { get; init; }
 
     /// <summary>The finish the runner dreams of, beside the goal the plan trains for. Owner app only, like the evidence above.</summary>
     public TimeSpan? RaceAim { get; init; }
@@ -169,7 +171,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var access = await RequireAsync(assistant, true, cancellationToken);
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         await EnsureAgreesWithWeeklyCoachAsync(access, input, cancellationToken);
-        var revised = Propose(access, input, protectedDates);
+        var revised = await ProposeAsync(access, input, protectedDates, assistant, cancellationToken);
         var expires = access.Now.Add(PreviewLifetime);
         var proof = new Proof(access.Runner.Id, access.Saved.Id, access.Today, expires,
             Fingerprint(access, protectedDates), input, Guid.NewGuid(), assistant);
@@ -192,7 +194,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
         await EnsureAgreesWithWeeklyCoachAsync(access, proof.Request, cancellationToken);
-        var revised = Propose(access, proof.Request, protectedDates);
+        var revised = await ProposeAsync(access, proof.Request, protectedDates, proof.FromAssistant, cancellationToken);
         return new(token, proof.ExpiresAt, true, Summary(proof.Request), builder.Build(access.Saved, paceDate: access.Today),
             Describe(access, revised), proof.Request.Reason.Trim(), proof.FromAssistant);
     }
@@ -211,7 +213,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var protectedDates = await ProtectedDatesAsync(access, cancellationToken);
         if (proof.Fingerprint != Fingerprint(access, protectedDates)) throw Changed();
         await EnsureAgreesWithWeeklyCoachAsync(access, proof.Request, cancellationToken);
-        var revised = Propose(access, proof.Request, protectedDates);
+        var revised = await ProposeAsync(access, proof.Request, protectedDates, proof.FromAssistant || assistant, cancellationToken);
         if (assistant)
             return new(false, true, null, "Only the owner can apply this. Give them the preview's review link: it opens this exact proposal in Taperday, where they can check it and choose Apply.", await ContextAsync(access, cancellationToken, assistant: true));
         var revision = MakeRevision(access, revised, proof.ReceiptId, proof.Request.Kind, proof.Request.Reason.Trim(), proof.FromAssistant, receiptHash);
@@ -281,11 +283,66 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             .Concat(access.Saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
     }
 
-    private PrivatePrescription Propose(Access access, PrivateCoachPilotPreviewRequest input, IReadOnlySet<DateOnly> protectedDates)
+    // Only runner-entered results and uploads can influence a saved change. Detect efforts
+    // again without synced activities, even as comparison samples. Recheck on accept.
+    private async Task<(PrivateCoachPilotPreviewRequest? Request, string? Note)> FitnessAsync(Access access, CancellationToken cancellationToken)
+    {
+        var plan = access.Saved.Prescription!;
+        var race = plan.Sessions.Single(s => s.Type == SessionType.Race);
+        if (access.Today >= race.Date.AddDays(-PrivateCoachPilotRevisionRules.TaperDays))
+            return (null, "Paces stay fixed in the final two weeks.");
+        var from = access.Today.AddDays(-PrivateTrainingOutlook.EvidenceWindowDays);
+        var results = access.Saved.PilotBenchmarks.Where(b => b.Effort >= PrivateTrainingOutlook.MinimumHardEffort)
+            .Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind)).ToList();
+        var uploads = await db.Activities.AsNoTracking().Visible(access.Now).Include(a => a.Splits)
+            .Where(a => a.RunnerId == access.Runner.Id && a.Source == ActivitySource.Upload && a.LocalDate >= from && a.LocalDate <= access.Today)
+            .OrderByDescending(a => a.LocalDate).ThenBy(a => a.Id).Take(Activity.MaxPerRunner).ToListAsync(cancellationToken);
+        if (uploads.Count > 0)
+        {
+            var entries = await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == access.Saved.Id && c.Date >= from && c.Date <= access.Today)
+                .ToListAsync(cancellationToken);
+            var observed = PrivateObservedTraining.Assess(access.Saved.Inputs.DistanceKm!.Value, access.Today, access.Now,
+                uploads, entries, access.Saved.PilotRecordingFeedback, plan.Sessions);
+            results.AddRange(observed.Results.Where(r => !entries.Any(c => c.Date == r.Date && c.Pain != PainLevel.None)));
+        }
+
+        var latest = results.Where(r => r.Date >= from && r.Date <= access.Today
+            && r.DistanceKm >= PrivateTrainingOutlook.MinimumResultKm && r.DistanceKm <= PrivateTrainingOutlook.MaximumRaceKm
+            && r.ElapsedSeconds / r.DistanceKm is >= PrivateTrainingOutlook.MinimumSecondsPerKm and <= PrivateTrainingOutlook.MaximumSecondsPerKm)
+            .OrderByDescending(r => r.Date).ThenByDescending(r => r.Effort).ThenByDescending(r => r.DistanceKm).ThenBy(r => r.Id).FirstOrDefault();
+        if (latest is null)
+            return (null, "Upload a recent hard run or add a timed result to review speed work. Synced runs only inform your outlook.");
+        var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
+        if (tempo is null) return (null, "This plan has no tempo pace range.");
+        var target = Daniels.SecondsPerKm(Daniels.Vdot(latest.DistanceKm * 1000, latest.ElapsedSeconds), 0.87);
+        var limit = PrivateCoachPilotRevisionRules.MaxPaceShiftSeconds;
+        var shift = (int)Math.Round(Math.Clamp((tempo.FastestSecondsPerKm + tempo.SlowestSecondsPerKm) / 2 - target, -limit, limit));
+        var written = access.Saved.WrittenForPilot();
+        foreach (var pace in plan.Paces.Where(p => p.Zone is Domain.Running.PaceZone.Tempo or Domain.Running.PaceZone.Interval))
+        {
+            var original = written.Paces.Single(p => p.Zone == pace.Zone);
+            var delta = pace.FastestSecondsPerKm - original.FastestSecondsPerKm;
+            shift = (int)Math.Clamp(shift, Math.Max(-limit, delta - limit), Math.Min(limit, delta + limit));
+        }
+        var note = FormattableString.Invariant($"Based on {latest.DistanceKm:0.##} km on {latest.Date:dd MMM yyyy}.");
+        if (shift == 0) return (null, note + " Keep your current speed work within the written plan’s limits.");
+        var request = new PrivateCoachPilotPreviewRequest(PilotChangeKind.CalibratePaces, "Review speed work against my latest hard effort.",
+            PaceShiftSeconds: shift, BenchmarkId: latest.Id, FitnessReview: true);
+        return (request, note);
+    }
+
+    private async Task<PrivatePrescription> ProposeAsync(Access access, PrivateCoachPilotPreviewRequest input,
+        IReadOnlySet<DateOnly> protectedDates, bool assistant, CancellationToken cancellationToken)
     {
         if (input is null || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 280 || input.Reason.Any(char.IsControl))
             throw new Domain.Common.DomainException("Give a short reason of 1–280 characters for the proposed change.");
-        if (input.Kind == PilotChangeKind.CalibratePaces)
+        if (input.FitnessReview)
+        {
+            if (assistant || input.Kind != PilotChangeKind.CalibratePaces) throw Changed();
+            var review = await FitnessAsync(access, cancellationToken);
+            if (review.Request != input) throw Changed();
+        }
+        else if (input.Kind == PilotChangeKind.CalibratePaces)
         {
             var benchmark = access.Saved.PilotBenchmarks.SingleOrDefault(b => b.Id == input.BenchmarkId);
             if (benchmark is null || benchmark.Effort < PrivateTrainingOutlook.MinimumHardEffort
@@ -367,6 +424,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
                 available, entries, access.Saved.PilotRecordingFeedback, access.Saved.Prescription!.Sessions, history);
             observed = observed with { Training = observed.Training with { StravaStatus = connection?.ToString() ?? "NotConnected" } };
         }
+        var fitness = assistant ? default : await FitnessAsync(access, cancellationToken);
         var manual = access.Saved.PilotBenchmarks.Select(b => new PrivateOutlookObservation(b.Id, b.Date, b.DistanceKm, b.ElapsedSeconds, b.Effort, b.Kind));
         var outlook = PrivateTrainingOutlook.AssessObservations(access.Saved.Inputs.DistanceKm!.Value,
             (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, [.. manual, .. observed?.Results ?? []]);
@@ -379,6 +437,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             uploads.Select(a => new PrivateCoachPilotUploadDto(a.LocalDate, a.DistanceKm, a.ElapsedTime.TotalSeconds, a.AverageHeartRate)).ToList(), latest)
         {
             ImportedTraining = observed?.Training,
+            PaceReview = fitness.Request,
+            PaceReviewNote = fitness.Note,
             RaceAim = assistant ? null : access.Saved.RaceAim,
             RaceAimVerdict = assistant ? GoalVerdict.NotAssessed : outlook.VerdictOn(access.Saved.RaceAim),
             GarminWeeks = weeks,

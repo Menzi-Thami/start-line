@@ -152,3 +152,25 @@ it('opens the evidence form from the empty outlook and explains why a saved shor
   expect(read).toHaveBeenCalledTimes(1)
   expect(apply).not.toHaveBeenCalled()
 })
+
+it('reviews evidence-based speed work without writing until the exact preview is accepted', async () => {
+  const data = privateCoachFixture()
+  data.paceReviewNote = 'Based on a recent hard effort.'
+  data.paceReview = { kind: 'CalibratePaces', reason: 'Review', fitnessReview: true, benchmarkId: 'owned', paceShiftSeconds: 6 }
+  const proposed = { ...data.plan, paces: data.plan.paces.map(p => p.zone === 'Tempo' ? { ...p, fastestSecondsPerKm: p.fastestSecondsPerKm - 6 } : p) }
+  const preview = vi.spyOn(api.me.privateCoachPilot, 'preview').mockResolvedValue({
+    token: 'fitness-token', expiresAt: '2026-10-18T12:15:00Z', reviewRequired: true, summary: 'Review', before: data.plan, proposed, reason: 'Review', fromAssistant: false,
+  })
+  const apply = vi.spyOn(api.me.privateCoachPilot, 'apply').mockResolvedValue({
+    applied: true, reviewRequired: false, revisionId: 'saved', message: 'Saved', context: { ...data, plan: proposed, paceReview: null },
+  })
+  const { user } = await open('2026-10-18', data)
+  await user.click(screen.getByText('Preview new paces'))
+  expect(preview).toHaveBeenCalledWith('synthetic-token', data.paceReview, expect.any(AbortSignal))
+  await user.click(await screen.findByText('Keep current paces'))
+  expect(apply).not.toHaveBeenCalled()
+  await user.click(screen.getByText('Preview new paces'))
+  await user.click(await screen.findByText('Apply reviewed paces'))
+  expect(apply).toHaveBeenCalledWith('synthetic-token', 'fitness-token', expect.any(AbortSignal))
+  await waitFor(() => expect(screen.queryByText('Preview new paces')).not.toBeInTheDocument())
+})

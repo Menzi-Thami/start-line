@@ -125,6 +125,22 @@ public partial class PrivateCoachPilotTests
     }
 
     [Fact]
+    public async Task Fitness_review_uses_uploads_only_and_rechecks_evidence_before_saving()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        await Recording(factory, owner, race: true);
+        var synced = await Context(owner.Client);
+        (synced.TryGetProperty("paceReview", out var review) && review.ValueKind == JsonValueKind.Object).ShouldBeFalse();
+        var run = await Recording(factory, owner, daysAgo: 2, upload: true);
+        await Json(await Classify(owner.Client, run.Id));
+        var request = (await Context(owner.Client)).GetProperty("paceReview");
+        request.GetProperty("benchmarkId").GetGuid().ShouldBe(run.Id);
+        var preview = await Json(await owner.Client.PostAsJsonAsync(Url(Pilot + "/preview"), request));
+        await Json(await Classify(owner.Client, run.Id, false, null));
+        (await Apply(owner.Client, preview)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task Easy_or_cut_short_owner_feedback_overrules_old_benchmark_confirmation_on_fresh_reads()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);

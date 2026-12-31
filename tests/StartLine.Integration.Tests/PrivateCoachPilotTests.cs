@@ -314,6 +314,24 @@ public partial class PrivateCoachPilotTests
     }
 
     [Fact]
+    public async Task Fitness_review_is_bounded_and_only_an_accepted_preview_changes_training()
+    {
+        await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);
+        var original = await Plan(owner.Client, owner.PlanId!.Value);
+        await Json(await Benchmark(owner.Client));
+        var request = (await Context(owner.Client)).GetProperty("paceReview");
+        request.GetProperty("paceShiftSeconds").GetInt32().ShouldBe(8);
+        var preview = await Json(await owner.Client.PostAsJsonAsync(Url(Pilot + "/preview"), request));
+        (await Plan(owner.Client, owner.PlanId.Value)).GetProperty("paces").GetRawText().ShouldBe(original.GetProperty("paces").GetRawText());
+        await Json(await Apply(owner.Client, preview));
+        var after = await Plan(owner.Client, owner.PlanId.Value);
+        after.GetProperty("paces").GetRawText().ShouldBe(preview.GetProperty("proposed").GetProperty("paces").GetRawText());
+        after.GetProperty("goalTime").GetString().ShouldBe(original.GetProperty("goalTime").GetString());
+        var held = await Context(owner.Client);
+        (held.TryGetProperty("paceReview", out var next) && next.ValueKind == JsonValueKind.Object).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Calibration_requires_owned_hard_recent_evidence_and_cannot_change_race_pace()
     {
         await using var factory = new PilotFactory(); var owner = await SignedUp(factory); factory.Allow(owner.RunnerId);

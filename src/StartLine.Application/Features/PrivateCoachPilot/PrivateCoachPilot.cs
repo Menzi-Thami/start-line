@@ -283,6 +283,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             .Concat(access.Saved.Breaks.SelectMany(b => b.Dates)).ToHashSet();
     }
 
+    private const string NoEffortYet = "No speed change to review. A hard run you upload or a result you enter starts one.";
+
     // Only runner-entered results and uploads can influence a saved change. Detect efforts
     // again without synced activities, even as comparison samples. Recheck on accept.
     private async Task<(PrivateCoachPilotPreviewRequest? Request, string? Note)> FitnessAsync(Access access, bool hasUploads, CancellationToken cancellationToken)
@@ -296,7 +298,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             return (null, "Paces stay fixed in the final two weeks.");
         var recent = await WorkoutEvidence.RecentAsync(db, access.Saved, access.Today, access.Now, hasUploads, cancellationToken);
         if (recent.Length == 0)
-            return (null, "Speed reviews start once there’s a hard effort in your Garmin runs, uploaded files or entered results.");
+            return (null, NoEffortYet);
         var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
         if (tempo is null) return (null, "This plan has no tempo pace range.");
         var latest = recent[0];
@@ -426,7 +428,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var outlook = PrivateTrainingOutlook.AssessObservations(access.Saved.Inputs.DistanceKm!.Value,
             (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, [.. manual, .. observed?.Results ?? []]);
         if (observed != null) outlook = PrivateObservedTraining.WithContext(outlook, observed.Training, access.Saved.Inputs.DistanceKm.Value);
-        if (!assistant && observed is not null && fitness.Request is null && !weekly.IncreasesPaused
+        if (!assistant && observed is not null && fitness.Note == NoEffortYet && !weekly.IncreasesPaused
             && !outlook.ReviewSlowerGoal && access.Saved.Inputs.RaceDate > access.Today.AddDays(21)
             && access.Saved.Prescription!.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo) is { } tempo)
         {
@@ -441,7 +443,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
                 if (double.IsFinite(pace))
                 {
                     var direction = pace > tempo.SlowestSecondsPerKm ? "slower than" : pace < tempo.FastestSecondsPerKm ? "faster than" : "within";
-                    fitness = (null, $"Your recent hard efforts point to a tempo pace {direction} your current range.");
+                    fitness = (null, $"Your recent hard efforts point to a tempo pace {direction} your current range. To review a change, upload one of those runs or enter its result.");
                 }
             }
         }

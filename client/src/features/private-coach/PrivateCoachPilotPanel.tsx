@@ -30,8 +30,13 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
     onPlanChanged?.(next.plan)
     return next.plan
   }
+  const raceDays = (Date.parse(data.plan.race.date) - Date.parse(today)) / 86400000
   return <>
-    <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={Date.parse(data.plan.race.date) - Date.parse(today) >= 28 * 86400000 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
+    {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && raceDays > 0 && raceDays < 56 &&
+      <p className="field-help">{raceDays < 28 ? 'Training targets are locked in the last four weeks. You can still save a race goal.' :
+        raceDays < 42 ? 'A faster target needs a recent hard result of at least 10 km in your benchmarks.' :
+          'Less than eight weeks remain. Speed increases are limited to 4 seconds per km.'}</p>}
+    <TrainingOutlookBanner privatePlan={data.plan} displayUnits={units} onTrain={raceDays >= 28 ? refreshTraining : undefined} key={data.planId} planId={data.planId} marathon={Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1} progression={data.consent.assistantAccess} raceAim={data.raceAim} raceAimVerdict={data.raceAimVerdict} outlook={data.outlook} training={data.importedTraining} inPlan={controls} onManageEvidence={controls ? () => setResultsRequest(value => value + 1) : onManageEvidence} />
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
     {paceNotice?.planId === data.planId && paceNotice.revision === data.revisions[0]?.id &&
       <p role="status">Speed work updated. Your race target and easy paces stayed the same.</p>}
@@ -76,7 +81,7 @@ function FitnessReview({ data, pilot, units, onPlanChanged, onSaved }: {
     {request && <p>Tempo and intervals · {Math.abs(shift)} seconds per km {shift > 0 ? 'faster' : 'slower'}.</p>}
     <details>
       <summary>How your target affects each run</summary>
-      <p>Race-pace blocks follow the training target you approve. Tempo and intervals follow your recent fitness.</p>
+      <p>Race-pace blocks follow the training target you approve. Tempo and intervals use up to three recent hard runs. For marathons, the target sets a speed limit and the last three weeks stay fixed.</p>
       <p>Easy, recovery and steady long-run paces stay the same. Time trials, logged runs, gym and the last two weeks are protected.</p>
       <ul>{data.plan.paces.map(p => <li key={p.zone}>{p.zone === 'LongRun' ? 'Long run' : p.zone} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
     </details>

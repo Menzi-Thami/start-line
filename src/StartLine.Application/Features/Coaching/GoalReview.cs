@@ -62,6 +62,14 @@ internal sealed class ReviewGoalHandler(IApplicationDbContext db, CurrentRunner 
             return request.AcceptToken is null ? new(plan.GoalTime) : throw Changed();
         }
 
+        if (aim is not null && Math.Abs(plan.Race.DistanceKm - 42.195) <= 0.1 && goal < plan.GoalTime
+            && plan.Race.Date < today.AddDays(42)
+            && (plan.Race.Date < today.AddDays(28) || GoalOffer.For(plan, calls, today) is not { } supported || goal < supported))
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["chosenAim"] = ["With four to six weeks left, choose a time supported by your weekly coach. Faster goals close inside four weeks."]
+            });
+
         // The rule every other goal follows, so the plan can still be edited afterwards.
         if (aim is not null && !GoalTimeRules.IsPlausible(plan.Race.DistanceKm, goal))
             throw new ValidationException(new Dictionary<string, string[]> { ["chosenAim"] = [GoalTimeRules.Message] });

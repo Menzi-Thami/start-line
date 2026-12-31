@@ -184,6 +184,14 @@ public sealed class SavedPlan
         var seconds = (int)aim.TotalSeconds - 1;
         if (seconds is < 7200 or > 25200)
             throw new DomainException("Choose a marathon goal above two hours and up to seven hours.");
+        var race = Prescription.Sessions.Single(s => s.Type == SessionType.Race);
+        if (seconds < expected.TotalSeconds && race.Date < today.AddDays(42))
+        {
+            var required = Daniels.Vdot(42195, seconds);
+            if (race.Date < today.AddDays(28) || !PilotBenchmarks.Any(b => b.Date >= today.AddDays(-42) && b.Date <= today
+                && b.DistanceKm is >= 10 and <= 42.195 && b.Effort >= 8 && Daniels.Vdot(b.DistanceKm * 1000, b.ElapsedSeconds) >= required))
+                throw new DomainException("A faster goal needs a supporting hard result of at least 10 km with four to six weeks left. Faster goals close inside four weeks.");
+        }
         var change = new CoachChange(CoachChangeKind.MarathonGoal, today, GoalSeconds: seconds);
         var revised = PrescriptionRevision.Apply(Prescription, change, today, blocked);
         PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);

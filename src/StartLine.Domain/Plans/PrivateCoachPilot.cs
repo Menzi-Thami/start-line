@@ -29,14 +29,26 @@ public static partial class PrivateCoachPilotRevisionRules
     public const int MaxPaceShiftSeconds = 8;
     public const double MinimumWrittenShare = 0.85;
 
+    public static double ReviewPace(IEnumerable<double> recentFitness, TimeSpan? marathonGoal)
+    {
+        var values = recentFitness.Take(3).Order().ToArray();
+        if (values.Length == 0) return double.NaN;
+        var fitness = (values[(values.Length - 1) / 2] + values[values.Length / 2]) / 2;
+        if (marathonGoal is { } goal) fitness = Math.Min(fitness, Daniels.Vdot(42195, goal.TotalSeconds));
+        return Daniels.SecondsPerKm(fitness, 0.87);
+    }
+
     public static PrivatePrescription Propose(PrivatePrescription current, PrivatePrescription written,
         PilotChangeKind kind, DateOnly today, IReadOnlySet<DateOnly> protectedDates,
         Guid? sessionId = null, DateOnly? weekStart = null, int? paceShiftSeconds = null)
     {
         var race = current.Sessions.Single(s => s.Type == SessionType.Race);
+        var marathonSpeed = kind == PilotChangeKind.CalibratePaces && Math.Abs(race.DistanceKm - 42.195) <= 0.1;
+        if (marathonSpeed && (race.Date <= today.AddDays(21) || (paceShiftSeconds > 0 && race.Date < today.AddDays(42))))
+            throw new DomainException("Keep speed work fixed during taper and avoid faster repetitions with under six weeks left.");
         if (!Enum.IsDefined(kind) || kind == PilotChangeKind.Undo || today >= race.Date.AddDays(-TaperDays))
             throw new DomainException("The pilot keeps the last 14 days before the race unchanged.");
-        var protectedDays = protectedDates.Concat(current.Sessions.Where(s => s.Date >= race.Date.AddDays(-TaperDays)).Select(s => s.Date)).ToHashSet();
+        var protectedDays = protectedDates.Concat(current.Sessions.Where(s => s.Date >= race.Date.AddDays(marathonSpeed ? -21 : -TaperDays)).Select(s => s.Date)).ToHashSet();
         PrivatePrescription revised;
         if (kind == PilotChangeKind.CalibratePaces)
         {

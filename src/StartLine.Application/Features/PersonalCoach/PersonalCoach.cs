@@ -309,7 +309,9 @@ internal sealed partial class PersonalCoachRunner(
         if (rules is not null && !Valid(rules)) rules = null;
         var chosen = rules;
         var outcome = "rules_only";
+        // Keep the measured repeat prescription when a provider proposes a different workout.
         if (assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained)
+            && rules?.Edits.Any(e => WeeklySpeed.Eligible(e.Before) && e.After.Steps.Any(s => s.Kind == Domain.Plans.StepKind.Repeat)) != true
             && pilot.Enabled && pilot.RunnerId == runner.Id && saved.PilotConsent.AssistantAccess)
         {
             var request = WeeklyPlanEngine.Request(evidence, assessment, limits, out var refs);

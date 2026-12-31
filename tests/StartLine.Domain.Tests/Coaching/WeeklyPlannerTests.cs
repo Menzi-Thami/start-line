@@ -125,6 +125,56 @@ public class WeeklyPlannerTests
         Should.Throw<DomainException>(() => WeeklySpeed.Build(FortyEight(qualityKm: 6).Quality, Paces.Paces, SpeedWorkout.EightHundreds));
     }
 
+    private static WeeklyEvidence Repeated(bool miss, SpeedWorkout workout = SpeedWorkout.SixtyOneTwenty)
+    {
+        var week = FortyEight();
+        var next = WeeklySpeed.Build(week.Quality, Paces.Paces, workout);
+        var block = next.Steps[1];
+        var sessions = week.Plan.Sessions.Select(s => s.Id == next.Id ? next : s).ToList();
+        var reviews = new List<PersonalWeekReview>();
+        foreach (var days in new[] { 7, 14 })
+        {
+            var prior = WeeklySpeed.Build(week.Quality, Paces.Paces, workout) with { Id = Guid.NewGuid(), Date = next.Date.AddDays(-days) };
+            sessions.Add(prior);
+            var review = Good(Monday.AddDays(-days));
+            var outcome = review.Sessions.Single() with
+            {
+                SessionId = prior.Id,
+                WorkMinutesAtPace = miss ? 8 : 23,
+                Reps = new RepRead(block.Times, block.Times, [], 5, miss ? 15 : 2, 90, block.Steps[1].DurationSeconds)
+            };
+            reviews.Add(review with { Sessions = [outcome] });
+        }
+        return Evidence(week, reviews: reviews) with { Plan = week.Plan with { Sessions = sessions } };
+    }
+
+    [Theory]
+    [InlineData(true, SpeedWorkout.SixtyOneTwenty, 7, 150)]
+    [InlineData(false, SpeedWorkout.SixtyOneTwenty, 9, 120)]
+    [InlineData(false, SpeedWorkout.FourByFour, 4, 165)]
+    public void Measured_repeats_adapt_one_workout_without_adding_distance(bool miss, SpeedWorkout workout, int count, int rest)
+    {
+        var evidence = Repeated(miss, workout);
+        var (proposal, limits) = Plan(evidence);
+        var edit = proposal.ShouldNotBeNull().Edits.Single();
+        edit.After.Steps[1].Times.ShouldBe(count);
+        edit.After.Steps[1].Steps[1].DurationSeconds.ShouldBe(rest);
+        edit.After.Steps[1].Steps[0].ShouldBe(edit.Before.Steps[1].Steps[0]);
+        edit.After.DistanceKm.ShouldBeLessThanOrEqualTo(edit.Before.DistanceKm);
+        WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits).Sessions.ShouldContain(edit.After);
+    }
+
+    [Fact]
+    public void Missing_traces_protected_days_and_time_trials_do_not_earn_more_reps()
+    {
+        var evidence = Repeated(false);
+        var next = evidence.Plan.Sessions.Single(s => s.Date == Monday.AddDays(1));
+        var assessment = WeeklyAssessments.Assess(evidence);
+        RepeatProgression.Suggest(evidence with { Reviews = [evidence.Reviews[0]] }, assessment, next).ShouldBeNull();
+        RepeatProgression.Suggest(evidence with { ProtectedDates = new HashSet<DateOnly> { next.Date } }, assessment, next).ShouldBeNull();
+        RepeatProgression.Suggest(evidence, assessment, next with { TimeTrial = true }).ShouldBeNull();
+    }
+
     [Fact]
     public void NewRecoveryFlagsBlockProgression()
     {

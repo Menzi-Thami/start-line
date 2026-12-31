@@ -296,7 +296,7 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
             return (null, "Paces stay fixed in the final two weeks.");
         var recent = await WorkoutEvidence.RecentAsync(db, access.Saved, access.Today, access.Now, hasUploads, cancellationToken);
         if (recent.Length == 0)
-            return (null, "Upload a recent hard run or add a timed result to review speed work. Synced runs only inform your outlook.");
+            return (null, "Speed reviews use hard efforts from direct Garmin imports, uploaded files or entered results. Strava runs inform your outlook only.");
         var tempo = plan.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo);
         if (tempo is null) return (null, "This plan has no tempo pace range.");
         var latest = recent[0];
@@ -426,6 +426,25 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         var outlook = PrivateTrainingOutlook.AssessObservations(access.Saved.Inputs.DistanceKm!.Value,
             (int)access.Saved.Inputs.GoalTime.TotalSeconds, access.Today, [.. manual, .. observed?.Results ?? []]);
         if (observed != null) outlook = PrivateObservedTraining.WithContext(outlook, observed.Training, access.Saved.Inputs.DistanceKm.Value);
+        if (!assistant && observed is not null && fitness.Request is null && !weekly.IncreasesPaused
+            && !outlook.ReviewSlowerGoal && access.Saved.Inputs.RaceDate > access.Today.AddDays(21)
+            && access.Saved.Prescription!.Paces.SingleOrDefault(p => p.Zone == Domain.Running.PaceZone.Tempo) is { } tempo)
+        {
+            var synced = observed.Training.Recordings.Where(r => r.Source == ActivitySource.Strava && r.Used).Select(r => r.ActivityId).ToHashSet();
+            var efforts = observed.Results.Where(r => synced.Contains(r.Id) && r.Date >= from && r.Date <= access.Today
+                && !entries.Any(c => c.Date == r.Date && (c.Pain != PainLevel.None || c.Ill || c.Cramps)))
+                .OrderByDescending(r => r.Date).ThenByDescending(r => r.DistanceKm).DistinctBy(r => r.Date).Take(3).ToList();
+            if (efforts.Count > 0)
+            {
+                var goal = Math.Abs(access.Saved.Inputs.DistanceKm!.Value - 42.195) <= 0.1 ? access.Saved.Inputs.GoalTime : (TimeSpan?)null;
+                var pace = PrivateCoachPilotRevisionRules.ReviewPace(efforts.Select(r => Daniels.Vdot(r.DistanceKm * 1000, r.ElapsedSeconds)), goal);
+                if (double.IsFinite(pace))
+                {
+                    var direction = pace > tempo.SlowestSecondsPerKm ? "slower than" : pace < tempo.FastestSecondsPerKm ? "faster than" : "within";
+                    fitness = (null, $"Recent Strava efforts point to a tempo pace {direction} your current range. This comparison expires with the recordings. Direct Garmin imports, files and entered results can support a saved change.");
+                }
+            }
+        }
         if (outlook.ReviewSlowerGoal && fitness.Request?.PaceShiftSeconds > 0)
             fitness = (null, "Review your training target before increasing speed work.");
         return new(access.Saved.Id, access.Saved.PilotConsent with { AutoEase = false }, access.Saved.PilotBenchmarks.OrderByDescending(b => b.Date).ToList(),

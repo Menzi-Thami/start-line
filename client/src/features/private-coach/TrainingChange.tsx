@@ -8,7 +8,7 @@ import { bands, type Update } from './training-changes'
 export function UpcomingPaces({ plan, today, units }: { plan: TrainingPlan; today: string; units: Units }) {
   const upcoming = plan.weeks.flatMap(w => w.sessions).flatMap(run => {
     if (run.date <= today || run.type === 'Strength') return []
-    const ranges = bands(run.steps).map(b => formatPaceRange(b.fastestSecondsPerKm, b.slowestSecondsPerKm, units))
+    const ranges = bands(run.steps).filter(b => b.zone === 'Race').map(b => formatPaceRange(b.fastestSecondsPerKm, b.slowestSecondsPerKm, units))
     return ranges.length ? [{ run, pace: [...new Set(ranges)].join(', ') }] : []
   }).sort((a, b) => a.run.date.localeCompare(b.run.date))
   return <details className="upcoming-paces">

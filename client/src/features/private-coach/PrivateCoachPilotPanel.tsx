@@ -40,6 +40,18 @@ export function PrivateCoachPilotPanel({ planId, today, units, controls = false,
     {Math.abs(data.plan.race.distanceKm - 42.195) <= 0.1 && <UpcomingPaces plan={data.plan} today={today} units={units} />}
     {paceNotice?.planId === data.planId && paceNotice.revision === data.revisions[0]?.id &&
       <p role="status">Speed work updated. Your race target and easy paces stayed the same.</p>}
+    {data.timeTrial && <section className="training-outlook" aria-label="Time trial result">
+      <h3>Time trial · {formatDate(data.timeTrial.date)}</h3>
+      <p>{formatDistance(data.timeTrial.distanceKm, units)} in <strong>{formatDuration(data.timeTrial.elapsedSeconds)}</strong></p>
+      {data.timeTrial.estimatedRaceSeconds != null && <p>Estimated race time <strong>{formatDuration(data.timeTrial.estimatedRaceSeconds)}</strong></p>}
+      <p>{{
+        WithinReach: 'Your target looks within reach.',
+        Stretch: 'Your target is a stretch right now.',
+        Beyond: 'Your target looks out of reach for now.',
+        NotAssessed: 'More evidence is needed to judge your target.',
+      }[data.timeTrial.reach]}</p>
+      {data.timeTrial.fasterPacesHeld && <p>Your time counts. Faster paces can wait while you recover.</p>}
+    </section>}
     {data.paceReviewNote && <FitnessReview key={JSON.stringify([data.planId, data.plan.goalTime, data.paceReview, data.revisions[0]?.id])}
       data={data} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onSaved={next => setPaceNotice({ planId: next.planId, revision: next.revisions[0]?.id })} />}
     {proposal && <AssistantProposal key={proposal} proposal={proposal} pilot={pilot} units={units} onPlanChanged={onPlanChanged} onDone={message => { setProposal(null); setProposalNotice(message) }} />}
@@ -81,7 +93,7 @@ function FitnessReview({ data, pilot, units, onPlanChanged, onSaved }: {
     {request && <p>Tempo and intervals · {Math.abs(shift)} seconds per km {shift > 0 ? 'faster' : 'slower'}.</p>}
     <details>
       <summary>How your target affects each run</summary>
-      <p>Race-pace blocks follow the training target you approve. Tempo and intervals use up to three recent hard runs. For marathons, the target sets a speed limit and the last three weeks stay fixed.</p>
+      <p>Your marathon target guides race pace, tempo and intervals. Changing the target alone can shift speed work by up to 8 seconds per km from the original plan. Speed work stays fixed for the final three weeks.</p>
       <p>Easy, recovery and steady long-run paces stay the same. Time trials, logged runs, gym and the last two weeks are protected.</p>
       <ul>{data.plan.paces.map(p => <li key={p.zone}>{p.zone === 'LongRun' ? 'Long run' : p.zone} · {formatPaceRange(p.fastestSecondsPerKm, p.slowestSecondsPerKm, units)}</li>)}</ul>
     </details>

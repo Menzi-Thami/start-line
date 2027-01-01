@@ -431,10 +431,11 @@ internal sealed partial class PersonalCoachRunner(
         change is { Kind: CoachChangeKind.MarathonGoal, GoalSeconds: { } goal } ? saved.PreviewGoal(goal, today, blocked).Plan
             : PrescriptionRevision.Apply(saved.Prescription!, change, today, blocked);
 
-    /// <summary>Dates the runner already changed themselves: the coach leaves those sessions alone.</summary>
+    /// <summary>Dates the runner already changed themselves, and another race on the way: the coach leaves those sessions alone.</summary>
     internal static HashSet<DateOnly> ProtectedDates(SavedPlan saved) => saved.Adjustments.Select(a => a.Date)
         .Concat(saved.Adjustments.Where(a => a.MovedFrom is not null).Select(a => a.MovedFrom!.Value)).Concat(saved.Breaks.SelectMany(b => b.Dates))
-        .Concat(saved.RanElsewhere.SelectMany(r => new[] { r.Written, r.Planned, r.Ran })).ToHashSet();
+        .Concat(saved.RanElsewhere.SelectMany(r => new[] { r.Written, r.Planned, r.Ran }))
+        .Concat(saved.Prescription?.Sessions.Where(s => s.Event == true).Select(s => s.Date) ?? []).ToHashSet();
 
     private async Task TryNotifyAsync(Guid runnerId, Guid planId, DateOnly week, DateTimeOffset completedAt, CancellationToken cancellationToken)
     {

@@ -46,8 +46,10 @@ Add `"chooseDays": true` next to `name` for a plan someone else will open. The p
 
 - Only dates change, and a run stays in its own week. Distances, steps and gym sessions stay as written.
 - Mark another race on the way with `"event": true` on that run. Weeks with an event or the race, and the week after an event, keep their dates.
-- There must be at least as many days as the plan has runs in its fullest week. Two hard runs never end up on consecutive days, and the hard run keeps away from the long run when the days allow it.
+- There must be at least as many days as the plan has runs in its fullest week. Two hard runs never end up on consecutive days, and a long run never lands the day before an event or the race. The hard run keeps away from the long run when the days allow it, also from one week to the next.
 - The file can be opened after the day it was made. Once its start day has passed it starts today, without the days that have gone. A week it starts part-way through keeps its dates.
+- An event is treated like the race: moving or swapping runs, time away and the coach all leave it alone, and the rest of its week isn't eased.
+- Lower-body gym has to be lighter in easier weeks, and those are counted from the day the plan starts. A file with full-load lower-body gym that is opened late can be refused for that, so make it again from the new start day.
 
 Without `chooseDays`, files work exactly as before and `days` is refused.
 

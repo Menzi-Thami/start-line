@@ -82,6 +82,8 @@ it('lets the runner put the plan on their own days, and only accepts the days th
   expect(await screen.findByText('Spread your running days out.')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Use these days' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Use these days' })).not.toBeInTheDocument())
+  expect(screen.getByRole('status')).toHaveTextContent('Your plan now uses your days.')
+  expect(screen.getByText('Review every session')).toHaveFocus()
   expect(preview).toHaveBeenLastCalledWith('synthetic-token', { name: 'Synthetic', chooseDays: true, days: { runDays: ['Tuesday', 'Thursday', 'Sunday'], longRunDay: 'Sunday' } })
   await userEvent.click(screen.getByRole('checkbox', { name: /I reviewed this prescription/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Make prescription current' }))

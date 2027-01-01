@@ -59,7 +59,8 @@ internal sealed class PreviewPrivateImportHandler(IApplicationDbContext db, Curr
         var baseline = await CheckedAsync(query, prescription, today, cancellationToken);
         if (input.Days is { } days)
         {
-            prescription = PrivateDayChoice.Apply(prescription, days, baseline.StartDate);
+            prescription = PrivateDayChoice.Apply(prescription, days, baseline.StartDate,
+                input.Prescription.Sessions.Where(s => s.Event == true && s.Date < baseline.StartDate).Select(s => (DateOnly?)s.Date).Max());
             query = query with { RunDays = days.RunDays, LongRunDay = days.LongRunDay };
             baseline = await CheckedAsync(query, prescription, today, cancellationToken);
         }

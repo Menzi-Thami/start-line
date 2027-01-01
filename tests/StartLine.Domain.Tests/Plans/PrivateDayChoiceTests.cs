@@ -83,6 +83,35 @@ public class PrivateDayChoiceTests
     }
 
     [Fact]
+    public void A_hard_run_is_not_put_the_morning_after_last_weeks_long_run()
+    {
+        var plan = Plan();
+        plan = plan with { Sessions = [.. plan.Sessions.Where(s => s.Type != SessionType.Easy || s.Date.DayOfWeek != DayOfWeek.Monday)] };
+        var moved = PrivateDayChoice.Apply(plan, new([DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Sunday], DayOfWeek.Sunday), Start);
+        Week(moved, 1).Single(s => s.Type == SessionType.Tempo).Date.DayOfWeek.ShouldBe(DayOfWeek.Wednesday);
+    }
+
+    [Fact]
+    public void The_week_after_an_event_keeps_its_dates_when_the_plan_is_opened_after_it()
+    {
+        var plan = Plan();
+        plan = plan with { Sessions = [.. plan.Sessions.Where(s => s.Date > EventDay)] };
+        var days = new PrivateDays([DayOfWeek.Wednesday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday], DayOfWeek.Sunday);
+        Week(PrivateDayChoice.Apply(plan, days, Start.AddDays(28), EventDay), 4).Select(s => s.Date).ShouldBe(Week(plan, 4).Select(s => s.Date));
+        Week(PrivateDayChoice.Apply(plan, days, Start.AddDays(28)), 4).Select(s => s.Date).ShouldNotBe(Week(plan, 4).Select(s => s.Date));
+    }
+
+    [Fact]
+    public void No_long_run_lands_the_day_before_an_event_whatever_its_effort()
+    {
+        // A Monday event, written as a gentle one.
+        var plan = Plan();
+        plan = plan with { Sessions = [.. plan.Sessions.Where(s => s.Date < Start.AddDays(21) || s.Date > EventDay), Run(Start.AddDays(21), SessionType.LongRun, 42.195, true) with { TargetRpe = 5 }] };
+        Should.Throw<DomainException>(() => PrivateDayChoice.Apply(plan, new([DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Friday, DayOfWeek.Sunday], DayOfWeek.Sunday), Start)).Message.ShouldContain("day before a race");
+        PrivateDayChoice.Apply(plan, new([DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Friday, DayOfWeek.Saturday], DayOfWeek.Saturday), Start).Sessions.Single(s => s.Event == true).Date.ShouldBe(Start.AddDays(21));
+    }
+
+    [Fact]
     public void A_week_the_plan_starts_part_way_through_keeps_its_dates()
     {
         var plan = Plan();

@@ -20,6 +20,7 @@ export function PrivateImport() {
   const [busy, setBusy] = useState<'reading' | 'days' | 'saving' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const sequence = useRef(0)
+  const review = useRef<HTMLElement>(null)
   useEffect(() => {
     let cancelled = false
     const requests = sequence
@@ -53,7 +54,10 @@ export function PrivateImport() {
     setBusy('days'); setConsent(false); setMessage(null)
     try {
       const found = await api.me.previewPrivateImport(await token(), { ...source, days: { runDays, longRunDay } })
-      if (mine === sequence.current) setPreview(found)
+      if (mine !== sequence.current) return
+      setPreview(found); setMessage('Your plan now uses your days. Review it before you agree.')
+      // The button that was pressed goes away, so the next thing to read takes the focus.
+      review.current?.focus()
     } catch (error) { if (mine === sequence.current) setMessage(error instanceof Error ? error.message : 'Couldn’t use those days. Your current plan is unchanged.') }
     finally { if (mine === sequence.current) setBusy(null) }
   }
@@ -85,13 +89,13 @@ export function PrivateImport() {
         {preview.warnings.map(warning => <p key={warning}>{warning}</p>)}
         <p>You can still use this plan.</p>
       </div>}
-      {shown && <>
-        <DayPills legend="Which days can you run?" selected={runDays} onChange={days => { setRunDays(days); setConsent(false); if (longRunDay && !days.includes(longRunDay)) setLongRunDay(null) }} />
-        <DayChoice legend="Which one is your long run?" days={runDays} value={longRunDay} onChange={day => { setLongRunDay(day); setConsent(false) }} />
-        <p className="field-help">Race weeks, and the week after a race, keep their own days.</p>
+      {shown && <div className="private-days">
+        <DayPills legend="Which days can you run?" selected={runDays} onChange={days => { setRunDays(days); setConsent(false); setMessage(null); if (longRunDay && !days.includes(longRunDay)) setLongRunDay(null) }} />
+        <DayChoice legend="Which one is your long run?" days={runDays} value={longRunDay} onChange={day => { setLongRunDay(day); setConsent(false); setMessage(null) }} />
+        <p className="field-help">Some weeks keep their own days: race weeks, the week after a race, and a first week you start part-way through.</p>
         {daysChanged && <button type="button" className="button" disabled={!longRunDay || busy !== null} aria-busy={busy === 'days'} onClick={() => void applyDays()}>{busy === 'days' ? 'Moving your runs…' : 'Use these days'}</button>}
-      </>}
-      <details className="disclosure"><summary>Review every session</summary>
+      </div>}
+      <details className="disclosure"><summary ref={review}>Review every session</summary>
         {preview.plan.weeks.map(week => <div key={week.number}><h5>Week {week.number} · {formatDistance(week.plannedKm, 'km')}</h5><ul>{week.sessions.map(session => <li key={session.prescriptionId ?? `${session.date}|${session.type}`}><strong>{formatDate(session.date)} · {session.title}</strong>{session.distanceKm > 0 ? ` · ${formatDistance(session.distanceKm, 'km')}` : ''}{session.type === 'Strength' ? <p>{session.detail}</p> : <WorkoutCard session={session} units="km" showTitle={false} />}</li>)}</ul></div>)}
       </details>
       <label className="check-field"><input type="checkbox" checked={consent} disabled={daysChanged} onChange={event => setConsent(event.target.checked)} />I reviewed this prescription and agree to make it current{preview.replacesCurrent ? ', archiving my current plan and keeping its history' : ''}.</label>

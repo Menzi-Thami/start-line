@@ -26,6 +26,7 @@ public sealed record RunOnAnotherDay(DateOnly Written, DateOnly Planned, DateOnl
         var runs = Runs(plan);
         var session = runs.FirstOrDefault(s => s.Date == planned && s.Type == type)
             ?? throw new DomainException("That run isn't in your plan on that day. Your plan may have changed: reload it and try again.");
+        if (session.IsEvent) throw new DomainException(PlannedSession.EventStays);
         if (planned == ran || Math.Abs(planned.DayNumber - ran.DayNumber) > MaxDaysApart || planned > today || ran > today)
             throw new DomainException($"Choose a run from up to {MaxDaysApart} days before or after.");
         if (type == SessionType.Race || planned >= plan.RaceDate || ran >= plan.RaceDate || !plan.Weeks.Any(w => Holds(w, ran)))

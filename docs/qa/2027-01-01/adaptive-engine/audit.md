@@ -15,6 +15,17 @@ Synthetic fixtures only. No production database, Garmin account, Strava account 
 | Periodisation | Generated plans have development/peak/cutback/taper/race phases; standard coaching can bring a recovery week forward, hold volume or restart after two short weeks. Private recovery proposals ease running; private increase guards protect the final 21 days. | Private weekly changes do not implement a dynamic multiweek phase schedule. `WeeklyEvidence` has no explicit recovery-week intent. Preserve deliberate recovery weeks before adding dynamic phase selection, and retain a race-anchored taper. |
 | Home outlook and acceptance | Home already renders `PrivateCoachPilotPanel`/`TrainingOutlookBanner` and `PersonalCoachCard`. The outlook keeps goal, estimate, uncertainty and evidence distinct. Weekly recommendations show a before/after bundle with accept, keep and undo. | Extend the existing cards with a primary limiter and strength implications once those decisions exist. Do not add a second outlook or use a mock forecast as personal evidence. |
 
+## Requested decisions versus current behavior
+
+| Evidence pattern | Current behavior / gap |
+|---|---|
+| Strong intervals, fading long runs | The private weekly limits pause increases when endurance is `Fading`. Standard mileage sizing uses its smaller 3% step for fading if its other progression gates permit an increase. Neither amounts to an explicit endurance-limiter prescription. Reconcile this policy before recommending more volume on that pattern alone. |
+| Strong long runs, weak tempo | Speed and endurance can disagree, but the speed read aggregates quality sessions. A specific threshold-development recommendation is still a gap. |
+| Consistently comfortable training | Standard coaching checks three strong weeks, recovery and complete evidence. Private rules progression checks two weeks, recovery, durability and recent load. The correction below prevents interrupted or stale private history qualifying. |
+| Heavy legs after strength | Heavy soreness strains private recovery and can ease running. No attribution to a completed gym session or gym-aware rescheduling exists. |
+| Repeatedly missing pace targets | Measured work/repeat misses and effort feedback can hold or reduce training. The observed-training outlook can flag a slower target for review when repeated misses and the estimate agree. It does not silently change race ambition. |
+| Excess accumulated fatigue | Standard coaching can bring a cutback forward after repeated struggle. Private recovery proposals can shorten easy/long work, and pain/illness can replace quality with easy running. This is bounded recovery adaptation, not a full dynamic phase scheduler. |
+
 ## Evidence paths and ownership
 
 - Standard durable coaching: `CoachEvidence` accepts independent uploads and runner-authored answers. Strava activity completion and current totals are transient presentations, not durable weekly evidence.
@@ -65,4 +76,24 @@ These are remaining deltas. Much of the originally proposed B–D functionality 
 
 All tests use synthetic data. Baseline: 2,824 Domain and 354 Application tests passed. The five new negative-history tests failed before the correction; all 41 `WeeklyPlannerTests` cases passed after it, including unchanged valid progression, easing, taper, stale acceptance and undo behavior.
 
-Final build/test results and remaining gates are recorded below before review. Local suites do not establish live-provider delivery or the accuracy of an individual training recommendation.
+Runtime/test source checked: `e4f3502922f093e7e5bf41046432f6f2f3c89094` (the working tree committed at that revision). Subsequent changes to this report are documentation only.
+
+| Check | Result |
+|---|---|
+| `dotnet format StartLine.slnx --verify-no-changes --no-restore` | PASS |
+| `dotnet build StartLine.slnx --configuration Release --verbosity quiet` | PASS — zero warnings/errors |
+| Full Domain suite, Release | PASS — 2,830; zero failures/skips, including frozen generator snapshots |
+| Full Application suite, Release | PASS — 354; zero failures/skips |
+| Full Architecture suite, Release | PASS — 11; zero failures/skips |
+| Full SQL Integration suite, Release | PASS — 737; zero failures/skips, disposable loopback SQL Server 2022 only |
+| EF `has-pending-model-changes`, Release | PASS — no pending changes; existing pinned EF tool warns that it is older than the runtime |
+| Client `npm ci`, lint and typecheck | PASS — lockfile install, no dependency changes |
+| Full client `npm test -- --maxWorkers=1 --testTimeout=30000` | PASS — 186 files / 1,539 tests |
+| Client production build and `npm audit --audit-level=high` | PASS — zero vulnerabilities; existing bundle-size warning |
+| `playwright test e2e/weekly-plan.spec.ts --reporter=line` | PASS — 6 desktop/phone cases, light/dark, widths 320/390/820/1440; review → refused accept → retry → undo and decline. Installed Chromium, synthetic API fixtures. |
+| Audit's 12 source links and `git diff --check` | PASS |
+| Disposable test service and credential cleanup | DONE — removed only this task's SQL container and generated credential files |
+
+The backend suites total 3,932 passing tests. The browser fixtures establish UI behavior, while the independent SQL suite establishes persistence/ownership behavior; neither is an authenticated live-owner journey.
+
+Not run: the complete `scripts/check.sh` invocation, full Playwright/connection-engine matrices, physical devices, deployed staging, real providers or a private-owner plan audit/activation. Local secret scanning was not available; the PR's exact-head CI and secret scan remain review gates. No merge, release, entitlement or runtime configuration change was made. Local suites do not establish live-provider delivery or the accuracy of an individual training recommendation.

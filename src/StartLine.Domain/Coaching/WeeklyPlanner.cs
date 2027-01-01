@@ -48,8 +48,7 @@ public static class WeeklyPlanner
         var gym = GymAdaptation.Suggest(evidence, assessment);
         var settled = evidence with { Plan = GymAdaptation.Applied(evidence.Plan, gym) };
         var conflict = week.FirstOrDefault(s => PrivateWeekFocus.Conflict(settled, s));
-        var consolidation = !evidence.PlannedCutback && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery
-            && assessment.Recovery.Status == RecoveryState.Good && WeekKm(evidence.Plan, evidence.ForWeek) >= assessment.Endurance.RecentWeeklyKm;
+        var consolidation = Consolidates(evidence, assessment);
         var repeat = week.Select(s => RepeatProgression.Suggest(evidence, assessment, s)).FirstOrDefault(edit => edit != null);
 
         if (assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained)
@@ -161,6 +160,11 @@ public static class WeeklyPlanner
             LongRun = format,
         };
     }
+
+    /// <summary>A week that gets lighter because the build has earned it, not because anything is wrong.</summary>
+    internal static bool Consolidates(WeeklyEvidence evidence, WeeklyAssessment assessment) =>
+        !evidence.PlannedCutback && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery
+        && assessment.Recovery.Status == RecoveryState.Good && WeekKm(evidence.Plan, evidence.ForWeek) >= assessment.Endurance.RecentWeeklyKm;
 
     /// <summary>
     /// A week the advisor designed, with the leg days the rules eased or moved still in it. The advisor never sees gym, so

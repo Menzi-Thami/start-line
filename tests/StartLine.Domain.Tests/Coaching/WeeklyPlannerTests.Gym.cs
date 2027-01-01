@@ -269,6 +269,13 @@ public partial class WeeklyPlannerTests
         left.Edits.ShouldNotContain(e => e.SessionId == legs.Id);
         left.Edits.ShouldContain(e => e.Before.Type == SessionType.LongRun);
         left.WeekKmAfter.ShouldBe(proposal.WeekKmAfter);
+
+        // Accepting then keeps what was applied, not what was offered.
+        var kept = PersonalCoachWeek.Claim(Guid.NewGuid(), Monday.AddDays(-7), Evening);
+        kept.Complete(Guid.NewGuid(), Good(Monday.AddDays(-7)) with { Proposal = proposal, Suggestion = CoachSuggestionStatus.Pending }, Evening);
+        kept.Answer(true, Evening, left, "Runs only");
+        kept.Review!.Proposal.ShouldBe(left);
+        kept.Review.Change.Summary.ShouldBe("Runs only");
         WeeklyProposalRules.Apply(evidence.Plan, left, Monday, evidence.ProtectedDates, limits, evidence.Gym).Sessions.ShouldContain(legs);
 
         // With only gym in it, the day having come is the end of it.

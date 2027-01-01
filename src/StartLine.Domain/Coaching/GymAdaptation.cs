@@ -97,9 +97,8 @@ public static class GymAdaptation
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentNullException.ThrowIfNull(assessment);
         var gym = evidence.Gym;
-        // A planned lighter week is already written with light legs.
-        var recovering = assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained
-            || !evidence.PlannedCutback && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery;
+        // Legs get lighter in the weeks the runs do. A planned lighter week is already written with light legs.
+        var recovering = assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained || WeeklyPlanner.Consolidates(evidence, assessment);
         var plan = evidence.Plan;
         var edits = new List<SessionEdit>();
         foreach (var legs in plan.Sessions.Where(s => s.Gym == GymClass.Lower && !gym.IsDone(s.Id) && Open(evidence, s.Date) && Open(evidence, gym.DayOf(s))).OrderBy(gym.DayOf).ToList())

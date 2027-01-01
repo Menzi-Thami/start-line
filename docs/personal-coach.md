@@ -152,6 +152,14 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   Only a warm-up, one matching repeat block and a cool-down qualify. No automatic acceptance or rescheduling.
   A measured proposal takes priority over the optional advisor. Direct Garmin files already enter pace review as
   uploads after a successful weekly import. Cached Strava evidence can show a temporary comparison only.
+- **The block around next week** (`TrainingBlock`): the last four weeks as run, and the next four as written. A week with no
+  recorded running is unknown, and then nothing here applies.
+  - When next week is written more than 20% above the biggest of those four, its easy and long runs get shorter, by 15% at
+    most. Hard sessions and the strong finish of a long run keep their length.
+  - After three building weeks without a lighter one, and none written for next week or the week after, next week gets
+    lighter. It counts what was run, so a lighter week that was missed or moved still comes.
+  - When a later week is out of reach of 10% a week from here, the review says so in one line.
+  - It edits next week only, and nothing inside the taper. Later weeks are looked at again each Sunday.
 - **What holds the runner back** (`PrivateWeekFocus.Limiter`, `LimiterWorkouts`): two weeks of work slower than its pace name
   tempo (in one piece or in reps) or intervals; late fading in long runs names endurance. When the repeat rules above have
   nothing to say, the next session of that kind gets one easier change at the same distance: 30 seconds more rest, or

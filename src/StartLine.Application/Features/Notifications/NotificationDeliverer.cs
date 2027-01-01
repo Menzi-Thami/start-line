@@ -138,6 +138,14 @@ internal sealed partial class NotificationDeliverer(IApplicationDbContext db, IP
                 : null;
         }
 
+        if (delivery.Kind == NotificationKind.PlanWaiting)
+        {
+            var prepared = await db.PreparedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == delivery.SubjectId && p.RunnerId == device.RunnerId
+                && p.AcceptedPlanId == null && db.Runners.Any(r => r.Id == p.RunnerId && r.PrivatePrescriptionsEnabled), cancellationToken);
+            return prepared is not null && PrivatePlans.PrivatePlanFiles.Walkthrough(prepared) is { } walkthrough
+                ? new(walkthrough.Greeting, "Tap to see what’s in it and how to run it.", ReminderRunner.OpensAt, tag) : null;
+        }
+
         var saved = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == delivery.SubjectId
             && p.RunnerId == device.RunnerId && p.Status == SavedPlanStatus.Active, cancellationToken);
         if (saved is null) return null;

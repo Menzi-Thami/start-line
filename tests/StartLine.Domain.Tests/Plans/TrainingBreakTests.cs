@@ -56,6 +56,21 @@ public class TrainingBreakTests
     }
 
     [Theory]
+    [MemberData(nameof(EveryBreak))]
+    public void Another_race_on_the_way_stays_as_written_during_and_after_any_break(int days, BreakReason reason, BreakActivity activity)
+    {
+        var rest = Break(days, reason, activity, on: [DayOfWeek.Wednesday, DayOfWeek.Saturday, DayOfWeek.Sunday]);
+        foreach (var day in Runs(Written, Away, days + 15).Select(s => s.Date))
+        {
+            var with = Written with { Weeks = [.. Written.Weeks.Select(w => w with { Sessions = [.. w.Sessions.Select(s => s.Date == day && s.Type != SessionType.Strength ? s with { Type = SessionType.LongRunRacePace, DistanceKm = 42.195, IsEvent = true } : s)] })] };
+            var race = with.Weeks.SelectMany(w => w.Sessions).Single(s => s.IsEvent);
+            var after = TrainingBreaks.Apply(with, [rest]);
+            Runs(after, day, 1).ShouldHaveSingleItem().ShouldBe(race);
+            TrainingBreaks.Forget(after, [rest with { EnteredOn = rest.Back }]).Weeks.SelectMany(w => w.Sessions).ShouldContain(race);
+        }
+    }
+
+    [Theory]
     [InlineData(1, BreakReturn.Resume)]
     [InlineData(3, BreakReturn.Resume)]
     [InlineData(4, BreakReturn.EaseBack)]

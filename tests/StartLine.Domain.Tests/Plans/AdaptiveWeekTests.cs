@@ -1,6 +1,7 @@
 using System.Text.Json;
 using StartLine.Domain.Activities;
 using StartLine.Domain.Coaching;
+using StartLine.Domain.Common;
 using StartLine.Domain.Notifications;
 using StartLine.Domain.Plans;
 using StartLine.Domain.Running;
@@ -31,6 +32,21 @@ public sealed class AdaptiveWeekTests
         JsonSerializer.Serialize(adjusted.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date <= Today || s.Date >= Today.AddDays(5) || s.Type == SessionType.Strength)).ShouldBe(JsonSerializer.Serialize(preserved));
         adjusted.Weeks.SelectMany(w => w.Sessions).Where(s => revisions.Any(r => r.Date == s.Date)).ShouldAllBe(s => s.Type == SessionType.Easy && s.DistanceKm <= 8 && s.Steps != null);
         revisions.ShouldAllBe(r => r.EasyKm <= r.OriginalKm);
+    }
+    [Fact]
+    public void Another_race_on_the_way_is_never_eased_rested_moved_swapped_or_resized()
+    {
+        var eventDay = new DateOnly(2026, 11, 1);
+        var plan = Plan(2);
+        plan = plan with { Weeks = [.. plan.Weeks.Select(w => w with { Sessions = [.. w.Sessions.Select(s => s.Date == eventDay ? s with { IsEvent = true } : s)] })] };
+        RemainingWeek.Preview(plan, [Entry(30, PainLevel.ChangedRunning)], [], Today).ShouldBeEmpty();
+        LifeHappens.Propose(plan, Today, new(LifeSituation.Unwell, Days: 7), []).Changes.ShouldNotContain(c => c.Date == eventDay);
+        Should.Throw<DomainException>(() => LifeHappens.Propose(plan, Today, new(LifeSituation.MoveRun, Date: eventDay), [])).Message.ShouldContain("race on its own date");
+        Should.Throw<DomainException>(() => LifeHappens.Propose(plan, Today, new(LifeSituation.SwapRuns, Date: new DateOnly(2026, 10, 30), MoveTo: eventDay), []));
+        Should.Throw<DomainException>(() => RunOnAnotherDay.Of(plan, eventDay.AddDays(1), eventDay, plan.Weeks.SelectMany(w => w.Sessions).Single(s => s.IsEvent).Type, eventDay.AddDays(1), [])).Message.ShouldContain("race on its own date");
+        Should.Throw<DomainException>(() => LifeHappens.Propose(plan, Today, new(LifeSituation.MoveLongRun), []));
+        LifeHappens.Propose(plan, Today, new(LifeSituation.SwapRuns, Date: new DateOnly(2026, 10, 30)), []).MoveTargets.ShouldNotContain(eventDay);
+        Should.Throw<DomainException>(() => SessionAdjuster.Propose(plan, Today, new(eventDay, AdjustmentKind.Distance, 5), []));
     }
     [Fact]
     public void Repeating_a_review_with_unchanged_evidence_does_not_shrink_the_week_again()

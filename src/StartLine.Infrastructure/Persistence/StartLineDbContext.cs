@@ -20,6 +20,8 @@ public sealed class StartLineDbContext(DbContextOptions<StartLineDbContext> opti
 
     public DbSet<PrivatePlanImport> PrivatePlanImports => Set<PrivatePlanImport>();
 
+    public DbSet<PreparedPlan> PreparedPlans => Set<PreparedPlan>();
+
     public DbSet<Activity> Activities => Set<Activity>();
 
     public DbSet<ProviderConnection> ProviderConnections => Set<ProviderConnection>();

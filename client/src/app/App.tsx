@@ -24,6 +24,7 @@ import { RunnerLoading } from '../features/shared/RunnerLoading'
 import { ThemeToggle } from './ThemeToggle'
 import { ScreenRecovery } from './ScreenRecovery'
 import { SignInWait } from '../features/account/SignInWait'
+import { WaitingPlan } from '../features/private-plans/WaitingPlan'
 import { RemindersSection } from '../features/reminders/Reminders'
 import { useCheckIns } from '../features/coaching/useCheckIns'
 import { completionsKey, useSyncedCompletions } from '../features/coaching/useSyncedCompletions'
@@ -1188,6 +1189,7 @@ export function App() {
           <SignInWait onRetry={runner.refresh} onSignOut={auth.signOut} quietUntilSlow={view === 'home' && !!homeRunner} />
         )}
 
+        {view === 'home' && state.kind === 'ready' && state.runner.privatePlans && <WaitingPlan key={state.runner.id} />}
         {view === 'home' && homeRunner && (
           <Home
             runner={homeRunner}

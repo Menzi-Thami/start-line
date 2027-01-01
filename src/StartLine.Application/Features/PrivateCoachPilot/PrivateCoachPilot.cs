@@ -285,7 +285,8 @@ internal sealed class PrivateCoachPilotService(IApplicationDbContext db, Current
         return dates.Concat(uploads).Concat(access.Saved.Adjustments.Select(a => a.Date))
             .Concat(access.Saved.Adjustments.Where(a => a.MovedFrom != null).Select(a => a.MovedFrom!.Value))
             .Concat(access.Saved.Breaks.SelectMany(b => b.Dates))
-            .Concat(access.Saved.RanElsewhere.SelectMany(r => new[] { r.Written, r.Planned, r.Ran })).ToHashSet();
+            .Concat(access.Saved.RanElsewhere.SelectMany(r => new[] { r.Written, r.Planned, r.Ran }))
+            .Concat(access.Saved.Prescription?.Sessions.Where(s => s.Event == true).Select(s => s.Date) ?? []).ToHashSet();
     }
 
     private const string NoEffortYet = "No speed change to review. A hard run you upload or a result you enter starts one.";

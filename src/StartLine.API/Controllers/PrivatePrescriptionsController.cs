@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -21,12 +20,6 @@ namespace StartLine.API.Controllers;
 public sealed class PrivatePrescriptionsController(IDispatcher dispatcher, TimeProvider time) : ControllerBase
 {
     public const int MaxImportBytes = 512 * 1024;
-    private static readonly JsonSerializerOptions StrictJson = new(JsonSerializerDefaults.Web)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        MaxDepth = 16,
-        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
-    };
 
     [HttpGet("access")]
     public async Task<IActionResult> Access(CancellationToken cancellationToken) =>
@@ -41,10 +34,24 @@ public sealed class PrivatePrescriptionsController(IDispatcher dispatcher, TimeP
     {
         CheckUniqueFields(payload);
         PrivateImportRequest request;
-        try { request = payload.Deserialize<PrivateImportRequest>(StrictJson) ?? throw new JsonException(); }
+        try { request = payload.Deserialize<PrivateImportRequest>(PrivatePlanFiles.Strict) ?? throw new JsonException(); }
         catch (JsonException) { throw new DomainException("The private import does not match schema version 1. Check the private import guide; remove unknown fields and use named types."); }
         return Ok(await dispatcher.Send(new PreviewPrivateImportCommand(request), cancellationToken));
     }
+
+    /// <summary>The plan waiting for this runner, with the walkthrough that explains it. 204 when there's none.</summary>
+    [HttpGet("prepared")]
+    [ProducesResponseType<PreparedPlanDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Prepared(CancellationToken cancellationToken) =>
+        await dispatcher.Send(new GetPreparedPlanQuery(), cancellationToken) is { } prepared ? Ok(prepared) : NoContent();
+
+    /// <summary>Previews the waiting plan, on the runner's own days when they gave them. This never changes the current plan.</summary>
+    [HttpPost("prepared/{id:guid}/preview")]
+    [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]
+    [ProducesResponseType<PrivateImportPreviewDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> PreviewPrepared(Guid id, [FromBody] PreviewPreparedPlanRequest request, CancellationToken cancellationToken) =>
+        Ok(await dispatcher.Send(new PreviewPreparedPlanCommand(id, request.Days), cancellationToken));
 
     [HttpPost("{id:guid}/activate")]
     [EnableRateLimiting(PresentationDependencyInjection.PlanRateLimitPolicy)]

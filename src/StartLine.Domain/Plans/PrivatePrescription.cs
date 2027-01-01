@@ -56,6 +56,7 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
                 if (session.Gym is null || !Enum.IsDefined(session.Gym.Value) || session.DurationMinutes is not (>= 5 and <= 120)
                     || session.Steps is not { Count: 0 } || session.Zone is not null || session.Date == baseline.RaceDate)
                     Invalid("A gym session needs an upper/lower classification and 5–120 minutes, with no running steps or race-day gym.");
+                if (session.Event == true) Invalid("Only a run can be an event.");
                 if (session.TimeTrial == true || session.Sets is < 1 or > PrivateSession.MaxSets)
                     Invalid("A gym session can't be a time trial, and has 1–40 sets when given.");
                 var week = baseline.Weeks.Single(w => w.StartDate <= session.Date && session.Date < w.StartDate.AddDays(7));
@@ -69,6 +70,7 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
                     || session.TimeTrial == true && session.Type == SessionType.Race || session.Zone is null || !Enum.IsDefined(session.Zone.Value)
                     || session.Steps is not { Count: > 0 and <= 32 })
                     Invalid("A running session needs a pace zone and 1–32 measured steps; gym fields do not apply.");
+                if (session.Event == true && session.Type == SessionType.Race) Invalid("The race at the end is already on its own date. Mark only a race before it as an event.");
                 var total = ValidateSteps(session.Steps, 0);
                 if (total is < 0.1 or > 100) Invalid("A complete run, including warm-up, recoveries and cool-down, must be 0.1–100 km.");
                 if (session.Type == SessionType.Race && (session.Date != baseline.RaceDate || Math.Abs(total - baseline.RaceDistance.Kilometres) > 0.01))
@@ -110,7 +112,7 @@ public sealed record PrivatePrescription(int SchemaVersion, IReadOnlyList<Privat
         SuggestedGoal = null,
     };
 
-    public static bool IsHard(PrivateSession session) => session.Type != SessionType.Strength && (session.TargetRpe >= 7 || LifeHappens.IsHard(session.Type));
+    public static bool IsHard(PrivateSession session) => session.Type != SessionType.Strength && (session.TargetRpe >= 7 || session.Event == true || LifeHappens.IsHard(session.Type));
     private static bool ValidPace(double fast, double slow) => double.IsFinite(fast) && double.IsFinite(slow) && fast >= 90 && fast <= slow && slow <= 1800;
     private static bool ValidText(string? text, int max, bool required = false) => (!required || !string.IsNullOrWhiteSpace(text))
         && (text is null || text.Length <= max && !text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')));
@@ -191,9 +193,11 @@ public sealed record PrivateStep(StepKind Kind, double? DistanceKm, double? Dura
 }
 /// <param name="TimeTrial">Explicitly a timed benchmark. Null on older plans, which fall back to "time trial" in the title.</param>
 /// <param name="Sets">Working sets in a gym session, when the plan says. Shown on the plan; the weekly coach never changes gym.</param>
+/// <param name="Event">Another race on its own date, such as a marathon on the way to an ultra. It keeps its date and distance, as the race does.</param>
 public sealed record PrivateSession(Guid Id, DateOnly Date, SessionType Type, string Title, int TargetRpe, PaceZone? Zone,
     IReadOnlyList<PrivateStep> Steps, string? Notes = null, GymClass? Gym = null, int? DurationMinutes = null, bool ReducedLoad = false,
-    bool? TimeTrial = null, int? Sets = null)
+    bool? TimeTrial = null, int? Sets = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Event = null)
 {
     public const int MaxSets = 40;
 
@@ -212,5 +216,6 @@ public sealed record PrivateSession(Guid Id, DateOnly Date, SessionType Type, st
         "Follow your private prescription; warm-up, recoveries and cool-down are included.", DistanceKm, Zone,
         Type == SessionType.Strength ? null : Steps.Count == 1 && Steps[0].Kind == StepKind.Run
             && Steps[0].FastestSecondsPerKm is not null && Steps[0].SlowestSecondsPerKm is not null ? SessionStructure.Steady : SessionStructure.ByEffort,
-        Steps: new SessionSteps(Steps.Select(s => s.ToStep())));
+        Steps: new SessionSteps(Steps.Select(s => s.ToStep())))
+    { IsEvent = Event == true };
 }

@@ -50,6 +50,9 @@ public sealed record WeeklyEvidence(
 
     public int MaxHeartRate { get; init; } = 190;
 
+    /// <summary>Gym the runner moved or finished, and runs they moved.</summary>
+    public GymFacts Gym { get; init; } = GymFacts.None;
+
     /// <summary>What was planned before <see cref="ForWeek"/>, each day from the plan of that day. Null when there was only this plan.</summary>
     public IReadOnlyList<PrivateSession>? PastSessions { get; init; }
 
@@ -257,15 +260,19 @@ public static class PrivateWeekFocus
     public static bool NearLegDay(WeeklyEvidence evidence, DateOnly date)
     {
         ArgumentNullException.ThrowIfNull(evidence);
-        return evidence.Plan.Sessions.Any(s => s.Gym == GymClass.Lower && !s.ReducedLoad && s.TargetRpe >= 7
-            && date.DayNumber - s.Date.DayNumber is >= 0 and <= 2 && s.Date > evidence.Today)
-            || evidence.Feedback.Any(f => f.SessionType == SessionType.Strength && !f.NotAsPlanned && f.Effort >= 7
-                && date.DayNumber - f.Date.DayNumber is >= 0 and <= 2 && evidence.Written.Any(s => s.Date == f.Date && s.Gym == GymClass.Lower));
+        bool InTheLegs(DateOnly day) => date.DayNumber - day.DayNumber is >= 0 and <= GymAdaptation.DaysInTheLegs;
+        // Done counts as it felt. Without an effort, as it was written. Still to do counts from the day it's really on.
+        return evidence.Plan.Sessions.Any(s => s.Gym == GymClass.Lower && (evidence.Gym.Completions.SingleOrDefault(c => c.SessionId == s.Id) is { } done
+                ? InTheLegs(done.Date) && (done.Effort is { } effort ? effort >= GymAdaptation.HardEffort : GymAdaptation.IsHardLegDay(s))
+                : GymAdaptation.IsHardLegDay(s) && evidence.Gym.DayOf(s) >= evidence.Today && InTheLegs(evidence.Gym.DayOf(s))))
+            || evidence.Feedback.Any(f => f.SessionType == SessionType.Strength && !f.NotAsPlanned && f.Effort >= GymAdaptation.HardEffort
+                && InTheLegs(f.Date) && evidence.Written.Any(s => s.Date == f.Date && s.Gym == GymClass.Lower));
     }
 
     public static bool Conflict(WeeklyEvidence evidence, PrivateSession session)
     {
+        ArgumentNullException.ThrowIfNull(evidence);
         ArgumentNullException.ThrowIfNull(session);
-        return (PrivatePrescription.IsHard(session) || WeeklyAssessments.IsLong(session.Type)) && NearLegDay(evidence, session.Date);
+        return GymAdaptation.IsDemanding(session) && NearLegDay(evidence, evidence.Gym.DayOf(session));
     }
 }

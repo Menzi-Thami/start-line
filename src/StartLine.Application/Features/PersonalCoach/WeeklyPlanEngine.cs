@@ -148,10 +148,17 @@ public static class WeeklyPlanEngine
     public static string Summary(WeeklyProposal proposal)
     {
         ArgumentNullException.ThrowIfNull(proposal);
-        var runs = proposal.Edits.Count;
+        var gym = proposal.Edits.Where(e => e.Before.Type == SessionType.Strength).ToList();
+        var runs = proposal.Edits.Count - gym.Count;
+        var moved = gym.Count(e => e.After.Date != e.Before.Date);
+        static string Count(int n, string what, string how) => n == 1 ? $"1 {what} {how}" : $"{n} {what}s {how}";
+        string[] changes = [.. new[] { (N: runs, Text: Count(runs, "run", "adjusted")), (N: moved, Text: Count(moved, "gym session", "moved")),
+            (N: gym.Count - moved, Text: Count(gym.Count - moved, "gym session", "lighter")) }.Where(c => c.N > 0).Select(c => c.Text)];
+        var distance = runs == 0 ? string.Create(CultureInfo.InvariantCulture, $"{proposal.WeekKmBefore:0.#} km as planned")
+            : string.Create(CultureInfo.InvariantCulture, $"{proposal.WeekKmBefore:0.#} km to {proposal.WeekKmAfter:0.#} km");
         var trial = proposal.Edits.Any(e => e.After.IsTimeTrial && !e.Before.IsTimeTrial) ? ", including a 10 km time trial" : "";
         return string.Create(CultureInfo.InvariantCulture,
-            $"Week of {proposal.ForWeek:d MMM}: {proposal.WeekKmBefore:0.#} km to {proposal.WeekKmAfter:0.#} km, {(runs == 1 ? "1 run adjusted" : $"{runs} runs adjusted")}{trial}.");
+            $"Week of {proposal.ForWeek:d MMM}: {distance}, {string.Join(", ", changes)}{trial}.");
     }
 
     private static string Reason(PrivateSession before, PrivateSession after) => after.IsTimeTrial && !before.IsTimeTrial

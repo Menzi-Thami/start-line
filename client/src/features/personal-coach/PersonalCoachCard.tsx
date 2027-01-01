@@ -42,7 +42,7 @@ function Diff({ edits, units, onWatch = [], stale = false }: { edits: SessionEdi
     <ul className="personal-coach-diff">
       {edits.map(edit => (
         <li key={edit.sessionId}>
-          <strong>{formatDate(edit.before.date)}:</strong> {sessionText(edit.before, units)} → {sessionText(edit.after, units)}
+          <strong>{formatDate(edit.before.date)}:</strong> {sessionText(edit.before, units)} → {edit.after.date !== edit.before.date && `moved to ${formatDate(edit.after.date)}: `}{sessionText(edit.after, units)}
           {onWatch.includes(edit.sessionId) && (
             <p className="field-help" role="note">{stale ? 'Your watch still has the old version: download this run again.' : 'Already on your watch: download it again after accepting.'}</p>
           )}

@@ -29,7 +29,7 @@ public class PersonalCoachWeeklyPlanTests
         return JsonDocument.Parse(body).RootElement;
     }
 
-    private static async Task<(HttpClient Client, Guid RunnerId, Guid PlanId)> Runner(PersonalCoachFactory factory)
+    private static async Task<(HttpClient Client, Guid RunnerId, Guid PlanId)> Runner(PersonalCoachFactory factory, System.Text.Json.Nodes.JsonObject? payload = null)
     {
         var subject = Guid.NewGuid().ToString();
         var client = factory.CreateClient().As(subject);
@@ -44,7 +44,7 @@ public class PersonalCoachWeeklyPlanTests
             runnerId = runner.Id;
         }
 
-        var preview = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/private-prescriptions/preview"), PrivatePrescriptionTests.Payload()));
+        var preview = await Json(await client.PostAsJsonAsync(Url("/api/v1/me/private-prescriptions/preview"), payload ?? PrivatePrescriptionTests.Payload()));
         var activated = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/private-prescriptions/{preview.GetProperty("importId").GetGuid()}/activate"),
             new { token = preview.GetProperty("token").GetString(), consentToReplace = true }));
         return (client, runnerId, activated.GetProperty("planId").GetGuid());
@@ -141,7 +141,9 @@ public class PersonalCoachWeeklyPlanTests
         proposal.GetProperty("source").GetString().ShouldBe("Rules");
         var edits = proposal.GetProperty("edits").EnumerateArray().ToList();
         edits.Count.ShouldBeGreaterThan(1);
-        edits.ShouldNotContain(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength");   // gym is never edited
+        // A strained week is lighter in the gym too: Friday's lower body, and only that.
+        edits.Single(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength").GetProperty("before").GetProperty("date").GetString().ShouldBe("2026-10-23");
+        suggestion.GetProperty("summary").GetString()!.ShouldEndWith("3 runs adjusted, 1 gym session lighter.");
         (await Km(owner.Client, owner.Plan, "2026-10-20")).ShouldBe(6);   // shown, not applied
 
         (await other.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -156,6 +158,7 @@ public class PersonalCoachWeeklyPlanTests
             (await Km(owner.Client, owner.Plan, date)).ShouldBe(5.1, 0.001);
         (await Km(owner.Client, owner.Plan, "2026-10-18")).ShouldBe(6);     // past: unchanged
         (await Km(other.Client, other.Plan, "2026-10-20")).ShouldBe(6);     // someone else's plan: untouched
+        (await Gym(factory, owner.Plan)).ShouldBe((25, true));
         var change = again.GetProperty("changes")[0];
         change.GetProperty("undoable").GetBoolean().ShouldBeTrue();
         change.GetProperty("edits").GetArrayLength().ShouldBe(edits.Count);
@@ -165,11 +168,70 @@ public class PersonalCoachWeeklyPlanTests
         foreach (var date in new[] { "2026-10-20", "2026-10-22", "2026-10-25" })
             (await Km(owner.Client, owner.Plan, date)).ShouldBe(6);
         (await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Gym(factory, owner.Plan)).ShouldBe((40, true));
+    }
+
+    private static async Task<(int? Minutes, bool Reduced)> Gym(PersonalCoachFactory factory, Guid plan)
+    {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
-        var gym = (await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == owner.Plan)).Prescription!.Sessions
+        var gym = (await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == plan)).Prescription!.Sessions
             .Single(s => s.Date == new DateOnly(2026, 10, 23) && s.Type == Domain.Plans.SessionType.Strength);
-        gym.DurationMinutes.ShouldBe(40);   // gym untouched throughout
+        return (gym.DurationMinutes, gym.ReducedLoad);
+    }
+
+    /// <summary>Hard legs two days before the long run, in a good week: it moves, shows on its new day everywhere, and goes back.</summary>
+    [Fact]
+    public async Task A_hard_leg_day_moves_when_accepted_goes_back_on_undo_and_the_runners_own_move_wins()
+    {
+        await using var factory = new PersonalCoachFactory();
+        factory.Coach.WeeklyPlans = true;
+        factory.Data.WellRecovered = true;
+        var payload = PrivatePrescriptionTests.Payload();
+        var sessions = payload["prescription"]!["sessions"]!.AsArray();
+        var legs = sessions.Single(s => s!["date"]!.GetValue<string>() == "2026-10-23" && s["type"]!.GetValue<string>() == "Strength")!;
+        (legs["targetRpe"], legs["reducedLoad"], legs["sets"]) = (8, false, 8);
+        var (client, runner, plan) = await Runner(factory, payload);
+        factory.Coach.RunnerId = runner;
+        factory.Time.SetUtcNow(MondayMorning);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), CancellationToken.None)).ShouldBeTrue();
+        async Task<JsonElement> Coach() => await Json(await client.GetAsync(Url("/api/v1/me/personal-coach")));
+        async Task<List<JsonElement>> Shown() => [.. (await Json(await client.GetAsync(Url($"/api/v1/me/plans/{plan}")))).GetProperty("plan").GetProperty("weeks")
+            .EnumerateArray().SelectMany(w => w.GetProperty("sessions").EnumerateArray()).Where(s => s.GetProperty("prescriptionId").GetGuid() == legs["id"]!.GetValue<Guid>())];
+
+        // Friday is two days before the long run. Wednesday is the nearest day without gym that is clear of it.
+        var edit = (await Coach()).GetProperty("suggestion").GetProperty("proposal").GetProperty("edits").EnumerateArray()
+            .Single(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength");
+        var moved = edit.GetProperty("after").GetProperty("date").GetString()!;
+        moved.ShouldBe("2026-10-21");
+        (await Coach()).GetProperty("suggestion").GetProperty("summary").GetString()!.ShouldContain("1 gym session moved");
+        (await Shown()).Single().GetProperty("date").GetString().ShouldBe("2026-10-23");   // shown, not applied
+
+        await Json(await client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));
+        (await Shown()).Single().GetProperty("date").GetString().ShouldBe(moved);
+        await Json(await client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null));
+        (await Shown()).Single().GetProperty("date").GetString().ShouldBe("2026-10-23");
+    }
+
+    [Fact]
+    public async Task Moving_gym_before_answering_keeps_the_runners_day_and_refuses_the_old_recommendation()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var owner = runners[0];
+        var gym = (await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach")))).GetProperty("suggestion").GetProperty("proposal").GetProperty("edits").EnumerateArray()
+            .Single(e => e.GetProperty("before").GetProperty("type").GetString() == "Strength").GetProperty("sessionId").GetGuid();
+        var move = Url($"/api/v1/me/private-prescriptions/plans/{owner.Plan}/gym/{gym}/move");
+        var token = (await Json(await owner.Client.PostAsJsonAsync(move, new { target = "2026-10-24" }))).GetProperty("token").GetString();
+        await Json(await owner.Client.PostAsJsonAsync(move, new { target = "2026-10-24", token }));
+
+        (await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<StartLineDbContext>().SavedPlans.AsNoTracking().SingleAsync(p => p.Id == owner.Plan);
+        saved.GymMoves.Single().Date.ShouldBe(new DateOnly(2026, 10, 24));
+        saved.PrescriptionChanges.ShouldBeEmpty();
+        (await Gym(factory, owner.Plan)).ShouldBe((40, true));
     }
 
     [Fact]

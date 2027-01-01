@@ -93,6 +93,23 @@ public static partial class PrescriptionRevision
         }
     }
 
+    /// <summary>
+    /// The same guard for an accepted weekly plan, which may also ease or move the gym sessions it names. Any other gym
+    /// session, and everything up to today, is still refused.
+    /// </summary>
+    internal static void EnsureWeeklyPlanChange(PrivatePrescription before, PrivatePrescription after, IReadOnlySet<Guid> gym, DateOnly today, bool undo = false)
+    {
+        var was = before.Sessions.Where(s => gym.Contains(s.Id)).ToDictionary(s => s.Id);
+        foreach (var updated in after.Sessions.Where(s => was.ContainsKey(s.Id)))
+        {
+            var old = was[updated.Id];
+            if (old.Date <= today || updated.Date <= today || !(undo ? GymAdaptation.OnlyEased(updated, old) : GymAdaptation.OnlyEased(old, updated)))
+                throw new DomainException("Only a gym session after today can be moved or made lighter.");
+        }
+
+        EnsureOnlyFutureChanged(before, after with { Sessions = [.. after.Sessions.Select(s => was.GetValueOrDefault(s.Id) ?? s)] }, today);
+    }
+
     private static PrivatePrescription BuildMarathon(PrivatePrescription plan, CoachChange change, DateOnly today, IReadOnlySet<DateOnly> blocked)
     {
         var race = plan.Sessions.Single(s => s.Type == SessionType.Race);

@@ -277,7 +277,7 @@ public static class WeeklyProposalRules
     public const int TaperDays = 21;
 
     public static PrivatePrescription Apply(PrivatePrescription plan, WeeklyProposal proposal, DateOnly today,
-        IReadOnlySet<DateOnly> protectedDates, ProposalLimits limits)
+        IReadOnlySet<DateOnly> protectedDates, ProposalLimits limits, GymFacts? gym = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(proposal);
@@ -290,16 +290,23 @@ public static class WeeklyProposalRules
         var current = plan.Sessions.ToDictionary(s => s.Id);
         var weekEnd = proposal.ForWeek.AddDays(7);
         var noIncrease = limits.NoIncrease || limits.RecentWeeklyKm is null || limits.RaceDate.DayNumber - proposal.ForWeek.DayNumber < TaperDays;
+        var runEdits = proposal.Edits.Count(e => e.Before.Type != SessionType.Strength);
         foreach (var edit in proposal.Edits)
         {
             if (!current.TryGetValue(edit.SessionId, out var now) || edit.Before.Id != edit.SessionId || edit.After.Id != edit.SessionId)
                 throw new DomainException("A session in this recommendation is no longer in your plan.");
             if (!PrescriptionRevision.Same(now, edit.Before))
                 throw new DomainException("Your plan changed after this recommendation was made.");
+            if (now.Type == SessionType.Strength)
+            {
+                // Checked once every edit is in place. Without knowing what the runner moved or did, gym stays as it is.
+                if (gym is null) throw new DomainException("The weekly coach doesn't change gym sessions.");
+                continue;
+            }
+
             if (now.Date <= today || protectedDates.Contains(now.Date) || now.Type == SessionType.Race || edit.After.Date != now.Date
                 || now.Date < proposal.ForWeek || now.Date >= weekEnd)
                 throw new DomainException("A recommendation only changes future, unchanged sessions in its own week.");
-            if (now.Type == SessionType.Strength) throw new DomainException("The weekly coach doesn't change gym sessions.");
             if (edit.After.Type is SessionType.Strength or SessionType.Race || !edit.After.Steps.All(Finite))
                 throw new DomainException("A run must stay a run, with finite distances and paces.");
             // Less rest is more intense even if the distance falls and work minutes stay identical.
@@ -307,10 +314,10 @@ public static class WeeklyProposalRules
                 && edit.After.Steps is [_, { Kind: StepKind.Repeat } afterSet, _]
                 && (afterSet.Times > beforeSet.Times || (afterSet.Steps is [.., { Kind: StepKind.Recover } newRest]
                     && beforeSet.Steps is [.., { Kind: StepKind.Recover } oldRest] && newRest.DurationSeconds < oldRest.DurationSeconds))
-                && (noIncrease || proposal.Edits.Count != 1))
+                && (noIncrease || runEdits != 1))
                 throw new DomainException("More reps or shorter rests need a recovered week without other changes.");
             if (WeeklySpeed.Eligible(now) && now.DistanceKm == edit.After.DistanceKm
-                && !edit.After.IsTimeTrial && (noIncrease || proposal.Edits.Count != 1))
+                && !edit.After.IsTimeTrial && (noIncrease || runEdits != 1))
                 throw new DomainException("Speed changes need a recovered week without other edits.");
             var grew = edit.After.DistanceKm - now.DistanceKm;
             var harder = WeeklyOperations.WorkMinutes(edit.After) - WeeklyOperations.WorkMinutes(now);
@@ -340,9 +347,13 @@ public static class WeeklyProposalRules
         if (runs.Zip(runs.Skip(1)).Any(p => p.Second.Date.DayNumber - p.First.Date.DayNumber == 1 && PrivatePrescription.IsHard(p.First) && PrivatePrescription.IsHard(p.Second)
             && (edits.ContainsKey(p.First.Id) || edits.ContainsKey(p.Second.Id))))
             throw new DomainException("This would put two hard days back to back.");
-        PrescriptionRevision.EnsureOnlyFutureChanged(plan, revised, today);
+        foreach (var edit in proposal.Edits.Where(e => e.Before.Type == SessionType.Strength))
+            GymAdaptation.EnsureAllowed(plan, revised, edit, proposal.ForWeek, today, protectedDates, gym!);
+        PrescriptionRevision.EnsureWeeklyPlanChange(plan, revised, GymIds(proposal), today);
         return revised;
     }
+
+    internal static HashSet<Guid> GymIds(WeeklyProposal proposal) => [.. proposal.Edits.Where(e => e.Before.Type == SessionType.Strength).Select(e => e.SessionId)];
 
     private static bool Finite(PrivateStep step) => step.Kind == StepKind.Repeat
         ? step.Times is >= 2 and <= 30 && step.Steps.All(Finite)

@@ -20,6 +20,7 @@ public partial class WeeklyPlannerTests
     [Theory]
     [InlineData(30, 0.85)]   // far ahead: 15% at most
     [InlineData(38, 0.95)]
+    [InlineData(39.5, 0.98)]
     [InlineData(40, null)]   // exactly 20% up
     [InlineData(48, null)]
     public void A_written_week_far_above_recent_running_gets_a_smaller_step(double best, double? keep)
@@ -63,6 +64,8 @@ public partial class WeeklyPlannerTests
     [InlineData(new double[] { 36, 42, 46, 48 }, 36, false)]   // a lighter week is written right after
     [InlineData(new double[] { 48, 48, 48, 48 }, 48, false)]   // steady, not building
     [InlineData(new double[] { 42, 48, 36, 46 }, 48, false)]   // had its lighter week
+    [InlineData(new double[] { 42, 46, 48, 43.5 }, 48, false)] // an accepted lighter week, quality kept, was last week
+    [InlineData(new double[] { 40, 50, 46, 42 }, 48, false)]   // coming down, not building
     public void Three_building_weeks_earn_a_lighter_one_when_none_is_written(double[] ran, double after, bool due)
     {
         var evidence = Block(ran, after, 48, 48);
@@ -75,6 +78,30 @@ public partial class WeeklyPlannerTests
         proposal.Rationale.ShouldContain(r => r.StartsWith("You've built for three weeks", StringComparison.Ordinal));
         Accepted(evidence, proposal, limits);
         Plan(evidence with { PlannedCutback = true }).Proposal.ShouldBeNull();
+    }
+
+    [Fact]
+    public void An_accepted_lighter_week_and_a_run_recorded_twice_are_recognised()
+    {
+        var evidence = Block([36, 42, 46, 48], 48, 48, 48);
+        TrainingBlock.LighterWeekDue(evidence).ShouldBeTrue();
+        var eased = Plan(evidence).Proposal!;
+        var review = evidence.Reviews[1] with { Suggestion = CoachSuggestionStatus.Accepted, Proposal = eased with { ForWeek = Monday.AddDays(-7) } };
+        review.TargetWeek.ShouldBe(Monday.AddDays(-7));
+        (eased.WeekKmAfter < eased.WeekKmBefore * 0.93).ShouldBeTrue();
+        TrainingBlock.LighterWeekDue(evidence with { Reviews = [evidence.Reviews[0], review] }).ShouldBeFalse();
+
+        var twice = Block([30, 30, 30, 30], 48, 48, 48);
+        TrainingBlock.Recent(twice with { Runs = [.. twice.Runs, .. twice.Runs.Select(r => r with { Samples = [] })] }).ShouldBe([30, 30, 30, 30]);
+    }
+
+    [Fact]
+    public void A_jump_just_over_the_limit_never_rounds_to_no_change()
+    {
+        var evidence = Block([99.5, 99.5, 99.5, 99.5], 120);
+        evidence = evidence with { Plan = evidence.Plan with { Sessions = [.. evidence.Plan.Sessions, Run(Monday.AddDays(3), SessionType.Easy, 71.95, PaceZone.Easy)] } };
+        TrainingBlock.JumpFactor(evidence).ShouldBe(0.99);
+        Plan(evidence).Proposal.ShouldNotBeNull();
     }
 
     [Fact]

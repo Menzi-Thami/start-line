@@ -15,15 +15,18 @@ public static class TrainingBlock
     public const double JumpFrom = 1.20;
 
     private const double Growth = 1.10;
-    private const double StillBuilding = 0.90;
+
+    // A week whose easy and long runs were cut by 15% comes out about 10% shorter, and that has to count as a lighter one.
+    private const double StillBuilding = 0.93;
     private const double WrittenLighter = 0.85;
 
     /// <summary>Recorded running in each of the last four weeks, oldest first. Null when a week has none: missing is unknown, not rest.</summary>
     public static IReadOnlyList<double>? Recent(WeeklyEvidence evidence)
     {
         ArgumentNullException.ThrowIfNull(evidence);
+        var runs = WeeklyAssessments.Deduplicate(evidence.Runs);
         var weeks = Enumerable.Range(1, Weeks).Reverse().Select(k => evidence.ForWeek.AddDays(-7 * k))
-            .Select(monday => Math.Round(evidence.Runs.Where(r => r.Date >= monday && r.Date < monday.AddDays(7)).Sum(r => r.Kilometres), 1)).ToList();
+            .Select(monday => Math.Round(runs.Where(r => r.Date >= monday && r.Date < monday.AddDays(7)).Sum(r => r.Kilometres), 1)).ToList();
         return weeks.All(km => km > 0) ? weeks : null;
     }
 
@@ -36,7 +39,7 @@ public static class TrainingBlock
         ArgumentNullException.ThrowIfNull(evidence);
         if (evidence.PlannedCutback || Tapers(evidence, evidence.ForWeek) || Recent(evidence) is not { } recent) return null;
         var (written, most) = (WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek), recent.Max() * JumpFrom);
-        return written > most + 0.5 ? Math.Max(PersonalCoach.LightestWeek, Math.Round(most / written, 2)) : null;
+        return written > most + 0.5 ? Math.Clamp(Math.Floor(most / written * 100) / 100, PersonalCoach.LightestWeek, 0.99) : null;
     }
 
     /// <summary>
@@ -47,9 +50,11 @@ public static class TrainingBlock
     {
         ArgumentNullException.ThrowIfNull(evidence);
         if (evidence.PlannedCutback || Tapers(evidence, evidence.ForWeek.AddDays(7)) || Recent(evidence) is not { } recent) return false;
+        if (evidence.Reviews.Any(r => r is { Suggestion: CoachSuggestionStatus.Accepted, Proposal: { } eased } && eased.WeekKmAfter < eased.WeekKmBefore * StillBuilding
+            && r.TargetWeek >= evidence.ForWeek.AddDays(-7 * (Weeks - 1)) && r.TargetWeek < evidence.ForWeek)) return false;
         var (next, after) = (WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek), WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek.AddDays(7)));
-        return recent.Zip(recent.Skip(1)).All(p => p.Second >= p.First * StillBuilding) && recent.Skip(1).Max() >= recent[0] * Growth
-            && next >= recent[^1] * StillBuilding && after >= next * WrittenLighter;
+        return Enumerable.Range(1, Weeks - 1).All(i => recent[i] >= recent.Take(i).Max() * StillBuilding) && recent.Skip(1).Max() >= recent[0] * Growth
+            && next >= recent[^1] * 0.9 && after >= next * WrittenLighter;
     }
 
     /// <summary>One line when a later week is out of reach of 10% a week from here, so it isn't a surprise when it comes. Null otherwise.</summary>

@@ -58,6 +58,7 @@ import type {
   StravaStatus,
   RaceAimPreview,
   PrivateDays,
+  PreparedPlan,
   TrainingPlan,
   TurnOnRemindersRequest,
   TestNotificationResult,
@@ -77,6 +78,9 @@ import type {
   RaceMemory,
   SaveRaceMemory,
 } from '../features/journey/types'
+
+/** A private plan as it would be saved, and the key that accepts exactly this one. */
+export interface PrivatePreview { importId: string; token: string; expiresAt: string; replacesCurrent: boolean; plan: TrainingPlan; warnings?: string[]; days?: PrivateDays | null }
 
 /** The one place the app talks to the network. Every failure becomes an ApiError with words a runner can act on. */
 export class ApiError extends Error {
@@ -288,8 +292,10 @@ export const api = {
       apply: (token: string, previewToken: string, signal?: AbortSignal) => request<PrivatePilotApplied>('/api/v1/me/private-coach-pilot/apply', { method: 'POST', body: JSON.stringify({ token: previewToken }), signal }, token),
       undo: (token: string, revisionId: string, signal?: AbortSignal) => request<PrivatePilotApplied>('/api/v1/me/private-coach-pilot/undo', { method: 'POST', body: JSON.stringify({ revisionId }), signal }, token),
     },
+    preparedPlan: (token: string, signal?: AbortSignal) => request<PreparedPlan | undefined>('/api/v1/me/private-prescriptions/prepared', { signal }, token),
+    previewPreparedPlan: (token: string, id: string, days?: PrivateDays) => request<PrivatePreview>(`/api/v1/me/private-prescriptions/prepared/${id}/preview`, { method: 'POST', body: JSON.stringify({ days: days ?? null }) }, token),
     privateAccess: (token: string) => request<{ enabled: boolean }>('/api/v1/me/private-prescriptions/access', {}, token),
-    previewPrivateImport: (token: string, payload: unknown) => request<{ importId: string; token: string; expiresAt: string; replacesCurrent: boolean; plan: TrainingPlan; warnings?: string[]; days?: PrivateDays | null }>('/api/v1/me/private-prescriptions/preview', { method: 'POST', body: JSON.stringify(payload) }, token),
+    previewPrivateImport: (token: string, payload: unknown) => request<PrivatePreview>('/api/v1/me/private-prescriptions/preview', { method: 'POST', body: JSON.stringify(payload) }, token),
     activatePrivateImport: (token: string, id: string, previewToken: string) => request<{ planId: string; isCurrent: boolean }>(`/api/v1/me/private-prescriptions/${id}/activate`, { method: 'POST', body: JSON.stringify({ token: previewToken, consentToReplace: true }) }, token),
     completePrivateGym: (token: string, planId: string, id: string, done: boolean) => request<TrainingPlan>(`/api/v1/me/private-prescriptions/plans/${planId}/gym/${id}`, { method: 'PUT', body: JSON.stringify({ done }) }, token),
     movePrivateGym: (token: string, planId: string, id: string, target: string | null, previewToken?: string) => request<{ token: string; proposed: TrainingPlan }>(`/api/v1/me/private-prescriptions/plans/${planId}/gym/${id}/move`, { method: 'POST', body: JSON.stringify({ target, token: previewToken }) }, token),

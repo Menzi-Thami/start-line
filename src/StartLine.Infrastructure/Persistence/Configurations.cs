@@ -703,6 +703,19 @@ internal static class PrivatePlanJson
             value => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, (JsonSerializerOptions?)null), (JsonSerializerOptions?)null)!));
 }
 
+internal sealed class PreparedPlanConfiguration : IEntityTypeConfiguration<PreparedPlan>
+{
+    public void Configure(EntityTypeBuilder<PreparedPlan> builder)
+    {
+        builder.ToTable("PreparedPlans");
+        builder.HasKey(p => p.Id);
+        builder.Property(p => p.Id).ValueGeneratedNever();
+        builder.Ignore(p => p.PlanVersion);
+        builder.HasIndex(p => p.RunnerId).IsUnique();
+        builder.HasOne<Runner>().WithOne().HasForeignKey<PreparedPlan>(p => p.RunnerId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class PrivatePlanImportConfiguration : IEntityTypeConfiguration<PrivatePlanImport>
 {
     public void Configure(EntityTypeBuilder<PrivatePlanImport> builder)
@@ -713,6 +726,7 @@ internal sealed class PrivatePlanImportConfiguration : IEntityTypeConfiguration<
         builder.Property(p => p.Name).HasMaxLength(SavedPlan.MaxNameLength);
         builder.Property(p => p.TokenHash).HasMaxLength(64).IsUnicode(false);
         builder.Property(p => p.ExpectedActiveVersion).HasMaxLength(64).IsUnicode(false);
+        builder.Property(p => p.PreparedPlanVersion).HasMaxLength(64).IsUnicode(false);
         PrivatePlanJson.Property(builder.Property(p => p.Inputs));
         PrivatePlanJson.Property(builder.Property(p => p.Prescription));
         builder.HasIndex(p => new { p.RunnerId, p.ExpiresAt });

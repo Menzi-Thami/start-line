@@ -93,3 +93,27 @@ Training-story card sharing is disabled for private current and archived chapter
 - `timeTrial: true` marks a running session as a timed benchmark. The coach reads it instead of looking for "time trial" in
   the title; plans without the field keep the old title rule. Not allowed on gym sessions or the race.
 - `sets` on a gym session lets the weekly coach cut sets as well as time when it lightens legs work around a key run.
+
+## A plan waiting in the account
+
+A plan can also wait for its runner, so there is no file to send. One row in `PreparedPlans` holds the same import JSON
+(`Plan`) and a walkthrough (`Walkthrough`), and only for a runner whose `PrivatePrescriptionsEnabled` is on:
+
+- Home shows the walkthrough's greeting until the plan is accepted. A phone with notifications on gets the same greeting
+  once, straight away (outside their own quiet hours), with nothing else about the plan in it.
+- A walkthrough with an `email` is also emailed to them once, from hello@taperday.run, with a button to the app.
+- Both only go within a week of the row being added. A row added straight in the database doesn't wake the reminder worker:
+  restart the API afterwards, and only add it once the release that reads it is healthy.
+- "Show me" opens the walkthrough: one short animation and a few plain lines at a time, then the runner's own days (when the
+  plan has `chooseDays`), then the first week, every session and the agreement. Nothing changes before they agree.
+- It uses the same checks, 30-minute preview and single transaction as an import. A plan that was taken back, replaced or
+  corrected while it was open can't be accepted until they have looked at it again. After it's accepted, the walkthrough can
+  be watched again from Account.
+- Both columns are in the account download and go when the account is deleted. The browser keeps neither.
+
+The walkthrough is JSON: `greeting` (90 characters at most) and 1 to 16 `pages`, each with a `scene` (`Hello`, `Program`,
+`Reasons`, `Easy`, `LongRun`, `Strong`, `Goal`, `TimeTrial`, `Hills`, `Rest` or `Race`), a `title`, up to four short `lines`
+and, if useful, up to four `facts` (`label`, `value`). An optional `email` has a `subject` and `parts`, each a
+`text` with or without a `title`. A walkthrough that can't be read is left out and logged, and Home stays as it was.
+Synthetic examples are in `tests/StartLine.Integration.Tests/PreparedPlanTests.cs`. A real runner's plan or words never belong
+in this repository.

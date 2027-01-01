@@ -1,0 +1,138 @@
+/* The walkthrough: full screen on a phone, a framed card on a larger screen. Words and buttons stay put; only the clip moves. */
+.walkthrough { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; overflow-y: auto; overscroll-behavior: contain; background: var(--page); color: var(--ink); }
+.walkthrough-stage { display: flex; flex-direction: column; gap: var(--space-4); width: min(100%, 35rem); padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
+.walkthrough-top { display: flex; align-items: center; justify-content: space-between; }
+.walkthrough-top .button { min-height: var(--tap); }
+.walkthrough-count { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+.walkthrough-progress { display: flex; gap: 4px; }
+.walkthrough-progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--line-strong); }
+.walkthrough-progress i.is-seen { background: var(--accent); }
+.walkthrough-clip { position: relative; overflow: hidden; border-radius: var(--radius-md); background: var(--surface); }
+.walkthrough-pause { position: absolute; right: 0; bottom: 0; min-width: 4.5rem; min-height: var(--tap); padding: 0 var(--space-3); border: 0; border-top-left-radius: var(--radius-sm); background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.walkthrough-pause:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+.walkthrough-words { display: grid; gap: var(--space-3); align-content: start; min-height: 20rem; }
+.walkthrough-words h2 { margin: 0; font-family: var(--font-body); font-size: var(--text-2xl, 1.6rem); font-weight: 800; line-height: 1.15; letter-spacing: -.02em; }
+.walkthrough-words h2:focus { outline: none; }
+.walkthrough-words p { margin: 0; line-height: 1.5; }
+.walkthrough-words dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
+.walkthrough-words dl div { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface); }
+.walkthrough-words dt { color: var(--muted); font-size: var(--text-xs); }
+.walkthrough-words dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.walkthrough-words .field { margin: 0 !important; }
+.walkthrough-words .check-field { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); }
+.walkthrough-words .check-field input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
+.walkthrough-message { color: var(--danger-ink); }
+.walkthrough-week { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.walkthrough-week li { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface); }
+.walkthrough-week strong { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+.walkthrough-week span { color: var(--ink-2); font-size: var(--text-sm); }
+.walkthrough-actions { position: sticky; bottom: 0; display: flex; gap: var(--space-3); margin-top: auto; padding-block: var(--space-3); background: var(--paper); }
+.walkthrough-actions .button { min-height: 48px; justify-content: center; text-align: center; }
+.walkthrough-actions .button-primary { flex: 1; }
+@media (max-width: 40rem) {
+  .walkthrough { place-items: stretch; background: var(--paper); }
+  .walkthrough-stage { min-height: 100%; border: 0; border-radius: 0; padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom)); }
+}
+
+/* ---------- The clips: still, each one already shows its point; the motion below adds to it. ---------- */
+.walk-clip { display: block; width: 100%; height: auto; overflow: hidden; }
+.walk-clip text { fill: var(--ink); font-family: var(--font-body); font-size: 13px; font-weight: 700; }
+.walk-clip path { fill: none; stroke: var(--ink-2); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.walk-clip .runner path { stroke: currentColor; stroke-width: 6; }
+.walk-clip .walk-road path, .walk-clip .walk-base { stroke: var(--line-strong); }
+.walk-clip .walk-dashes { stroke-dasharray: 18 14; }
+.walk-reason circle { fill: var(--accent); }
+.walk-clip .walk-reason path { stroke: var(--on-accent); stroke-width: 5; }
+.walk-clip .walk-line { stroke: var(--ink); stroke-width: 4; }
+.walk-clip .walk-speech path { fill: var(--paper); stroke: var(--line-strong); stroke-width: 2; }
+.walk-clip .walk-clouds path { fill: var(--line-strong); stroke: none; }
+.walk-clip .walk-sun { fill: var(--run-tempo); }
+.walk-clip .walk-post circle { fill: var(--run-long); }
+.walk-clip .walk-post text { fill: var(--on-run); font-size: 11px; }
+.walk-clip .walk-wind path { stroke: var(--run-speed); }
+.walk-efforts .is-easy { fill: var(--run-easy); }
+.walk-efforts .is-hard { fill: var(--run-speed); }
+.walk-clip .walk-marker path { fill: var(--ink); stroke: none; }
+.walk-clip .walk-only-hard { opacity: 0; }
+.walk-gauge rect { fill: var(--surface-sunk); }
+.walk-gauge .is-band { fill: var(--accent); opacity: .45; }
+.walk-gauge .walk-dot { fill: var(--ink); }
+.walk-clip .walk-gauge text { fill: var(--ink-2); font-size: 11px; font-weight: 600; }
+.walk-watch circle { fill: var(--paper); stroke: var(--ink); stroke-width: 4; }
+.walk-clip .walk-watch path { stroke: var(--ink); stroke-width: 4; }
+.walk-clip .walk-hand { stroke: var(--run-speed) !important; transform-box: view-box; transform-origin: 270px 72px; }
+.walk-clip .walk-hill { fill: var(--surface-sunk); stroke: var(--line-strong); }
+.walk-clip .walk-climb { transform: translateY(-82px); }
+.walk-clip .walk-moon { fill: var(--run-tempo); stroke: none; }
+.walk-clip .walk-arch path { stroke: var(--ink); stroke-width: 4; }
+.walk-clip .walk-arch text { font-weight: 800; letter-spacing: .08em; }
+.walk-clip .walk-arrive { opacity: 0; }
+.walk-confetti rect { fill: var(--accent); }
+.walk-confetti .tone-1 { fill: var(--run-long); }
+.walk-confetti .tone-2 { fill: var(--run-tempo); }
+.walk-week { fill: var(--run-easy); transform-box: fill-box; transform-origin: bottom; }
+.walk-week.is-race { fill: var(--run-race); }
+.walk-clip .walk-flag path { stroke: var(--ink); stroke-width: 2; }
+.walk-clip .walk-flag text { font-size: 12px; font-weight: 800; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .walkthrough-words { animation: walk-words .3s var(--ease-out) both; }
+  .walk-clip .limb { animation-duration: .42s; }
+  .walk-dashes { animation: walk-dashes 1.1s linear infinite; }
+  .walk-bob { animation: walk-bob .42s ease-in-out infinite alternate; }
+  .walk-steady { animation: walk-bob .34s ease-in-out infinite alternate; }
+  .walk-fast { animation: walk-bob .22s ease-in-out infinite alternate; }
+  .walk-clip .walk-fast .limb { animation-duration: .2s; }
+  .walk-clip .walk-steady .limb { animation-duration: .32s; }
+  .is-goal .walk-dashes { animation-duration: .75s; }
+  .is-timetrial .walk-dashes { animation-duration: .4s; }
+  .is-hello .walk-dashes, .is-race .walk-dashes, .is-rest .walk-dashes, .is-program .walk-dashes, .is-reasons .walk-dashes { animation: none; }
+  .walk-speech { animation: walk-pop .5s .5s var(--ease-spring) both; transform-box: fill-box; transform-origin: 10% 100%; }
+  .walk-reason { animation: walk-pop .5s var(--ease-spring) both; transform-box: fill-box; transform-origin: center; }
+  .walk-clouds { animation: walk-drift 14s linear infinite; }
+  .walk-sun { animation: walk-sun 9s ease-in-out infinite; }
+  .walk-post { animation: walk-post 6s linear infinite; }
+  .walk-wind path { animation: walk-wind .5s linear infinite; }
+  .walk-wind path:nth-child(2) { animation-delay: -.2s; }
+  .walk-marker { animation: walk-marker 9s linear infinite; }
+  .is-strong .walk-only-hard { animation: walk-hard 3s step-end infinite; }
+  .is-strong .walk-only-easy { animation: walk-easy 3s step-end infinite; }
+  .walk-dot { animation: walk-dot 3.4s ease-in-out infinite; }
+  .walk-hand { animation: walk-turn 4s linear infinite; }
+  .walk-climb { animation: walk-climb 6s linear infinite; }
+  .walk-z { animation: walk-z 2.4s ease-in-out infinite both; }
+  .walk-confetti rect { animation: walk-fall 2.4s ease-in both; }
+  .walk-arrive { animation: walk-arrive 1.1s var(--ease-glide) both; }
+  .walk-cheer { animation: walk-cheer .6s 1.1s var(--ease-out) both; }
+  .walk-week { animation: walk-grow .5s var(--ease-emphasis) both; }
+  .walk-flag { animation: walk-pop .5s var(--ease-spring) both; transform-box: fill-box; transform-origin: bottom; }
+  .walk-cross { animation: walk-cross 3s linear both; }
+  .walk-clip.is-still, .walk-clip.is-still * { animation: none !important; }
+  .walk-clip.is-paused, .walk-clip.is-paused * { animation-play-state: paused !important; }
+}
+@keyframes walk-words { from { opacity: 0; transform: translateY(8px); } }
+@keyframes walk-dashes { to { stroke-dashoffset: 32; } }
+@keyframes walk-bob { to { transform: translateY(-4px); } }
+@keyframes walk-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes walk-drift { from { transform: translateX(60px); } to { transform: translateX(-160px); } }
+@keyframes walk-sun { 0% { transform: translate(-130px, 46px); opacity: 0; } 12%, 88% { opacity: 1; } 50% { transform: none; } 100% { transform: translate(130px, 46px); opacity: 0; } }
+@keyframes walk-post { from { transform: translateX(200px); } to { transform: translateX(-160px); } }
+@keyframes walk-wind { from { transform: translateX(14px); opacity: 0; } 50% { opacity: 1; } to { transform: translateX(-22px); opacity: 0; } }
+/* Each third is 48 easy, a gap, then 52 hard: the runner changes speed as the marker reaches the tall block. */
+@keyframes walk-marker { to { transform: translateX(324px); } }
+@keyframes walk-hard { 0% { opacity: 0; } 48% { opacity: 1; } 97% { opacity: 0; } }
+@keyframes walk-easy { 0% { opacity: 1; } 48% { opacity: 0; } 97% { opacity: 1; } }
+@keyframes walk-dot { 0%, 100% { transform: translateX(-20px); } 50% { transform: translateX(20px); } }
+@keyframes walk-turn { to { transform: rotate(360deg); } }
+/* The runner's feet follow the drawn hill. */
+@keyframes walk-climb {
+  0% { transform: translate(-190px, 2px); } 12% { transform: translate(-130px, -6px) rotate(-3deg); } 25% { transform: translate(-90px, -28px); }
+  37% { transform: translate(-55px, -60px); } 50% { transform: translate(0, -82px); } 63% { transform: translate(50px, -66px); }
+  75% { transform: translate(90px, -32px); } 88% { transform: translate(135px, -8px); } 100% { transform: translate(210px, 2px); }
+}
+@keyframes walk-z { 0% { opacity: 0; transform: translateY(10px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+@keyframes walk-fall { from { opacity: 0; transform: translateY(-90px) rotate(0); } 20% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes walk-arrive { 0% { opacity: 1; transform: translateX(-220px); } 99% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+@keyframes walk-cheer { 0% { opacity: 0; } 1% { opacity: 1; } 50% { opacity: 1; transform: translateY(-14px); } 100% { opacity: 1; transform: none; } }
+@keyframes walk-grow { from { transform: scaleY(0); } }
+@keyframes walk-cross { from { transform: translateX(-330px); } }

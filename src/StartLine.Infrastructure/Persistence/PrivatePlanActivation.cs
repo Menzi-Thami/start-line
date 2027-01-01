@@ -47,6 +47,15 @@ internal sealed class PrivatePlanActivation(StartLineDbContext db, IRaceCatalogu
                 if (active is not null) saved.KeepRaceAimOf(active);
                 db.SavedPlans.Add(saved);
                 import.Activate(saved.Id);
+                if (import.PreparedPlanId is { } preparedId)
+                {
+                    // Taken back, replaced or corrected since they looked at it: then this is no longer the plan waiting for them.
+                    var prepared = await db.PreparedPlans.SingleOrDefaultAsync(p => p.Id == preparedId && p.RunnerId == runner.Id && p.AcceptedPlanId == null, cancellationToken);
+                    if (prepared is null || prepared.PlanVersion != import.PreparedPlanVersion)
+                        throw new ConflictException("private_plan_changed", "This plan has changed since you opened it.");
+                    prepared.Accept(saved.Id);
+                }
+
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return saved.Id;

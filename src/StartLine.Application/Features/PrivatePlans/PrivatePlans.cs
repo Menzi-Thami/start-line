@@ -18,7 +18,7 @@ namespace StartLine.Application.Features.PrivatePlans;
 /// <param name="Days">The days they picked. Null: the plan's own days.</param>
 public sealed record PrivateImportRequest(string Name, GeneratePlanQuery Baseline, PrivatePrescription Prescription, bool ChooseDays = false, PrivateDays? Days = null);
 public sealed record PrivateImportPreviewDto(Guid ImportId, string Token, DateTimeOffset ExpiresAt, bool ReplacesCurrent, TrainingPlanDto Plan, IReadOnlyList<string> Warnings, PrivateDays? Days = null);
-public sealed record PreviewPrivateImportCommand(PrivateImportRequest Import) : IRequest<PrivateImportPreviewDto>;
+public sealed record PreviewPrivateImportCommand(PrivateImportRequest Import, PreparedPlan? Prepared = null) : IRequest<PrivateImportPreviewDto>;
 public sealed record ActivatePrivateImportCommand(Guid ImportId, string Token, bool ConsentToReplace) : IRequest<Guid>;
 public sealed record PrivateGymCommand(Guid PlanId, Guid SessionId, bool Done, int? Effort) : IRequest<TrainingPlanDto>;
 public sealed record MovePrivateGymCommand(Guid PlanId, Guid SessionId, DateOnly? Target, string? AcceptToken = null) : IRequest<PrivateGymMoveDto>;
@@ -55,7 +55,8 @@ internal sealed class PreviewPrivateImportHandler(IApplicationDbContext db, Curr
         var today = CoachCalls.LocalToday(runner, time);
         var (query, prescription) = (input.Baseline, input.Prescription);
         if (input.Days is not null && !input.ChooseDays) throw new Domain.Common.DomainException("This plan's days are fixed.");
-        if (input.ChooseDays) (query, prescription) = FromToday(query, prescription, today);
+        // A plan can also wait a while before it's opened, whether or not its days can be chosen.
+        if (input.ChooseDays || request.Prepared is not null) (query, prescription) = FromToday(query, prescription, today);
         var baseline = await CheckedAsync(query, prescription, today, cancellationToken);
         if (input.Days is { } days)
         {
@@ -68,7 +69,7 @@ internal sealed class PreviewPrivateImportHandler(IApplicationDbContext db, Curr
         var inputs = SavedPlanMapping.ToInputs(query, today, builder.Build(query).Race);
         var active = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.RunnerId == runner.Id && p.Status == SavedPlanStatus.Active, cancellationToken);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var draft = PrivatePlanImport.Create(runner.Id, input.Name.Trim(), inputs, prescription, active, PrivateTokens.Hash(token), today, time.GetUtcNow());
+        var draft = PrivatePlanImport.Create(runner.Id, input.Name.Trim(), inputs, prescription, active, PrivateTokens.Hash(token), today, time.GetUtcNow(), request.Prepared);
         // Expired, unactivated previews are no longer needed; activation keeps the actual plan's history.
         var expired = await db.PrivatePlanImports.Where(i => i.RunnerId == runner.Id && i.ExpiresAt < time.GetUtcNow() && i.ActivatedPlanId == null).ToListAsync(cancellationToken);
         db.PrivatePlanImports.RemoveRange(expired);

@@ -16,8 +16,12 @@ public sealed class PrivatePlanImport
     public DateTimeOffset ExpiresAt { get; private set; }
     public Guid? ActivatedPlanId { get; private set; }
 
+    /// <summary>The prepared plan this is a preview of. Null for a file the runner chose.</summary>
+    public Guid? PreparedPlanId { get; private set; }
+    public string? PreparedPlanVersion { get; private set; }
+
     public static PrivatePlanImport Create(Guid runnerId, string name, SavedPlanInputs inputs, PrivatePrescription prescription,
-        SavedPlan? active, string tokenHash, DateOnly today, DateTimeOffset now) => new()
+        SavedPlan? active, string tokenHash, DateOnly today, DateTimeOffset now, PreparedPlan? prepared = null) => new()
         {
             Id = Guid.NewGuid(),
             RunnerId = runnerId,
@@ -29,6 +33,8 @@ public sealed class PrivatePlanImport
             TokenHash = tokenHash,
             ReviewedOn = today,
             ExpiresAt = now.AddMinutes(30),
+            PreparedPlanId = prepared?.Id,
+            PreparedPlanVersion = prepared?.PlanVersion,
         };
 
     public void Activate(Guid planId) => ActivatedPlanId = planId;

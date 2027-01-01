@@ -209,6 +209,8 @@ public sealed class PushSubscription
         NotificationKind.FirstRun => true,
         // The personal coach is one runner's own choice, switched on in the app's settings: every device of theirs gets it.
         NotificationKind.CoachReview => true,
+        // Said once, about a plan that was made for this runner.
+        NotificationKind.PlanWaiting => true,
         _ => false,
     };
 

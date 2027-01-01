@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../app/auth-context'
-import { api } from '../../lib/api-client'
-import type { DayOfWeek, PrivateDays, TrainingPlan } from '../../lib/types'
-import { DayChoice, DayPills } from '../builder/controls'
+import { api, type PrivatePreview } from '../../lib/api-client'
+import type { DayOfWeek } from '../../lib/types'
 import { formatDate, formatDistance } from '../../lib/format'
-import { WorkoutCard } from '../plan/WorkoutCard'
 import { JOURNEY_CHANGED } from '../journey/useJourney'
+import { EverySession, PlanDayPicker } from './plan-review'
+import { WaitingPlan } from './WaitingPlan'
 
 /** No file contents, preview tokens or prescriptions enter browser storage or URLs. */
 export function PrivateImport() {
   const auth = useAuth()
   const [enabled, setEnabled] = useState(false)
-  const [preview, setPreview] = useState<{ importId: string; token: string; expiresAt: string; replacesCurrent: boolean; plan: TrainingPlan; warnings?: string[]; days?: PrivateDays | null } | null>(null)
+  const [preview, setPreview] = useState<PrivatePreview | null>(null)
   // Kept in memory only, to preview the same file again on other days.
   const [source, setSource] = useState<object | null>(null)
   const [runDays, setRunDays] = useState<DayOfWeek[]>([])
@@ -76,6 +76,7 @@ export function PrivateImport() {
   }
   return <details className="disclosure section">
     <summary>Private prescription</summary>
+    <WaitingPlan again />
     <p>Choose your private JSON file to review it. Your current plan changes only after you approve.</p>
     <label className={`button${busy === 'reading' ? ' is-busy' : ''}`} aria-busy={busy === 'reading'}>
       {busy === 'reading' ? 'Checking your file…' : preview ? 'Choose a different file' : 'Choose prescription file'}
@@ -90,14 +91,10 @@ export function PrivateImport() {
         <p>You can still use this plan.</p>
       </div>}
       {shown && <div className="private-days">
-        <DayPills legend="Which days can you run?" selected={runDays} onChange={days => { setRunDays(days); setConsent(false); setMessage(null); if (longRunDay && !days.includes(longRunDay)) setLongRunDay(null) }} />
-        <DayChoice legend="Which one is your long run?" days={runDays} value={longRunDay} onChange={day => { setLongRunDay(day); setConsent(false); setMessage(null) }} />
-        <p className="field-help">Some weeks keep their own days: race weeks, the week after a race, and a first week you start part-way through.</p>
+        <PlanDayPicker runDays={runDays} longRunDay={longRunDay} onChange={(days, long) => { setRunDays(days); setLongRunDay(long); setConsent(false); setMessage(null) }} />
         {daysChanged && <button type="button" className="button" disabled={!longRunDay || busy !== null} aria-busy={busy === 'days'} onClick={() => void applyDays()}>{busy === 'days' ? 'Moving your runs…' : 'Use these days'}</button>}
       </div>}
-      <details className="disclosure"><summary ref={review}>Review every session</summary>
-        {preview.plan.weeks.map(week => <div key={week.number}><h5>Week {week.number} · {formatDistance(week.plannedKm, 'km')}</h5><ul>{week.sessions.map(session => <li key={session.prescriptionId ?? `${session.date}|${session.type}`}><strong>{formatDate(session.date)} · {session.title}</strong>{session.distanceKm > 0 ? ` · ${formatDistance(session.distanceKm, 'km')}` : ''}{session.type === 'Strength' ? <p>{session.detail}</p> : <WorkoutCard session={session} units="km" showTitle={false} />}</li>)}</ul></div>)}
-      </details>
+      <EverySession plan={preview.plan} summaryRef={review} />
       <label className="check-field"><input type="checkbox" checked={consent} disabled={daysChanged} onChange={event => setConsent(event.target.checked)} />I reviewed this prescription and agree to make it current{preview.replacesCurrent ? ', archiving my current plan and keeping its history' : ''}.</label>
       <div className="submit-row"><button type="button" className="button button-primary" disabled={!consent || daysChanged || busy !== null} aria-busy={busy === 'saving'} onClick={() => void activate()}>{busy === 'saving' ? 'Saving…' : 'Make prescription current'}</button><button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => { sequence.current++; setPreview(null); setSource(null); setConsent(false) }}>Cancel preview</button></div>
     </section>}

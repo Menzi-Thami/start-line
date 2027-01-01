@@ -13,6 +13,31 @@ public static class WeeklySpeed
         session.Type is SessionType.Intervals or SessionType.Tempo or SessionType.CruiseIntervals or SessionType.Fartlek
         && !session.IsTimeTrial && WeeklyOperations.WorkMinutes(session) >= 8;
 
+    /// <summary>
+    /// The same workout made more doable: no work step longer or quicker, no rest shorter or quicker, no more reps and no
+    /// higher effort. The distance may only move between the easy steps.
+    /// </summary>
+    public static bool IsEasier(PrivateSession before, PrivateSession after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        static bool Work(PrivateStep step) => step.Zone is PaceZone.Tempo or PaceZone.Interval or PaceZone.Race;
+        static bool Steps(IReadOnlyList<PrivateStep> was, IReadOnlyList<PrivateStep> now) => was.Count == now.Count && was.Zip(now).All(pair =>
+        {
+            var (old, step) = pair;
+            if (old.Kind != step.Kind || old.Zone != step.Zone || step.Times > old.Times || !Steps(old.Steps, step.Steps)) return false;
+            if (old.Kind == StepKind.Repeat) return true;
+            // A missing pace is running by feel, which can't be compared.
+            if (old.FastestSecondsPerKm is null != step.FastestSecondsPerKm is null || old.SlowestSecondsPerKm is null != step.SlowestSecondsPerKm is null
+                || step.FastestSecondsPerKm < old.FastestSecondsPerKm || step.SlowestSecondsPerKm < old.SlowestSecondsPerKm) return false;
+            double Seconds(PrivateStep s) => s.DurationSeconds ?? s.Kilometres * ((s.FastestSecondsPerKm ?? 0) + (s.SlowestSecondsPerKm ?? 0)) / 2;
+            return Work(old) ? old.DistanceKm == step.DistanceKm && old.DurationSeconds == step.DurationSeconds
+                : old.Kind != StepKind.Recover || Seconds(step) >= Seconds(old) - 0.01;
+        });
+        return before.Type == after.Type && before.Zone == after.Zone && before.IsTimeTrial == after.IsTimeTrial && after.TargetRpe <= before.TargetRpe
+            && Steps(before.Steps, after.Steps) && after.DistanceKm <= before.DistanceKm + 0.001;
+    }
+
     public static PrivateSession Build(PrivateSession session, IReadOnlyList<PrivatePace> paces, SpeedWorkout workout)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -321,7 +346,7 @@ public static class WeeklyProposalRules
                 && (noIncrease || runEdits != 1))
                 throw new DomainException("More reps or shorter rests need a recovered week without other changes.");
             if (WeeklySpeed.Eligible(now) && now.DistanceKm == edit.After.DistanceKm
-                && !edit.After.IsTimeTrial && (noIncrease || runEdits != 1))
+                && !edit.After.IsTimeTrial && (noIncrease || runEdits != 1) && !WeeklySpeed.IsEasier(now, edit.After))
                 throw new DomainException("Speed changes need a recovered week without other edits.");
             var grew = edit.After.DistanceKm - now.DistanceKm;
             var harder = WeeklyOperations.WorkMinutes(edit.After) - WeeklyOperations.WorkMinutes(now);

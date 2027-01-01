@@ -231,15 +231,18 @@ public static class PrivateWeekFocus
                       where outcome.WorkMinutesPlanned > 0 && outcome.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * outcome.WorkMinutesPlanned
                       join session in evidence.Written on outcome.SessionId equals session.Id
                       where !session.IsTimeTrial && session.Date == outcome.Date && session.Date >= review.WeekStart && session.Date < review.TargetWeek
-                      select (session.Type, review.WeekStart)).Distinct().ToList();
-        var threshold = misses.Count(m => m.Type == SessionType.Tempo) >= 2;
-        var speed = misses.Count(m => m.Type == SessionType.Intervals) >= 2;
+                      select (Threshold: IsThreshold(session.Type), Speed: session.Type == SessionType.Intervals, review.WeekStart)).Distinct().ToList();
+        var threshold = misses.Count(m => m.Threshold) >= 2;
+        var speed = misses.Count(m => m.Speed) >= 2;
         var fading = assessment.Endurance.Status == EnduranceStatus.Fading;
         if ((threshold && speed) || (fading && (threshold || speed))) return TrainingLimiter.Mixed;
         if (fading) return TrainingLimiter.Endurance;
         if (threshold) return TrainingLimiter.Threshold;
         return speed ? TrainingLimiter.Speed : TrainingLimiter.Unclear;
     }
+
+    /// <summary>Tempo running in one piece or in reps: the same ability, so a miss in either counts as the same miss.</summary>
+    internal static bool IsThreshold(SessionType type) => type is SessionType.Tempo or SessionType.CruiseIntervals;
 
     public static PrivatePhase Phase(WeeklyEvidence evidence, WeeklyAssessment assessment)
     {

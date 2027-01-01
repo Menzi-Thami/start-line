@@ -307,9 +307,9 @@ internal sealed partial class PersonalCoachRunner(
         var focus = PrivateWeekFocus.Limiter(evidence, assessment) switch
         {
             TrainingLimiter.Recovery => "Recovery comes first this week.",
-            TrainingLimiter.Endurance => "Long runs show late fading. Hold distance while you build endurance.",
-            TrainingLimiter.Speed => "Interval pace fell short in two recent weeks. Hold mileage and review the repetitions.",
-            TrainingLimiter.Threshold => "Tempo pace fell short in two recent weeks. Hold mileage and review threshold pace.",
+            TrainingLimiter.Endurance => "Late fading in long runs is what holds you back most. Hold distance while you build endurance.",
+            TrainingLimiter.Speed => "Interval pace is what holds you back most: it fell short in two recent weeks. Hold mileage for now.",
+            TrainingLimiter.Threshold => "Tempo pace is what holds you back most: it fell short in two recent weeks. Hold mileage for now.",
             TrainingLimiter.Mixed => "Several sessions fell short. Hold training load and reassess after recovery.",
             _ => null,
         };

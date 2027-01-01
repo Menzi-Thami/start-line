@@ -337,6 +337,63 @@ public class PersonalCoachWeeklyPlanTests
         accepted.GetProperty("changes")[0].GetProperty("onWatch").EnumerateArray().Single().GetGuid().ShouldBe(onWatch[0]);
     }
 
+    /// <summary>The steps a watch would run: what each one lasts, its speed range and how often it repeats.</summary>
+    private static async Task<string> OnWatch(HttpClient client, Guid plan, string day, string type = "Easy")
+    {
+        var response = await client.GetAsync(Url($"/api/v1/me/plans/{plan}/sessions/{day}/{type}/workout.fit"));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var file = WorkoutFileTests.Decode(await response.Content.ReadAsByteArrayAsync());
+        return string.Join("; ", file.Steps.Select(s => FormattableString.Invariant(
+            $"{s.GetDurationType()} {s.GetDurationDistance()} {s.GetDurationTime()} {s.GetCustomTargetSpeedLow():0.###}-{s.GetCustomTargetSpeedHigh():0.###} x{s.GetRepeatSteps()}")));
+    }
+
+    [Fact]
+    public async Task The_watch_file_follows_an_accepted_week_and_its_undo_and_old_copies_are_named()
+    {
+        var (factory, runners) = await Reviewed();
+        await using var _ = factory;
+        var owner = runners[0];
+        const string day = "2026-10-22";
+        async Task<JsonElement> Coach() => await Json(await owner.Client.GetAsync(Url("/api/v1/me/personal-coach")));
+        static int Stale(JsonElement coach) => coach.GetProperty("changes")[0].GetProperty("onWatch").GetArrayLength();
+
+        var written = await OnWatch(owner.Client, owner.Plan, day);
+        written.ShouldContain("Distance 6000");
+        await Coach();
+        (await OnWatch(owner.Client, owner.Plan, day)).ShouldBe(written);   // a suggestion changes no file
+
+        await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/suggestions/{Week}/accept"), null));
+        Stale(await Coach()).ShouldBe(1);
+        var eased = await OnWatch(owner.Client, owner.Plan, day);
+        eased.ShouldContain("Distance 5100");
+        Stale(await Coach()).ShouldBe(0);   // downloaded again: the watch is up to date
+
+        await Json(await owner.Client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null));
+        Stale(await Coach()).ShouldBe(1);
+        (await OnWatch(owner.Client, owner.Plan, day)).ShouldBe(written);
+        Stale(await Coach()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_run_downloaded_on_the_day_it_was_moved_to_is_remembered()
+    {
+        await using var factory = new PersonalCoachFactory();
+        var (client, runner, plan) = await Runner(factory);
+        factory.Coach.RunnerId = runner;
+        var change = new { situation = "MoveRun", date = "2026-10-08", moveTo = "2026-10-09" };
+        var preview = await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/life-happens/preview"), change));
+        await Json(await client.PostAsJsonAsync(Url($"/api/v1/me/plans/{plan}/life-happens/apply"), new { change, token = preview.GetProperty("token").GetString() }));
+
+        (await OnWatch(client, plan, "2026-10-09")).ShouldContain("Distance 6000");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<StartLineDbContext>();
+        var moved = (await db.SavedPlans.AsNoTracking().SingleAsync(p => p.Id == plan)).Prescription!.Sessions
+            .Single(s => s.Date == new DateOnly(2026, 10, 8) && s.Type == Domain.Plans.SessionType.Easy);
+        var export = await db.WatchExports.AsNoTracking().SingleAsync(e => e.SavedPlanId == plan);
+        export.SessionId.ShouldBe(moved.Id);
+        export.Matches(moved).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task The_owner_sees_coach_status_and_can_check_the_AI_and_Garmin_without_secrets()
     {

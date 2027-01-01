@@ -26,9 +26,9 @@ public sealed class WorkoutFileTests(StartLineApiFactory factory) : IClassFixtur
 
     private static Uri Url(string path) => new(path, UriKind.Relative);
 
-    private sealed record Decoded(FileIdMesg FileId, WorkoutMesg Workout, List<WorkoutStepMesg> Steps);
+    internal sealed record Decoded(FileIdMesg FileId, WorkoutMesg Workout, List<WorkoutStepMesg> Steps);
 
-    private static Decoded Decode(byte[] bytes)
+    internal static Decoded Decode(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes);
         var decoder = new Decode();

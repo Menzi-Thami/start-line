@@ -14,7 +14,7 @@ import type { JourneyActions } from '../journey/useJourney'
 import { Home } from './Home'
 const auth = { ...accountsOff, enabled: true, account: { name: 'Synthetic runner', email: 'home@example.test' }, getToken: async () => 'test-token' }
 const runner = { id: 'home-runner', displayName: 'Naledi', maxHeartRate: null } as Runner
-const recorded = { id: 'recording', localDate: '2026-11-15', startedAt: '2026-11-15T06:00:00Z', distanceKm: 20.3, movingSeconds: 7575, source: { kind: 'Strava', cachedUntil: '2027-01-01T00:00:00Z' } } as ActivitySummary
+const recorded = { id: 'recording', localDate: '2026-11-15', startedAt: '2026-11-15T06:00:00Z', distanceKm: 20.3, movingSeconds: 7575, source: { kind: 'Strava', cachedUntil: new Date(Date.now() + 86_400_000).toISOString() } } as ActivitySummary
 afterEach(() => vi.restoreAllMocks())
 beforeEach(() => { window.history.replaceState(null, '', '/?view=home'); server.use(http.get('*/api/v1/me/beginner', () => new HttpResponse(null, { status: 204 }))) })
 function show(data: Journey, props: Partial<Parameters<typeof Home>[0]> = {}) {

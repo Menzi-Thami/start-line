@@ -68,8 +68,10 @@ public class PrivatePrescriptionTests
         client.PostAsJsonAsync(Url($"{Imports}/{preview.GetProperty("importId").GetGuid()}/activate"), new { token = preview.GetProperty("token").GetString(), consentToReplace = consent });
     private static async Task<Guid> Active(HttpClient client, JsonElement preview) => (await Json(await Activate(client, preview))).GetProperty("planId").GetGuid();
 
-    [Fact]
-    public async Task A_private_benchmark_can_move_next_to_a_long_run_only_after_accepting_the_preview()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_private_benchmark_can_move_next_to_a_long_run_only_after_accepting_the_preview(int daysAfterFirstMove)
     {
         await using var factory = new StartLineApiFactory();
         var client = await Runner(factory);
@@ -91,6 +93,10 @@ public class PrivatePrescriptionTests
         var first = new { situation = "MoveRun", date, moveTo = "2026-10-09" };
         var friday = await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/preview"), first));
         await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/apply"), new { change = first, token = friday.GetProperty("token").GetString() }));
+        factory.Time.Advance(TimeSpan.FromDays(daysAfterFirstMove));
+        var targets = await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/preview"),
+            new { situation = "MoveRun", date = first.moveTo }));
+        targets.GetProperty("moveTargets").EnumerateArray().Any(day => day.GetString() == "2026-10-10").ShouldBeTrue();
         var change = new { situation = "MoveRun", date = first.moveTo, moveTo = "2026-10-10" };
         var move = await Json(await client.PostAsJsonAsync(Url($"{Plans}/{id}/life-happens/preview"), change));
         static JsonElement Benchmark(JsonElement plan) => plan.GetProperty("weeks").EnumerateArray()

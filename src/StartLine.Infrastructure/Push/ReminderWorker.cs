@@ -58,7 +58,7 @@ internal sealed partial class ReminderWorker(
                 sleep = next is { } due ? due - time.GetUtcNow() : Timeout.InfiniteTimeSpan;
                 failures = 0;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
                 // A database blip mustn't stop reminders for good. Nothing was lost; try again shortly.
                 LogFailed(logger, e);

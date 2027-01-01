@@ -34,6 +34,11 @@ internal sealed partial class WaitingPlanEmails(IApplicationDbContext db, IEmail
             {
                 await email.SendAsync(Compose(waiting.Email!, words), cancellationToken);
             }
+            catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The mail service was too slow to answer. It may have sent it, so it isn't tried again.
+                LogFailed(logger, waiting.Plan.Id, e);
+            }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 await row.ExecuteUpdateAsync(p => p.SetProperty(x => x.EmailedAt, (DateTimeOffset?)null), cancellationToken);

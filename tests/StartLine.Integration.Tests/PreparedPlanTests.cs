@@ -61,8 +61,10 @@ public sealed class PreparedPlanTests
         return new(client, runnerId, prepared.Id);
     }
 
-    [Fact]
-    public async Task Its_email_goes_once_to_its_runner_and_is_tried_again_when_it_could_not_be_sent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Its_email_goes_once_to_its_runner_and_is_tried_again_only_when_it_was_refused(bool tooSlow)
     {
         await using var factory = new RecapFactory();
         var address = $"{Guid.NewGuid():N}@example.com";
@@ -80,12 +82,15 @@ public sealed class PreparedPlanTests
         }
 
         factory.Mail.FailuresFor[address] = 1;
+        factory.Mail.TimesOut = tooSlow;
         for (var i = 0; i < 3; i++)
         {
             await using var scope = factory.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<WaitingPlanEmails>().SendAsync(CancellationToken.None);
-            factory.Mail.To(address).Count.ShouldBe(i == 0 ? 0 : 1);
+            factory.Mail.To(address).Count.ShouldBe(i == 0 || tooSlow ? 0 : 1);
         }
+
+        if (tooSlow) return;
 
         var mail = factory.Mail.To(address).Single();
         mail.Subject.ShouldBe("Your new plan is ready");

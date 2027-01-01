@@ -124,7 +124,8 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
 
   Fading still pauses increases, and marathon-pace blocks as a new format now wait for *Durable*.
 - **Rules proposal**: ease when recovery is strained or stopped (lighter easy and long running, a quality session made
-  easy on pain). Grow after two progressing reviews: the long run by up to 2 km, never past the
+  easy on pain). Grow after progressing reviews for both immediately preceding calendar weeks (exactly one per week;
+  a hold, easing, missing week or duplicate does not qualify): the long run by up to 2 km, never past the
   recent longest + 2 km, plus one easy km, within 10% of recent weekly running; or, with distance held, a new long-run
   format (easy, progression, marathon-pace blocks, fast finish, dress rehearsal about three weeks out). Never two quality
   long runs on consecutive weekends, never more volume and more intensity together, nothing added in the last 21 days or

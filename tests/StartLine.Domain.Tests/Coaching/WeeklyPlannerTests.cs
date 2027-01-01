@@ -227,6 +227,47 @@ public class WeeklyPlannerTests
         WeeklyPlanner.WeekKm(week.Plan, Monday).ShouldBe(48);
     }
 
+    [Theory]
+    [InlineData("hold")]
+    [InlineData("ease")]
+    [InlineData("missing")]
+    [InlineData("stale")]
+    [InlineData("duplicate")]
+    public void Distance_progression_requires_two_consecutive_recent_progress_reviews(string history)
+    {
+        var week = FortyEight();
+        var current = Good(Monday.AddDays(-7));
+        var older = Good(Monday.AddDays(-21));
+        IReadOnlyList<PersonalWeekReview> reviews = history switch
+        {
+            "hold" => [current, Good(Monday.AddDays(-14)) with { Verdict = PersonalVerdict.Hold }, older],
+            "ease" => [current, Good(Monday.AddDays(-14)) with { Verdict = PersonalVerdict.Ease }, older],
+            "missing" => [current, older],
+            "stale" => [Good(Monday.AddDays(-14)), older],
+            "duplicate" => [current, current, Good(Monday.AddDays(-14))],
+            _ => throw new InvalidOperationException(),
+        };
+
+        // Complete recordings, recovery and already scheduled benchmarks isolate the review-history gate.
+        var evidence = Evidence(week, reviews: reviews);
+        var assessment = WeeklyAssessments.Assess(evidence);
+        assessment.Recovery.Status.ShouldBe(RecoveryState.Good);
+        WeeklyPlanner.Limits(evidence, assessment).NoIncrease.ShouldBeFalse();
+        Plan(evidence).Proposal.ShouldBeNull();
+        WeeklyPlanner.WeekKm(week.Plan, Monday).ShouldBe(48);
+    }
+
+    [Fact]
+    public void Consecutive_progress_is_independent_of_review_order()
+    {
+        var week = FortyEight();
+        var current = Good(Monday.AddDays(-7));
+        var evidence = Evidence(week, reviews: [Good(Monday.AddDays(-14)), current]);
+        var assessment = WeeklyAssessments.Assess(evidence);
+
+        WeeklyPlanner.Propose(evidence, assessment, "stamp", current).ShouldNotBeNull().WeekKmAfter.ShouldBe(51);
+    }
+
     [Fact]
     public void A_test_pace_is_a_workout_not_a_new_goal()
     {

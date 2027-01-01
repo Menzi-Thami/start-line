@@ -12,6 +12,7 @@ namespace StartLine.Domain.Coaching;
 /// </summary>
 public static class WeeklyPlanner
 {
+    public const int ProgressWeeks = 2;
     public const int ExpiryDays = 6;
     public const int AssessmentDeadlineDays = 28;
     public const double QualifyingTrialKm = 10;
@@ -74,7 +75,8 @@ public static class WeeklyPlanner
             rationale.Add(assessment.Speed.Summary);
             if (benchmark.After.Type == SessionType.LongRunRacePace) format = LongRunFormat.MarathonPaceBlocks;
         }
-        else if (!limits.NoIncrease && latest is { Verdict: PersonalVerdict.Progress } && evidence.Reviews.Count(r => r.Verdict == PersonalVerdict.Progress) >= 2)
+        else if (!limits.NoIncrease && latest is { Verdict: PersonalVerdict.Progress } && latest.TargetWeek == evidence.ForWeek
+            && HasProgressionHistory(evidence))
         {
             var recent = limits.RecentWeeklyKm!.Value;
             var weekKm = WeekKm(evidence.Plan, evidence.ForWeek);
@@ -132,6 +134,14 @@ public static class WeeklyPlanner
             LongRun = format,
         };
     }
+
+    /// <summary>Old wins, a missing review or two copies of one week cannot establish consecutive readiness.</summary>
+    private static bool HasProgressionHistory(WeeklyEvidence evidence) =>
+        Enumerable.Range(1, ProgressWeeks).All(weeksAgo =>
+        {
+            var reviews = evidence.Reviews.Where(r => r.WeekStart == evidence.ForWeek.AddDays(-7 * weeksAgo)).ToList();
+            return reviews.Count == 1 && reviews[0].Verdict == PersonalVerdict.Progress;
+        });
 
     /// <summary>
     /// Which long-run format the evidence supports, from the matrix in the handover. Never two quality long runs on

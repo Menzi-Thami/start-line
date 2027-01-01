@@ -82,6 +82,58 @@ public class WeeklyPlannerTests
         return (WeeklyPlanner.Propose(evidence, assessment, "stamp", evidence.Reviews.Count > 0 ? evidence.Reviews[0] : null), WeeklyPlanner.Limits(evidence, assessment));
     }
 
+    [Fact]
+    public void Measured_misses_need_distinct_weeks_and_recovery_takes_priority()
+    {
+        var evidence = Repeated(true);
+        TrainingLimiter Read(WeeklyEvidence input) => PrivateWeekFocus.Limiter(input, WeeklyAssessments.Assess(input));
+        Read(evidence).ShouldBe(TrainingLimiter.Speed);
+        Read(evidence with { Reviews = [evidence.Reviews[0], evidence.Reviews[0]] }).ShouldBe(TrainingLimiter.Unclear);
+        Read(evidence with { PastSessions = [.. evidence.Written.Select(s => s with { Type = SessionType.Tempo })] }).ShouldBe(TrainingLimiter.Threshold);
+        Read(evidence with { Feedback = [new PersonalFeedback(Today, 5, true)] }).ShouldBe(TrainingLimiter.Recovery);
+    }
+
+    [Fact]
+    public void Rising_completed_distance_proposes_recovery_without_compounding_a_written_cutback()
+    {
+        var week = FortyEight();
+        var reviews = Enumerable.Range(1, 3).Select(i =>
+        {
+            var review = Good(Monday.AddDays(-7 * i));
+            return review with { Signals = review.Signals with { DoneKm = 50 - (2 * i) } };
+        }).ToList();
+        var evidence = Evidence(week, reviews: reviews);
+        var (proposal, limits) = Plan(evidence);
+        limits.NoIncrease.ShouldBeTrue();
+        var lighter = proposal.ShouldNotBeNull();
+        lighter.WeekKmAfter.ShouldBeLessThan(lighter.WeekKmBefore);
+        WeeklyProposalRules.Apply(week.Plan, lighter, Today, evidence.ProtectedDates, limits).Sessions.ShouldContain(week.LegDay);
+        Plan(evidence with { PlannedCutback = true }).Proposal.ShouldBeNull();
+        PrivateWeekFocus.Phase(evidence with { ForWeek = RaceDay.AddDays(-14) }, WeeklyAssessments.Assess(evidence)).ShouldBe(PrivatePhase.Taper);
+        PrivateWeekFocus.Phase(evidence with { ForWeek = RaceDay.AddDays(-6) }, WeeklyAssessments.Assess(evidence)).ShouldBe(PrivatePhase.Race);
+    }
+
+    [Fact]
+    public void Heavy_legs_protect_quality_but_upper_body_and_reduced_load_do_not()
+    {
+        var week = FortyEight();
+        var evidence = Evidence(week);
+        WeeklyEvidence WithGym(PrivateSession gym) => evidence with
+        {
+            Plan = week.Plan with { Sessions = [.. week.Plan.Sessions.Where(s => s.Date != Monday), gym] }
+        };
+        var legs = Gym(Monday, GymClass.Lower) with { TargetRpe = 8 };
+        var input = WithGym(legs);
+        var (proposal, limits) = Plan(input);
+        limits.NoIncrease.ShouldBeTrue();
+        var change = proposal.ShouldNotBeNull();
+        change.Edits.Single().After.Type.ShouldBe(SessionType.Easy);
+        WeeklyProposalRules.Apply(input.Plan, change, Today, input.ProtectedDates, limits).Sessions.ShouldContain(legs);
+        Plan(WithGym(legs with { Gym = GymClass.Upper })).Limits.NoIncrease.ShouldBeFalse();
+        Plan(WithGym(legs with { ReducedLoad = true })).Limits.NoIncrease.ShouldBeFalse();
+        Plan(input with { ProtectedDates = new HashSet<DateOnly> { week.Quality.Date } }).Proposal?.Edits.ShouldNotContain(e => e.SessionId == week.Quality.Id);
+    }
+
     [Theory]
     [InlineData(SpeedWorkout.SixtyOneTwenty, 8)]
     [InlineData(SpeedWorkout.FourHundreds, 8)]

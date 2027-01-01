@@ -389,6 +389,14 @@ internal sealed partial class PersonalCoachRunner(
         var noRuns = chosen is null || chosen.Edits.All(e => e.Before.Type == SessionType.Strength);
         if (noRuns && (limits.NoIncrease || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
             review = review with { Change = CoachChange.None, Suggestion = CoachSuggestionStatus.None, Verdict = PersonalVerdict.Hold };
+        // A slow time trial is only reviewed once, so its easier paces come before any other change. Recovery still comes first.
+        if (review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: < 0 } && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained)
+            && chosen is not null)
+        {
+            chosen = WeeklyPlanner.OnlyGym(chosen, evidence, assessment);
+            noRuns = true;
+        }
+
         if (noRuns)
         {
             // No run to change this week: once both qualifying sessions are done, the faster goal is offered as its own

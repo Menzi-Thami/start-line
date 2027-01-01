@@ -22,17 +22,19 @@ public static class WeeklySpeed
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         static bool Work(PrivateStep step) => step.Zone is PaceZone.Tempo or PaceZone.Interval or PaceZone.Race;
-        static bool Steps(IReadOnlyList<PrivateStep> was, IReadOnlyList<PrivateStep> now) => was.Count == now.Count && was.Zip(now).All(pair =>
+        // How long a rest lasts. By feel over a distance there is no telling, so then it has to stay as written.
+        static double? Rest(PrivateStep s) => s.DurationSeconds ?? s.DistanceKm * (s.FastestSecondsPerKm + s.SlowestSecondsPerKm) / 2;
+        static bool Steps(IReadOnlyList<PrivateStep> was, IReadOnlyList<PrivateStep> now, bool inSet = false) => was.Count == now.Count && was.Zip(now).All(pair =>
         {
             var (old, step) = pair;
-            if (old.Kind != step.Kind || old.Zone != step.Zone || step.Times > old.Times || !Steps(old.Steps, step.Steps)) return false;
+            if (old.Kind != step.Kind || old.Zone != step.Zone || step.Times > old.Times || !Steps(old.Steps, step.Steps, inSet: true)) return false;
             if (old.Kind == StepKind.Repeat) return true;
             // A missing pace is running by feel, which can't be compared.
             if (old.FastestSecondsPerKm is null != step.FastestSecondsPerKm is null || old.SlowestSecondsPerKm is null != step.SlowestSecondsPerKm is null
                 || step.FastestSecondsPerKm < old.FastestSecondsPerKm || step.SlowestSecondsPerKm < old.SlowestSecondsPerKm) return false;
-            double Seconds(PrivateStep s) => s.DurationSeconds ?? s.Kilometres * ((s.FastestSecondsPerKm ?? 0) + (s.SlowestSecondsPerKm ?? 0)) / 2;
-            return Work(old) ? old.DistanceKm == step.DistanceKm && old.DurationSeconds == step.DurationSeconds
-                : old.Kind != StepKind.Recover || Seconds(step) >= Seconds(old) - 0.01;
+            if (Work(old)) return old.DistanceKm == step.DistanceKm && old.DurationSeconds == step.DurationSeconds;
+            return !inSet && old.Kind != StepKind.Recover || Rest(step) is { } rest && Rest(old) is { } before && rest >= before - 0.01
+                || old.DistanceKm == step.DistanceKm && old.DurationSeconds == step.DurationSeconds;
         });
         return before.Type == after.Type && before.Zone == after.Zone && before.IsTimeTrial == after.IsTimeTrial && after.TargetRpe <= before.TargetRpe
             && Steps(before.Steps, after.Steps) && after.DistanceKm <= before.DistanceKm + 0.001;
@@ -351,7 +353,8 @@ public static class WeeklyProposalRules
             var grew = edit.After.DistanceKm - now.DistanceKm;
             var harder = WeeklyOperations.WorkMinutes(edit.After) - WeeklyOperations.WorkMinutes(now);
             if (grew > 0.01 && harder > 0.5) throw new DomainException("A run can't get longer and harder in the same week.");
-            if (noIncrease && (grew > 0.01 || harder > 0.5)) throw new DomainException("Nothing can increase this week.");
+            // The same work run slower takes a little longer, which isn't more of it.
+            if (noIncrease && (grew > 0.01 || harder > 0.5 && !WeeklySpeed.IsEasier(now, edit.After))) throw new DomainException("Nothing can increase this week.");
             if (WeeklyAssessments.IsLong(now.Type) && grew > Math.Max(WeeklyOperations.LongRunStepKm, WeeklyOperations.LongRunStepShare * now.DistanceKm) + 0.01)
                 throw new DomainException("A long run grows by 2 km or 10% at most.");
             if (grew > 0.01 && (limits.LongestRecentKm is not { } longest || edit.After.DistanceKm > Math.Max(now.DistanceKm, longest + WeeklyOperations.LongRunStepKm) + 0.01

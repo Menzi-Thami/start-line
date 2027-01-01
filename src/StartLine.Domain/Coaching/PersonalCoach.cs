@@ -335,7 +335,7 @@ public static class PersonalCoach
         if (restingChange >= RestingHeartRateUp) ease.Add(string.Create(CultureInfo.InvariantCulture, $"Resting heart rate is up {restingChange:0.0} bpm on your usual."));
         if (hrvOff >= HrvOffNights) ease.Add($"HRV was out of its normal range on {hrvOff} nights.");
         if (sleep < ShortSleepHours) ease.Add(string.Create(CultureInfo.InvariantCulture, $"Sleep averaged {sleep:0.0} hours."));
-        if (qualityFailed > 0) ease.Add(qualityFailed == 1 ? "A quality session fell short of its pace." : $"{qualityFailed} quality sessions fell short of their pace.");
+        if (qualityFailed > 0) ease.Add(qualityFailed == 1 ? $"A quality session {ShortOfPace}" : $"{qualityFailed} quality sessions {ShortOfPaces}");
 
         // Pace achieved and effort required are separate observations. A hard rating must not need a failed pace
         // comparison to be heard. It holds progression on its own; easing still needs the existing pattern/recovery rules.
@@ -502,6 +502,12 @@ public static class PersonalCoach
         day >= planStart && double.IsFinite(km) && plannedKm > 0 && km >= DoneShare * plannedKm && km <= MaximumMovedDistanceShare * plannedKm;
 
     private static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
+
+    private const string ShortOfPace = "fell short of its pace.";
+    private const string ShortOfPaces = "fell short of their pace.";
+
+    /// <summary>A reason to ease that is about one kind of workout, not about recovery.</summary>
+    internal static bool IsQualityMiss(string easeSignal) => easeSignal.EndsWith(ShortOfPace, StringComparison.Ordinal) || easeSignal.EndsWith(ShortOfPaces, StringComparison.Ordinal);
 
     private static bool SameKind(string a, string b) => a.Split(' ')[0] == b.Split(' ')[0];
 

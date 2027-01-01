@@ -159,6 +159,9 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   pace range for the first third. A long run with a strong finish is left as it is. Nothing else changes that week, and two
   different problems at once only hold. `WeeklySpeed.IsEasier` is what lets such a change through in a held week: no work
   step longer or quicker, no rest shorter, no more reps, no higher effort.
+  The same kind of session falling short two weeks running is that session's problem, so on its own it no longer makes the
+  whole week lighter. Tempo and intervals both falling short still does. Easier paces after a slow time trial come before
+  any of this unless recovery asks for an easier week, because a trial is only reviewed once.
 - **Goal outlook**: the saved goal, an estimated range, confidence and a test pace stay separate. A test pace is a
   workout; nothing rewrites the goal. Missing qualifying sessions (a 10 km trial and a 24 km marathon-pace long run before
   the assessment deadline, 28 days before the race) are listed as gaps.

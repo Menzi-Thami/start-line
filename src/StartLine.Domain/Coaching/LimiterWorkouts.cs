@@ -16,6 +16,9 @@ public static class LimiterWorkouts
     public const double PatientFromKm = 14;
     private const double PatientShare = 1.0 / 3;
 
+    // Kept under what the long-run read calls a pick-up, so the run is still judged as a steady easy one.
+    private const double MostHoldBack = 18;
+
     public static SessionEdit? Suggest(WeeklyEvidence evidence, WeeklyAssessment assessment, IEnumerable<PrivateSession> week)
     {
         ArgumentNullException.ThrowIfNull(evidence);
@@ -65,7 +68,7 @@ public static class LimiterWorkouts
             Title = "Long run with a patient start",
             Steps =
             [
-                run with { DistanceKm = start, FastestSecondsPerKm = Math.Round((fast + slow) / 2), Effort = "easy, hold back" },
+                run with { DistanceKm = start, FastestSecondsPerKm = Math.Round(fast + Math.Min(MostHoldBack, (slow - fast) / 2)), Effort = "easy, hold back" },
                 run with { DistanceKm = Math.Round(run.DistanceKm.Value - start, 3), Effort = "easy, same effort to the end" },
             ],
         };

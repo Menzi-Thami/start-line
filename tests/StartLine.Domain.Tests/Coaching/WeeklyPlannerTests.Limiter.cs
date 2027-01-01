@@ -114,6 +114,46 @@ public partial class WeeklyPlannerTests
         LimiterWorkouts.PatientStart(WeeklyOperations.AsLongRun(plain, LongRunFormat.FastFinish, Paces.Paces)).ShouldBeNull();
     }
 
+    [Fact]
+    public void A_patient_start_in_a_wide_pace_range_is_still_an_easy_run_and_not_a_planned_pick_up()
+    {
+        var wide = FortyEight().Long with { Steps = [new PrivateStep(StepKind.Run, 24, null, PaceZone.LongRun, 395, 465, "easy", 1, [])] };
+        WatchDurability.FasterSegments(LimiterWorkouts.PatientStart(wide).ShouldNotBeNull().Steps).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Misses_in_one_kind_of_session_ease_that_session_and_misses_in_both_ease_the_week()
+    {
+        // What the weekly review really says after the same miss two weeks running.
+        WeeklyEvidence Eased(WeeklyEvidence evidence) => evidence with
+        {
+            Reviews = [.. evidence.Reviews.Select(r => r with { Verdict = PersonalVerdict.Ease, EaseSignals = ["A quality session fell short of its pace."] })],
+        };
+        var tempo = Eased(Missed(Tempo, Tempo, Tempo));
+        WeeklyAssessments.Assess(tempo).Recovery.Status.ShouldBe(RecoveryState.Good);
+        Plan(tempo).Proposal.ShouldNotBeNull().Edits.ShouldHaveSingleItem().Before.Type.ShouldBe(SessionType.Tempo);
+
+        var other = tempo with { Reviews = [tempo.Reviews[0] with { EaseSignals = ["A quality session fell short of its pace.", "Sleep averaged 5.1 hours."] }, tempo.Reviews[1]] };
+        WeeklyAssessments.Assess(other).Recovery.Status.ShouldBe(RecoveryState.Strained);
+
+        var mixedKinds = Eased(Missed(Tempo, Tempo, s => s));
+        WeeklyAssessments.Assess(mixedKinds).Recovery.Status.ShouldBe(RecoveryState.Strained);
+    }
+
+    [Fact]
+    public void A_long_tempo_run_a_little_slower_is_easier_even_though_it_takes_longer()
+    {
+        PrivateSession LongTempo(PrivateSession slot) => Tempo(slot) with
+        {
+            Steps = [Km(StepKind.WarmUp, 2), new PrivateStep(StepKind.Run, 12, null, PaceZone.Tempo, 320, 330, null, 1, []), Km(StepKind.CoolDown, 2)],
+        };
+        var evidence = Missed(LongTempo, LongTempo, LongTempo);
+        var (proposal, limits) = Plan(evidence);
+        var edit = proposal.ShouldNotBeNull().Edits.ShouldHaveSingleItem();
+        WeeklyOperations.WorkMinutes(edit.After).ShouldBeGreaterThan(WeeklyOperations.WorkMinutes(edit.Before) + 0.5);
+        Accepted(evidence, proposal, limits).Sessions.ShouldContain(edit.After);
+    }
+
     [Theory]
     [InlineData(SpeedWorkout.Slower, true)]
     [InlineData(SpeedWorkout.LongerRecovery, true)]
@@ -143,6 +183,13 @@ public partial class WeeklyPlannerTests
         WeeklySpeed.IsEasier(before, With(w => w with { DurationSeconds = 400 }, r => r)).ShouldBeFalse();
         WeeklySpeed.IsEasier(before, With(w => w with { FastestSecondsPerKm = null, SlowestSecondsPerKm = null }, r => r)).ShouldBeFalse();
         WeeklySpeed.IsEasier(before, With(w => w, r => r, times: 5)).ShouldBeFalse();
+        // A rest by feel, and an easy float between reps, can't quietly get shorter.
+        PrivateSession Rested(PrivateStep rest) => With(w => w, _ => rest);
+        var jog = new PrivateStep(StepKind.Recover, 0.4, null, PaceZone.Recovery, null, null, "by feel", 1, []);
+        WeeklySpeed.IsEasier(Rested(jog), Rested(jog with { DistanceKm = 0.1 })).ShouldBeFalse();
+        WeeklySpeed.IsEasier(Rested(jog), Rested(jog)).ShouldBeTrue();
+        var floated = Timed(StepKind.Run, PaceZone.Easy, 90, 370, 400);
+        WeeklySpeed.IsEasier(Rested(floated), Rested(floated with { DurationSeconds = 45 })).ShouldBeFalse();
         WeeklySpeed.IsEasier(before, before with { TargetRpe = 9 }).ShouldBeFalse();
         WeeklySpeed.IsEasier(before, before with { Type = SessionType.Intervals }).ShouldBeFalse();
     }

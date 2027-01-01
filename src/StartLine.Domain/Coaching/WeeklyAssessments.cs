@@ -43,6 +43,8 @@ public sealed record WeeklyEvidence(
     IReadOnlySet<DateOnly> ProtectedDates,
     int GoalSeconds)
 {
+    public bool PlannedCutback { get; init; }
+
     /// <summary>Longest run of an earlier training cycle, kept apart from recent load.</summary>
     public double? HistoricalLongestKm { get; init; }
 
@@ -206,4 +208,64 @@ public static class WeeklyAssessments
     }
 
     public static bool IsLong(SessionType type) => type is SessionType.LongRun or SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
+}
+
+public enum TrainingLimiter { Unclear, Recovery, Endurance, Threshold, Speed, Mixed }
+
+public enum PrivatePhase { Build, Recovery, Taper, Race }
+
+/// <summary>Only compare measured work against the workout written for that day.</summary>
+public static class PrivateWeekFocus
+{
+    public static TrainingLimiter Limiter(WeeklyEvidence evidence, WeeklyAssessment assessment)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentNullException.ThrowIfNull(assessment);
+        if (assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained) return TrainingLimiter.Recovery;
+        var misses = (from review in evidence.Reviews
+                      where review.WeekStart >= evidence.ForWeek.AddDays(-21) && review.WeekStart < evidence.ForWeek
+                      from outcome in review.Sessions
+                      where outcome.WorkMinutesPlanned > 0 && outcome.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * outcome.WorkMinutesPlanned
+                      join session in evidence.Written on outcome.SessionId equals session.Id
+                      where !session.IsTimeTrial && session.Date == outcome.Date && session.Date >= review.WeekStart && session.Date < review.TargetWeek
+                      select (session.Type, review.WeekStart)).Distinct().ToList();
+        var threshold = misses.Count(m => m.Type == SessionType.Tempo) >= 2;
+        var speed = misses.Count(m => m.Type == SessionType.Intervals) >= 2;
+        var fading = assessment.Endurance.Status == EnduranceStatus.Fading;
+        if ((threshold && speed) || (fading && (threshold || speed))) return TrainingLimiter.Mixed;
+        if (fading) return TrainingLimiter.Endurance;
+        if (threshold) return TrainingLimiter.Threshold;
+        return speed ? TrainingLimiter.Speed : TrainingLimiter.Unclear;
+    }
+
+    public static PrivatePhase Phase(WeeklyEvidence evidence, WeeklyAssessment assessment)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentNullException.ThrowIfNull(assessment);
+        var days = evidence.Race.Date.DayNumber - evidence.ForWeek.DayNumber;
+        if (days < 7) return PrivatePhase.Race;
+        if (days < WeeklyProposalRules.TaperDays) return PrivatePhase.Taper;
+        if (evidence.PlannedCutback || assessment.Recovery.Status is RecoveryState.Strained or RecoveryState.Stop)
+            return PrivatePhase.Recovery;
+        // Three successive increases in actual completed distance earn a consolidation week.
+        var weeks = Enumerable.Range(1, 3).Select(i => evidence.Reviews.Where(r => r.WeekStart == evidence.ForWeek.AddDays(-7 * i)).ToList()).ToList();
+        return weeks.All(w => w.Count == 1 && w[0].Verdict == PersonalVerdict.Progress && w[0].Signals.DoneKm > 0)
+            && weeks[0][0].Signals.DoneKm > weeks[1][0].Signals.DoneKm && weeks[1][0].Signals.DoneKm > weeks[2][0].Signals.DoneKm
+            ? PrivatePhase.Recovery : PrivatePhase.Build;
+    }
+
+    public static bool NearLegDay(WeeklyEvidence evidence, DateOnly date)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        return evidence.Plan.Sessions.Any(s => s.Gym == GymClass.Lower && !s.ReducedLoad && s.TargetRpe >= 7
+            && date.DayNumber - s.Date.DayNumber is >= 0 and <= 2 && s.Date > evidence.Today)
+            || evidence.Feedback.Any(f => f.SessionType == SessionType.Strength && !f.NotAsPlanned && f.Effort >= 7
+                && date.DayNumber - f.Date.DayNumber is >= 0 and <= 2 && evidence.Written.Any(s => s.Date == f.Date && s.Gym == GymClass.Lower));
+    }
+
+    public static bool Conflict(WeeklyEvidence evidence, PrivateSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return (PrivatePrescription.IsHard(session) || WeeklyAssessments.IsLong(session.Type)) && NearLegDay(evidence, session.Date);
+    }
 }

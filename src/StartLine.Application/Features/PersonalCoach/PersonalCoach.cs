@@ -288,16 +288,35 @@ internal sealed partial class PersonalCoachRunner(
         var feedback = await FeedbackAsync(plans, forWeek.AddDays(-14), today, cancellationToken);
         var blocked = ProtectedDates(saved);
         blocked.UnionWith(await db.SessionCheckIns.AsNoTracking().Where(c => c.SavedPlanId == saved.Id && c.Date >= today).Select(c => c.Date).ToListAsync(cancellationToken));
+        var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
         var evidence = new WeeklyEvidence(today, forWeek, saved.Prescription!, [review, .. history.OfType<PersonalWeekReview>()], read.Runs, read.Recovery,
             feedback, blocked, (int)saved.Inputs.GoalTime.TotalSeconds)
         {
+            PlannedCutback = baseline.Weeks.Any(w => w.StartDate >= forWeek && w.StartDate < forWeek.AddDays(7)
+                && (w.IsCutback || w.Phase is TrainingPhase.Taper or TrainingPhase.RaceWeek)),
             MaxHeartRate = runner.MaxHeartRate ?? settings.MaxHeartRate ?? DefaultMaxHeartRate,
             PastSessions = plans.Sessions(forWeek.AddDays(-35), forWeek.AddDays(-1)),
         };
         var assessment = WeeklyAssessments.Assess(evidence);
         var limits = WeeklyPlanner.Limits(evidence, assessment);
         var stamp = Convert.ToBase64String(saved.Version);
-        var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
+        var focus = PrivateWeekFocus.Limiter(evidence, assessment) switch
+        {
+            TrainingLimiter.Recovery => "Recovery comes first this week.",
+            TrainingLimiter.Endurance => "Long runs show late fading. Hold distance while you build endurance.",
+            TrainingLimiter.Speed => "Interval pace fell short in two recent weeks. Hold mileage and review the repetitions.",
+            TrainingLimiter.Threshold => "Tempo pace fell short in two recent weeks. Hold mileage and review threshold pace.",
+            TrainingLimiter.Mixed => "Several sessions fell short. Hold training load and reassess after recovery.",
+            _ => null,
+        };
+        var notes = review.EvidenceNotes.ToList();
+        if (focus is not null) notes.Add(focus);
+        if (PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery && focus is null)
+            notes.Add("Protect this recovery week before building again.");
+        foreach (var run in evidence.Plan.Sessions.Where(s => s.Date > today && s.Date >= forWeek && s.Date < forWeek.AddDays(7)
+            && !blocked.Contains(s.Date) && s.Type != SessionType.Race && PrivateWeekFocus.Conflict(evidence, s)))
+            notes.Add(FormattableString.Invariant($"Hard lower-body work falls within two days of {run.Date:ddd d MMM}. Keep the lift light or move it away from the run."));
+        review = review with { EvidenceNotes = notes };
         bool Valid(WeeklyProposal proposal)
         {
             try
@@ -316,7 +335,7 @@ internal sealed partial class PersonalCoachRunner(
         var chosen = rules;
         var outcome = "rules_only";
         // Keep the measured repeat prescription when a provider proposes a different workout.
-        if (assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained)
+        if (!limits.NoIncrease
             && rules?.Edits.Any(e => WeeklySpeed.Eligible(e.Before) && e.After.Steps.Any(s => s.Kind == Domain.Plans.StepKind.Repeat)) != true
             && pilot.Enabled && pilot.RunnerId == runner.Id && saved.PilotConsent.AssistantAccess)
         {

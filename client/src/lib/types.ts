@@ -4,6 +4,7 @@ import type { components } from './api-schema'
 type Schemas = components['schemas']
 
 export type DayOfWeek = Schemas['DayOfWeek']
+export type PrivateDays = Schemas['PrivateDays']
 export type Experience = Schemas['Experience']
 /** How hard a plan is. The runner picks it; nothing is chosen for them. */
 export type TrainingLevel = Schemas['TrainingLevel']

@@ -56,6 +56,38 @@ it('shows paces worth checking without blocking the import', async () => {
   expect(await screen.findByRole('button', { name: 'Make prescription current' })).toBeVisible()
 })
 
+it('lets the runner put the plan on their own days, and only accepts the days they have seen', async () => {
+  vi.spyOn(api.me, 'privateAccess').mockResolvedValue({ enabled: true })
+  const found = { importId: 'first', token: 'A'.repeat(64), expiresAt: '2026-10-08T09:30:00Z', replacesCurrent: false, plan: { ...planFixture, isPrivate: true }, days: { runDays: ['Tuesday', 'Thursday', 'Saturday'] as const, longRunDay: 'Saturday' as const } }
+  const moved = { ...found, importId: 'second', days: { runDays: ['Tuesday', 'Thursday', 'Sunday'] as const, longRunDay: 'Sunday' as const } }
+  const preview = vi.spyOn(api.me, 'previewPrivateImport').mockResolvedValueOnce(structuredClone(found) as never).mockRejectedValueOnce(new Error('Spread your running days out.')).mockResolvedValueOnce(structuredClone(moved) as never)
+  const activate = vi.spyOn(api.me, 'activatePrivateImport').mockResolvedValue({ planId: 'plan', isCurrent: true })
+  render(<PrivateImport />, { wrapper })
+  await userEvent.click(await screen.findByText('Private prescription', { exact: true }))
+  const file = new File(['{}'], 'synthetic.json', { type: 'application/json' })
+  Object.defineProperty(file, 'text', { value: async () => '{"name":"Synthetic","chooseDays":true}' })
+  await userEvent.upload(screen.getByLabelText(/Choose prescription file/), file)
+
+  expect(await screen.findByRole('radio', { name: 'Saturday' })).toBeChecked()
+  expect(screen.queryByRole('button', { name: 'Use these days' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('checkbox', { name: /I reviewed this prescription/ }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Saturday' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Sunday' }))
+  expect(screen.getByRole('button', { name: 'Use these days' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('radio', { name: 'Sunday' }))
+  expect(screen.getByRole('button', { name: 'Make prescription current' })).toBeDisabled()
+  expect(screen.getByRole('checkbox', { name: /I reviewed this prescription/ })).not.toBeChecked()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Use these days' }))
+  expect(await screen.findByText('Spread your running days out.')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Use these days' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Use these days' })).not.toBeInTheDocument())
+  expect(preview).toHaveBeenLastCalledWith('synthetic-token', { name: 'Synthetic', chooseDays: true, days: { runDays: ['Tuesday', 'Thursday', 'Sunday'], longRunDay: 'Sunday' } })
+  await userEvent.click(screen.getByRole('checkbox', { name: /I reviewed this prescription/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Make prescription current' }))
+  await waitFor(() => expect(activate).toHaveBeenCalledWith('synthetic-token', 'second', 'A'.repeat(64)))
+})
+
 it('gym completion calls only its owner endpoint and does not complete a same-day run', async () => {
   const session = { ...planFixture.weeks[0]!.sessions[0]!, type: 'Strength' as const, prescriptionId: 'gym-id', gym: 'Upper' as const, gymDone: false }
   const save = vi.spyOn(api.me, 'completePrivateGym').mockResolvedValue({ ...planFixture, isPrivate: true })

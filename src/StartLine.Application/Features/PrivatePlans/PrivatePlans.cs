@@ -14,8 +14,10 @@ using StartLine.Domain.Plans;
 
 namespace StartLine.Application.Features.PrivatePlans;
 
-public sealed record PrivateImportRequest(string Name, GeneratePlanQuery Baseline, PrivatePrescription Prescription);
-public sealed record PrivateImportPreviewDto(Guid ImportId, string Token, DateTimeOffset ExpiresAt, bool ReplacesCurrent, TrainingPlanDto Plan, IReadOnlyList<string> Warnings);
+/// <param name="ChooseDays">The runner picks their own days. Such a file can also be opened after the day it was made, and then starts from today.</param>
+/// <param name="Days">The days they picked. Null: the plan's own days.</param>
+public sealed record PrivateImportRequest(string Name, GeneratePlanQuery Baseline, PrivatePrescription Prescription, bool ChooseDays = false, PrivateDays? Days = null);
+public sealed record PrivateImportPreviewDto(Guid ImportId, string Token, DateTimeOffset ExpiresAt, bool ReplacesCurrent, TrainingPlanDto Plan, IReadOnlyList<string> Warnings, PrivateDays? Days = null);
 public sealed record PreviewPrivateImportCommand(PrivateImportRequest Import) : IRequest<PrivateImportPreviewDto>;
 public sealed record ActivatePrivateImportCommand(Guid ImportId, string Token, bool ConsentToReplace) : IRequest<Guid>;
 public sealed record PrivateGymCommand(Guid PlanId, Guid SessionId, bool Done, int? Effort) : IRequest<TrainingPlanDto>;
@@ -50,20 +52,22 @@ internal sealed class PreviewPrivateImportHandler(IApplicationDbContext db, Curr
         var input = request.Import;
         if (input is null || input.Baseline is null || input.Prescription is null || string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > SavedPlan.MaxNameLength)
             throw new Domain.Common.DomainException("Provide a name, baseline and prescription.");
-        var query = input.Baseline;
-        var validator = new GeneratePlanValidator(catalogue, time);
-        var validation = await validator.ValidateAsync(query, cancellationToken);
-        if (!validation.IsValid)
-            throw new ValidationException(validation.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray()));
         var today = CoachCalls.LocalToday(runner, time);
-        if (query.PlanFrom != today || query.StartOn is null || query.ReplanFrom is not null || query.Setback is not null || query.RaceSlug is not null)
-            throw new Domain.Common.DomainException("Use today's local planFrom, an explicit startOn and a custom race snapshot, without a replan.");
-        var baseline = builder.BuildPlan(query);
-        input.Prescription.Validate(baseline, today);
+        var (query, prescription) = (input.Baseline, input.Prescription);
+        if (input.Days is not null && !input.ChooseDays) throw new Domain.Common.DomainException("This plan's days are fixed.");
+        if (input.ChooseDays) (query, prescription) = FromToday(query, prescription, today);
+        var baseline = await CheckedAsync(query, prescription, today, cancellationToken);
+        if (input.Days is { } days)
+        {
+            prescription = PrivateDayChoice.Apply(prescription, days, baseline.StartDate);
+            query = query with { RunDays = days.RunDays, LongRunDay = days.LongRunDay };
+            baseline = await CheckedAsync(query, prescription, today, cancellationToken);
+        }
+
         var inputs = SavedPlanMapping.ToInputs(query, today, builder.Build(query).Race);
         var active = await db.SavedPlans.AsNoTracking().SingleOrDefaultAsync(p => p.RunnerId == runner.Id && p.Status == SavedPlanStatus.Active, cancellationToken);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var draft = PrivatePlanImport.Create(runner.Id, input.Name.Trim(), inputs, input.Prescription, active, PrivateTokens.Hash(token), today, time.GetUtcNow());
+        var draft = PrivatePlanImport.Create(runner.Id, input.Name.Trim(), inputs, prescription, active, PrivateTokens.Hash(token), today, time.GetUtcNow());
         // Expired, unactivated previews are no longer needed; activation keeps the actual plan's history.
         var expired = await db.PrivatePlanImports.Where(i => i.RunnerId == runner.Id && i.ExpiresAt < time.GetUtcNow() && i.ActivatedPlanId == null).ToListAsync(cancellationToken);
         db.PrivatePlanImports.RemoveRange(expired);
@@ -72,9 +76,28 @@ internal sealed class PreviewPrivateImportHandler(IApplicationDbContext db, Curr
         db.PrivatePlanImports.RemoveRange(drafts);
         db.PrivatePlanImports.Add(draft);
         await db.SaveChangesAsync(cancellationToken);
-        var preview = SavedPlan.CreatePrivate(runner.Id, draft.Name, inputs, input.Prescription);
-        return new(draft.Id, token, draft.ExpiresAt, active is not null, builder.Build(preview), input.Prescription.PaceWarnings(baseline.RaceDistance.Kilometres));
+        var preview = SavedPlan.CreatePrivate(runner.Id, draft.Name, inputs, prescription);
+        return new(draft.Id, token, draft.ExpiresAt, active is not null, builder.Build(preview), prescription.PaceWarnings(baseline.RaceDistance.Kilometres),
+            input.ChooseDays ? new PrivateDays(query.RunDays, query.LongRunDay) : null);
     }
+
+    private async Task<TrainingPlan> CheckedAsync(GeneratePlanQuery query, PrivatePrescription prescription, DateOnly today, CancellationToken cancellationToken)
+    {
+        var validation = await new GeneratePlanValidator(catalogue, time).ValidateAsync(query, cancellationToken);
+        if (!validation.IsValid)
+            throw new ValidationException(validation.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray()));
+        if (query.PlanFrom != today || query.StartOn is null || query.ReplanFrom is not null || query.Setback is not null || query.RaceSlug is not null)
+            throw new Domain.Common.DomainException("Use today's local planFrom, an explicit startOn and a custom race snapshot, without a replan.");
+        var baseline = builder.BuildPlan(query);
+        prescription.Validate(baseline, today);
+        return baseline;
+    }
+
+    /// <summary>A plan opened after it was made starts today, without the days that have gone.</summary>
+    private static (GeneratePlanQuery Query, PrivatePrescription Prescription) FromToday(GeneratePlanQuery query, PrivatePrescription prescription, DateOnly today) =>
+        query.StartOn is { } start && start < today
+            ? (query with { PlanFrom = today, StartOn = today }, prescription with { Sessions = [.. (prescription.Sessions ?? []).Where(s => s is null || s.Date >= today)] })
+            : (query with { PlanFrom = today }, prescription);
 }
 
 internal sealed class ActivatePrivateImportHandler(CurrentRunner current, IPrivatePlanActivation activation, TimeProvider time)

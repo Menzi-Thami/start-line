@@ -40,6 +40,17 @@ Its dates belong to the isolated test clock (8 October 2026), not an activation 
 
 Distance-based benchmarks, strides and recoveries can use effort alone instead of an arbitrary pace band. Keep their real session type and zone; an `effort` prefix such as `Benchmark:` or `Stride:` supplies the workout row label. Their watch stages have an open target, and private calendar summaries do not substitute the global zone pace for unpaced work. The personal coach still counts recorded distance but does not issue work-pace wins or misses for unpaced steps. This is not an automatic benchmark result or proof that a repetition was completed.
 
+### Let the runner choose their days
+
+Add `"chooseDays": true` next to `name` for a plan someone else will open. The preview then shows a day picker: running days and the long run day. Picking other days previews the plan again, and nothing is current until that preview is accepted.
+
+- Only dates change, and a run stays in its own week. Distances, steps and gym sessions stay as written.
+- Mark another race on the way with `"event": true` on that run. Weeks with an event or the race, and the week after an event, keep their dates.
+- There must be at least as many days as the plan has runs in its fullest week. Two hard runs never end up on consecutive days, and the hard run keeps away from the long run when the days allow it.
+- The file can be opened after the day it was made. Once its start day has passed it starts today, without the days that have gone. A week it starts part-way through keeps its dates.
+
+Without `chooseDays`, files work exactly as before and `days` is refused.
+
 ## Owner preview and explicit activation
 
 Sign in as the enabled runner → Account → Data & privacy → Private prescription. Choose the mapped JSON file. Preview shows race, dates, weekly totals, every run/gym and recursive workout steps/pace bands. It also points out paces that contradict each other (`warnings`): tempo overlapping interval pace and, from the marathon up, race pace that isn't slower than tempo. These never block an import. Check the explicit consent box, then **Make prescription current**. Cancel leaves the current plan intact. The app sends file contents and preview token only in authenticated request bodies; neither is put into URLs or storage.

@@ -8403,6 +8403,11 @@ export interface components {
             replacesCurrent: boolean;
             plan: components["schemas"]["TrainingPlanDto"];
             warnings: string[];
+            days?: null | components["schemas"]["PrivateDays"];
+        };
+        PrivateDays: {
+            runDays: components["schemas"]["DayOfWeek"][];
+            longRunDay: components["schemas"]["DayOfWeek"];
         };
         PrivatePace: {
             zone: components["schemas"]["PaceZone"];

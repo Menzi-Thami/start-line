@@ -121,11 +121,28 @@ public static class GymAdaptation
             }
 
             if (edit is null) continue;
-            edits.Add(edit);
+            edits.Add(gym.IsMoved(legs.Id) ? edit with { MovedTo = day } : edit);
             plan = Applied(plan, [edit]);
         }
 
         return edits;
+    }
+
+    /// <summary>
+    /// The recommendation without the gym changes whose day has come. A Monday leg day must not take Wednesday's easing with
+    /// it. A recommendation with nothing else in it stays whole, and the rules then refuse it.
+    /// </summary>
+    public static WeeklyProposal StillAhead(WeeklyProposal proposal, GymFacts gym, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(proposal);
+        ArgumentNullException.ThrowIfNull(gym);
+        var left = proposal.Edits.Where(e => e.Before.Type != SessionType.Strength
+            || e.Before.Date > today && e.After.Date > today && gym.DayOf(e.Before) > today).ToList();
+        return left.Count == 0 || left.Count == proposal.Edits.Count ? proposal : proposal with
+        {
+            Edits = left,
+            Rationale = [.. proposal.Rationale.Where(r => !proposal.Edits.Any(e => e.Reason == r) || left.Any(e => e.Reason == r))],
+        };
     }
 
     public static PrivatePrescription Applied(PrivatePrescription plan, IReadOnlyList<SessionEdit> edits)

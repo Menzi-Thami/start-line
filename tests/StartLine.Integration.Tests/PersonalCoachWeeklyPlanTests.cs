@@ -187,10 +187,7 @@ public class PersonalCoachWeeklyPlanTests
         await using var factory = new PersonalCoachFactory();
         factory.Coach.WeeklyPlans = true;
         factory.Data.WellRecovered = true;
-        var payload = PrivatePrescriptionTests.Payload();
-        var sessions = payload["prescription"]!["sessions"]!.AsArray();
-        var legs = sessions.Single(s => s!["date"]!.GetValue<string>() == "2026-10-23" && s["type"]!.GetValue<string>() == "Strength")!;
-        (legs["targetRpe"], legs["reducedLoad"], legs["sets"]) = (8, false, 8);
+        var (payload, legs) = HardFriday();
         var (client, runner, plan) = await Runner(factory, payload);
         factory.Coach.RunnerId = runner;
         factory.Time.SetUtcNow(MondayMorning);
@@ -212,6 +209,39 @@ public class PersonalCoachWeeklyPlanTests
         (await Shown()).Single().GetProperty("date").GetString().ShouldBe(moved);
         await Json(await client.PostAsync(Url($"/api/v1/me/personal-coach/changes/{Week}/undo"), null));
         (await Shown()).Single().GetProperty("date").GetString().ShouldBe("2026-10-23");
+    }
+
+    /// <summary>Hard legs on Friday 23 October, two days before the long run.</summary>
+    private static (System.Text.Json.Nodes.JsonObject Payload, System.Text.Json.Nodes.JsonNode Legs) HardFriday()
+    {
+        var payload = PrivatePrescriptionTests.Payload();
+        var legs = payload["prescription"]!["sessions"]!.AsArray().Single(s => s!["date"]!.GetValue<string>() == "2026-10-23" && s["type"]!.GetValue<string>() == "Strength")!;
+        (legs["targetRpe"], legs["reducedLoad"], legs["sets"]) = (8, false, 8);
+        return (payload, legs);
+    }
+
+    [Fact]
+    public async Task Easier_paces_after_a_slow_time_trial_are_not_replaced_by_a_leg_day()
+    {
+        await using var factory = new PersonalCoachFactory();
+        factory.Coach.WeeklyPlans = true;
+        factory.Data.WellRecovered = true;
+        var (payload, _) = HardFriday();
+        foreach (var pace in payload["prescription"]!["paces"]!.AsArray())
+            (pace!["fastestSecondsPerKm"], pace["slowestSecondsPerKm"]) = pace["zone"]!.GetValue<string>() is "Easy" or "LongRun" or "Recovery" ? (440, 470) : (300, 310);
+        var trial = payload["prescription"]!["sessions"]!.AsArray().Single(s => s!["date"]!.GetValue<string>() == "2026-10-15" && s["type"]!.GetValue<string>() == "Easy")!;
+        (trial["type"], trial["zone"], trial["targetRpe"], trial["timeTrial"]) = ("Tempo", "Race", 9, true);
+        trial["steps"]![0]!["zone"] = "Race";
+        var (client, runner, _) = await Runner(factory, payload);
+        factory.Coach.RunnerId = runner;
+        factory.Time.SetUtcNow(MondayMorning);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<IPersonalCoach>().RunDueAsync(factory.Time.GetUtcNow(), CancellationToken.None)).ShouldBeTrue();
+
+        var coach = await Json(await client.GetAsync(Url("/api/v1/me/personal-coach")));
+        coach.GetProperty("suggestion").GetProperty("kind").GetString().ShouldBe("Paces");
+        coach.GetProperty("suggestion").GetProperty("summary").GetString()!.ShouldContain("easier");
+        coach.GetProperty("latest").GetProperty("evidenceNotes").EnumerateArray().ShouldContain(n => n.GetString()!.StartsWith("Leg day on Fri 23 Oct", StringComparison.Ordinal));
     }
 
     [Fact]

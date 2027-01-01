@@ -58,6 +58,12 @@ describe('Weekly recommendation on Home', () => {
     expect(screen.getByText(/Lower body, 40 min → moved to Wed 13 Jan: Lower body, 40 min/)).toBeTruthy()
   })
 
+  it('shows a gym session the runner moved on the day it is really on', () => {
+    const eased = { ...proposal, edits: [{ sessionId: 'gym-1', before: gym(40, false), after: gym(25, true), reason: '', movedTo: '2027-01-14' }] }
+    render(<PersonalCoachCard coach={{ ...coach(), suggestion: { ...coach().suggestion!, proposal: eased } }} />)
+    expect(screen.getByText('Thu 14 Jan:')).toBeTruthy()
+  })
+
   it('says why an accept was refused and keeps the decision open', async () => {
     const onAnswer = vi.fn().mockRejectedValue(new ApiError('Your plan, training or feedback changed since this recommendation.', 409))
     render(<PersonalCoachCard coach={coach()} onAnswer={onAnswer} />)

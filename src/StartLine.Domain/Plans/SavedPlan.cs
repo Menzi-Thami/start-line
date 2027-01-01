@@ -507,13 +507,15 @@ public sealed class SavedPlan
         if (!PrivateCoachPilotRevisionRules.SameRacePace(change.PacesBefore, Prescription.Paces))
             throw new DomainException("Your target has changed since. Undo isn't possible.");
         var current = Prescription.Sessions.ToDictionary(s => s.Id);
+        var stays = new HashSet<Guid>();
         foreach (var written in after)
         {
             if (!current.TryGetValue(written.Id, out var now_) || !PrescriptionRevision.Same(now_, written))
                 throw new DomainException("These sessions have changed since. Undo isn't possible.");
             if (now_.Type == SessionType.Strength)
             {
-                EnsureGymCanGoBack(change.Before.Single(s => s.Id == now_.Id), now_, today);
+                // Gym that is done, has come or was moved since stays as it is, and the runs still go back.
+                if (!GymCanGoBack(change.Before.Single(s => s.Id == now_.Id), now_, today)) stays.Add(now_.Id);
                 continue;
             }
 
@@ -521,21 +523,31 @@ public sealed class SavedPlan
                 throw new DomainException("A changed session is today, past or already logged. Undo isn't possible.");
         }
 
-        var before = change.Before.ToDictionary(s => s.Id);
+        if (stays.Count == after.Count)
+            throw new DomainException("This gym session is done, has come or was moved since. Undo isn't possible.");
+        var before = change.Before.Where(s => !stays.Contains(s.Id)).ToDictionary(s => s.Id);
         var restored = Prescription with { Sessions = [.. Prescription.Sessions.Select(s => before.GetValueOrDefault(s.Id) ?? s)] };
-        PrescriptionRevision.EnsureWeeklyPlanChange(Prescription, restored, after.Where(s => s.Type == SessionType.Strength).Select(s => s.Id).ToHashSet(), today, undo: true);
+        PrescriptionRevision.EnsureWeeklyPlanChange(Prescription, restored, before.Values.Where(s => s.Type == SessionType.Strength).Select(s => s.Id).ToHashSet(), today, undo: true);
         Prescription = restored;
         if (change.Behind is { } left && GoalTraining is { } training) GoalTraining = training with { Behind = [.. training.Behind, .. left] };
         PrescriptionChanges = [.. PrescriptionChanges.Select((c, i) => i == index ? c with { UndoneAt = now } : c)];
     }
 
-    private void EnsureGymCanGoBack(PrivateSession before, PrivateSession now, DateOnly today)
+    /// <summary>Whether a gym session the coach changed can still go back: ahead on both days, not done, not moved since and its old day free.</summary>
+    private bool GymCanGoBack(PrivateSession before, PrivateSession now, DateOnly today)
     {
         var gym = GymFacts.Of(this);
-        if (gym.IsDone(now.Id) || gym.DayOf(now) <= today || before.Date <= today)
-            throw new DomainException("A changed gym session is today, past or already done. Undo isn't possible.");
-        if (before.Date != now.Date && (gym.IsMoved(now.Id) || GymAdaptation.HasGym(Prescription!, gym, now.Id, before.Date)))
-            throw new DomainException("You have moved gym since. Undo isn't possible.");
+        return !gym.IsDone(now.Id) && gym.DayOf(now) > today && before.Date > today
+            && (before.Date == now.Date || !gym.IsMoved(now.Id) && !GymAdaptation.HasGym(Prescription!, gym, now.Id, before.Date));
+    }
+
+    /// <summary>Whether <see cref="UndoWeeklyPlan"/> has something it may still put back: every run it changed is ahead, or there are none and gym can go back.</summary>
+    public bool CanUndoWeeklyPlan(PrescriptionChange change, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (change is not { Kind: CoachChangeKind.WeeklyPlan, After: { } after, UndoneAt: null } || Prescription is null) return false;
+        var runs = after.Where(s => s.Type != SessionType.Strength).ToList();
+        return runs.Count > 0 ? runs.All(s => s.Date > today) : after.Any(s => GymCanGoBack(change.Before.Single(b => b.Id == s.Id), s, today));
     }
 
     public DateTimeOffset CreatedAt { get; private set; }

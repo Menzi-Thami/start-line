@@ -80,6 +80,7 @@ public partial class WeeklyPlannerTests
         var edit = proposal.ShouldNotBeNull().Edits.ShouldHaveSingleItem();
         edit.After.Date.ShouldBe(legs.Date);
         edit.After.ReducedLoad.ShouldBeTrue();
+        edit.MovedTo.ShouldBe(Monday.AddDays(5));   // shown on the day it's really on
         near.Gym.DayOf(Accepted(near, proposal, limits).Sessions.Single(s => s.Id == legs.Id)).ShouldBe(Monday.AddDays(5));
         var moved = proposal with { Edits = [edit with { After = legs with { Date = Monday.AddDays(2) } }] };
         Should.Throw<DomainException>(() => Accepted(near, moved, limits));
@@ -244,6 +245,61 @@ public partial class WeeklyPlannerTests
         Refused((saved, legs) => saved.MoveGym(legs.Id, Monday.AddDays(3), Today), Today);
         Refused((_, _) => { }, Monday);   // Monday has come: it can't go back there
         Refused((saved, legs) => saved.CompleteGym(legs.Id, 6, true, Monday.AddDays(2), Evening), Monday.AddDays(2));
+    }
+
+    /// <summary>A strained week: lighter legs on Monday, an easier Wednesday and Sunday.</summary>
+    private static (WeeklyEvidence Evidence, WeeklyProposal Proposal, ProposalLimits Limits, PrivateSession Legs) StrainedMonday()
+    {
+        var (evidence, week, legs) = HardMonday();
+        // Tuesday's run stays out of it, so only Monday's gym has come by Monday.
+        evidence = evidence with { Feedback = [new PersonalFeedback(Today.AddDays(-1), 4, false, SessionType.LongRun) { Soreness = LegSoreness.Heavy }] };
+        var (proposal, limits) = Plan(evidence);
+        proposal.ShouldNotBeNull().Edits.ShouldNotContain(e => e.SessionId == week.Quality.Id);
+        return (evidence, proposal, limits, legs);
+    }
+
+    [Fact]
+    public void A_gym_change_whose_day_has_come_never_holds_back_the_easier_runs()
+    {
+        var (evidence, proposal, limits, legs) = StrainedMonday();
+        GymAdaptation.StillAhead(proposal, evidence.Gym, Today).ShouldBe(proposal);
+        Should.Throw<DomainException>(() => WeeklyProposalRules.Apply(evidence.Plan, proposal, Monday, evidence.ProtectedDates, limits, evidence.Gym));
+
+        var left = GymAdaptation.StillAhead(proposal, evidence.Gym, Monday);
+        left.Edits.ShouldNotContain(e => e.SessionId == legs.Id);
+        left.Edits.ShouldContain(e => e.Before.Type == SessionType.LongRun);
+        left.WeekKmAfter.ShouldBe(proposal.WeekKmAfter);
+        WeeklyProposalRules.Apply(evidence.Plan, left, Monday, evidence.ProtectedDates, limits, evidence.Gym).Sessions.ShouldContain(legs);
+
+        // With only gym in it, the day having come is the end of it.
+        var only = WeeklyPlanner.OnlyGym(proposal with { Edits = [proposal.Edits.Single(e => e.SessionId == legs.Id)] }, evidence, WeeklyAssessments.Assess(evidence))!;
+        Should.Throw<DomainException>(() => WeeklyProposalRules.Apply(evidence.Plan, GymAdaptation.StillAhead(only, evidence.Gym, Monday), Monday, evidence.ProtectedDates, limits, evidence.Gym));
+    }
+
+    [Fact]
+    public void Undo_puts_the_runs_back_and_leaves_gym_that_has_come_or_was_done_as_it_is()
+    {
+        var (evidence, proposal, limits, legs) = StrainedMonday();
+        var saved = SavedPlan.CreatePrivate(Guid.NewGuid(), "Marathon", Inputs(), evidence.Plan);
+        saved.ReviseByWeeklyPlan(Accepted(evidence, proposal, limits), proposal, Monday.AddDays(-7), Evening, "Next week", Today);
+        var change = saved.PrescriptionChanges.Single();
+        saved.CanUndoWeeklyPlan(change, Monday).ShouldBeTrue();
+        saved.CanUndoWeeklyPlan(change, Monday.AddDays(6)).ShouldBeFalse();
+
+        saved.UndoWeeklyPlan(Monday.AddDays(-7), Monday, new HashSet<DateOnly>(), Evening);
+        saved.Prescription!.Sessions.Single(s => s.Id == legs.Id).ReducedLoad.ShouldBeTrue();
+        foreach (var run in evidence.Plan.Sessions.Where(s => s.Type != SessionType.Strength)) saved.Prescription.Sessions.ShouldContain(run);
+        saved.CanUndoWeeklyPlan(saved.PrescriptionChanges.Single(), Monday).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Undo_is_offered_only_while_it_would_work()
+    {
+        var (saved, legs, _) = AcceptedMove();
+        saved.CanUndoWeeklyPlan(saved.PrescriptionChanges.Single(), Today).ShouldBeTrue();
+        saved.CanUndoWeeklyPlan(saved.PrescriptionChanges.Single(), Monday).ShouldBeFalse();
+        saved.MoveGym(legs.Id, Monday.AddDays(3), Today);
+        saved.CanUndoWeeklyPlan(saved.PrescriptionChanges.Single(), Today).ShouldBeFalse();
     }
 
     [Fact]

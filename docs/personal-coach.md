@@ -118,6 +118,8 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   - Hard legs already done can't be moved, so the run close behind them becomes easy, as before.
   - The shared plan guard (`EnsureOnlyFutureChanged`) still protects gym everywhere else. Accepting a week goes through its
     own narrow check (`EnsureWeeklyPlanChange`), which allows only the gym sessions the recommendation names.
+  - There is one suggestion a week. When no run changes and the review already suggests paces or a goal, that stays and the
+    leg day becomes a note.
   - Strength sessions the watch recorded (day and length only) give one note when a leg day ran far past the plan.
 - **Durability** (`WatchDurability`) asks as much as the Standard coach's `Durability`, in the runs the review reads
   (five weeks). *Durable* takes two finished long runs, one of 60% of the race (about 25 km for a marathon), and the last
@@ -172,8 +174,9 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   Accept writes every edit in one revision (`SavedPlan.ReviseByWeeklyPlan`); a double tap is the same answer. Plan,
   calendar feed and .FIT downloads read the same prescription, so they change together.
 - **Undo**: `POST /me/personal-coach/changes/{weekStart}/undo` puts back every session the recommendation changed,
-  while all of them are still ahead, unlogged and unchanged since. For gym that includes the day it came from: once that
-  day has come, or the session was finished or moved again, the change stays.
+  while all of them are still ahead, unlogged and unchanged since. Gym that was finished, moved again or whose
+  day has come (the old day or the new one) stays as it is and the runs still go back. In the same way, a gym change
+  whose day has come drops out of a recommendation that is still waiting, rather than hold back its runs.
 - **One verdict everywhere**: the private coach pilot's context (Plan and the MCP `get_coaching_context` tool) carries
   `weeklyCoach`: the latest verdict, the recommendation's status, weekly km before and after, the goal outlook, whether a
   trial or qualifying long run is still needed, and `increasesPaused`. While increases are paused (an easing review, a

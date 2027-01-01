@@ -110,7 +110,11 @@ public enum ProposalSource { Rules, Provider }
 public enum LongRunFormat { Easy, Progression, MarathonPaceBlocks, FastFinish, DressRehearsal }
 
 /// <summary>One future session, as it is and as the proposal would make it. The id never changes.</summary>
-public sealed record SessionEdit(Guid SessionId, PrivateSession Before, PrivateSession After, string Reason);
+public sealed record SessionEdit(Guid SessionId, PrivateSession Before, PrivateSession After, string Reason)
+{
+    /// <summary>The day it's really on, when the runner moved this gym session away from its written date.</summary>
+    public DateOnly? MovedTo { get; init; }
+}
 
 /// <summary>
 /// The race goal and what the evidence says about it, kept apart: the saved goal, an estimated range, how sure that is,

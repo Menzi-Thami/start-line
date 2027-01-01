@@ -2,6 +2,10 @@
 
 ## Start here
 
+Historical implementation brief. For current source findings and remaining work, see the
+[1 January adaptive-engine audit](qa/2027-01-01/adaptive-engine/audit.md). In particular, gym adaptation is not implemented:
+the current weekly guard refuses gym edits, and the runtime assessment has speed, endurance and recovery reads.
+
 Continue on this draft branch against staging. Implement the work below, add real application tests and update this PR. Do not stop at a design or a mock card. Base reviewed at 801f35c after #386 and #387. This handover and its synthetic examples are scaffolding. They do not change a runner's prescription.
 
 The owner authorises replacing the engine for **one explicitly configured private prescription**. Keep public plans, the ordinary coach and other runners unchanged. There is no public AI chat. The weekly worker must initiate recommendations without a prompt, a new file upload, or a ChatGPT reminder. Acceptance in Taperday is the write boundary. Never auto-accept. Use metric units, seconds/km and timed splits. All examples below are synthetic test inputs, not prescriptions or live results.
@@ -12,13 +16,13 @@ Read AGENTS.md, CLAUDE.md, docs/testing.md, docs/qa/test-accounts.md, docs/how-w
 
 Landed on this branch, behind `PersonalCoach__WeeklyPlans` (off by default):
 
-- [x] Five pure assessments and a versioned, coordinated weekly proposal (`WeeklyAssessments`, `WeeklyProposal`, `WeeklyPlanner`).
+- [x] Three pure assessments and a versioned, coordinated weekly proposal (`WeeklyAssessments`, `WeeklyProposal`, `WeeklyPlanner`).
 - [x] One validator for rules and provider candidates (`WeeklyProposalRules`): future unchanged sessions only, recent-not-historical
   baseline, 2 km / 10% long-run and weekly growth caps, no volume and intensity rise together, no back-to-back hard days, taper
   and missing data allow no increase, recomputed weekly totals must match, whole candidate rejected on any failure.
 - [x] Five long-run formats with explicit pace bands on every step, chosen by the matrix; never quality on consecutive weekends.
 - [x] Goal outlook kept apart from estimate, confidence and test pace; unreachable qualifying sessions surfaced as gaps.
-- [x] Narrow gym operation: only lower-body sessions named in an accepted proposal may get lighter; the shared guard is unchanged.
+- [ ] Narrow gym operation: current weekly proposals reject gym edits; a scoped lower-body operation remains to be built.
 - [x] Worker integration with the owner's consent gate, a strict-schema Responses API adapter, reason-code logging and rules fallback.
 - [x] Atomic accept (one revision, idempotent double tap, 409 on stale/changed plan or new pain), decline, and undo of the whole bundle.
 - [x] Home card: summary, rationale, outlook, before/after diff with new steps, Accept changes / Keep current plan, history with undo.
@@ -31,7 +35,7 @@ Added on 25 Dec (second pass):
 - [x] Rep-by-rep speed reads (reps found, spread, fade, recoveries) feeding the speed assessment.
 - [x] Optional soreness, illness and cramp answers on the owner's post-run form, feeding recovery (migration `CoachFeedbackAndWatchExports`, additive).
 - [x] Explicit `timeTrial` session metadata, with title matching kept only as the fallback for older plans.
-- [x] Gym `sets`; lighter legs cut sets as well as time, never up.
+- [x] Gym `sets` stored and shown. Adapting sets or time in weekly proposals remains unimplemented.
 - [x] Provisional post-run feedback on Home, refreshed on every check-in change.
 - [x] Watch-download tracking and warnings on recommendations and accepted changes.
 - [x] Playwright journey (`client/e2e/weekly-plan.spec.ts`) and screenshots in `docs/qa/2026-12-25/weekly-plan/`.

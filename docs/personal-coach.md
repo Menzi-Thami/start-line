@@ -152,6 +152,16 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   Only a warm-up, one matching repeat block and a cool-down qualify. No automatic acceptance or rescheduling.
   A measured proposal takes priority over the optional advisor. Direct Garmin files already enter pace review as
   uploads after a successful weekly import. Cached Strava evidence can show a temporary comparison only.
+- **What holds the runner back** (`PrivateWeekFocus.Limiter`, `LimiterWorkouts`): two weeks of work slower than its pace name
+  tempo (in one piece or in reps) or intervals; late fading in long runs names endurance. When the repeat rules above have
+  nothing to say, the next session of that kind gets one easier change at the same distance: 30 seconds more rest, or
+  3 s/km slower when there are no timed rests. For endurance, a plain easy long run starts in the slower half of its own
+  pace range for the first third. A long run with a strong finish is left as it is. Nothing else changes that week, and two
+  different problems at once only hold. `WeeklySpeed.IsEasier` is what lets such a change through in a held week: no work
+  step longer or quicker, no rest shorter, no more reps, no higher effort.
+  The same kind of session falling short two weeks running is that session's problem, so on its own it no longer makes the
+  whole week lighter. Tempo and intervals both falling short still does. Easier paces after a slow time trial come before
+  any of this unless recovery asks for an easier week, because a trial is only reviewed once.
 - **Goal outlook**: the saved goal, an estimated range, confidence and a test pace stay separate. A test pace is a
   workout; nothing rewrites the goal. Missing qualifying sessions (a 10 km trial and a 24 km marathon-pace long run before
   the assessment deadline, 28 days before the race) are listed as gaps.

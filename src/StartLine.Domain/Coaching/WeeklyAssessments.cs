@@ -191,7 +191,12 @@ public static class WeeklyAssessments
         var latest = reviews.FirstOrDefault();
         var signals = latest?.Signals;
         if (latest is { Verdict: PersonalVerdict.Ease })
-            reasons.AddRange(latest.EaseSignals);
+        {
+            // Work that keeps falling short in one kind of session is that session's problem. In both kinds, it's tiredness.
+            var (threshold, speed) = PrivateWeekFocus.Misses(evidence);
+            reasons.AddRange(latest.EaseSignals.Where(r => threshold == speed || !PersonalCoach.IsQualityMiss(r)));
+        }
+
         var harder = evidence.Feedback.Count(f => f.Date >= evidence.ForWeek.AddDays(-7) && f.Effort is { } e
             && evidence.Written.FirstOrDefault(s => s.Date == f.Date && s.Type != SessionType.Strength) is { } s && e >= s.TargetRpe + PersonalCoach.EffortMargin);
         if (harder >= PersonalCoach.HarderDays) reasons.Add($"{harder} runs last week felt harder than planned.");
@@ -225,21 +230,29 @@ public static class PrivateWeekFocus
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentNullException.ThrowIfNull(assessment);
         if (assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained) return TrainingLimiter.Recovery;
-        var misses = (from review in evidence.Reviews
-                      where review.WeekStart >= evidence.ForWeek.AddDays(-21) && review.WeekStart < evidence.ForWeek
-                      from outcome in review.Sessions
-                      where outcome.WorkMinutesPlanned > 0 && outcome.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * outcome.WorkMinutesPlanned
-                      join session in evidence.Written on outcome.SessionId equals session.Id
-                      where !session.IsTimeTrial && session.Date == outcome.Date && session.Date >= review.WeekStart && session.Date < review.TargetWeek
-                      select (session.Type, review.WeekStart)).Distinct().ToList();
-        var threshold = misses.Count(m => m.Type == SessionType.Tempo) >= 2;
-        var speed = misses.Count(m => m.Type == SessionType.Intervals) >= 2;
+        var (threshold, speed) = Misses(evidence);
         var fading = assessment.Endurance.Status == EnduranceStatus.Fading;
         if ((threshold && speed) || (fading && (threshold || speed))) return TrainingLimiter.Mixed;
         if (fading) return TrainingLimiter.Endurance;
         if (threshold) return TrainingLimiter.Threshold;
         return speed ? TrainingLimiter.Speed : TrainingLimiter.Unclear;
     }
+
+    /// <summary>Whether tempo and interval work each fell short in two of the last three weeks.</summary>
+    internal static (bool Threshold, bool Speed) Misses(WeeklyEvidence evidence)
+    {
+        var misses = (from review in evidence.Reviews
+                      where review.WeekStart >= evidence.ForWeek.AddDays(-21) && review.WeekStart < evidence.ForWeek
+                      from outcome in review.Sessions
+                      where outcome.WorkMinutesPlanned > 0 && outcome.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * outcome.WorkMinutesPlanned
+                      join session in evidence.Written on outcome.SessionId equals session.Id
+                      where !session.IsTimeTrial && session.Date == outcome.Date && session.Date >= review.WeekStart && session.Date < review.TargetWeek
+                      select (Threshold: IsThreshold(session.Type), Speed: session.Type == SessionType.Intervals, review.WeekStart)).Distinct().ToList();
+        return (misses.Count(m => m.Threshold) >= 2, misses.Count(m => m.Speed) >= 2);
+    }
+
+    /// <summary>Tempo running in one piece or in reps: the same ability, so a miss in either counts as the same miss.</summary>
+    internal static bool IsThreshold(SessionType type) => type is SessionType.Tempo or SessionType.CruiseIntervals;
 
     public static PrivatePhase Phase(WeeklyEvidence evidence, WeeklyAssessment assessment)
     {

@@ -90,6 +90,11 @@ public static class WeeklyPlanner
             edits.Add(repeat);
             rationale.Add(repeat.Reason);
         }
+        else if (LimiterWorkouts.Suggest(evidence, assessment, week) is { } targeted)
+        {
+            edits.Add(targeted);
+            rationale.Add(targeted.Reason);
+        }
         else if (Benchmark(evidence, assessment, limits, week) is { } benchmark)
         {
             // A missing qualifying session comes first: it replaces an existing session, so the week doesn't grow.
@@ -144,7 +149,7 @@ public static class WeeklyPlanner
         rationale.AddRange(gym.Select(e => e.Reason));
 
         var uncertainty = assessment.Coverage.ToList();
-        if (!consolidation && conflict is null && gym.Count == 0 && limits.NoIncrease && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained))
+        if (!consolidation && conflict is null && edits.Count == 0 && limits.NoIncrease && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained))
             uncertainty.Add(evidence.Race.Date.DayNumber - evidence.ForWeek.DayNumber < WeeklyProposalRules.TaperDays
                 ? "Taper: the plan stays as written and missed runs aren't made up."
                 : "Not enough evidence to increase training this week.");

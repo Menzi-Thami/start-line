@@ -394,7 +394,10 @@ public partial class WeeklyPlannerTests
         assessment.Endurance.Decoupling.ShouldNotBeNull().ShouldBeGreaterThan(WeeklyAssessments.DecouplingFading);
         goal.TestPaceSecondsPerKm.ShouldBeNull();
         goal.Gaps.ShouldContain(g => g.Contains("endurance", StringComparison.Ordinal));
-        Plan(evidence).Proposal.ShouldBeNull();
+        // Nothing grows. The one change is a slower start to the same easy long run.
+        var held = Plan(evidence).Proposal.ShouldNotBeNull();
+        held.Edits.ShouldHaveSingleItem().After.Title.ShouldBe("Long run with a patient start");
+        held.WeekKmAfter.ShouldBe(held.WeekKmBefore);
     }
 
     [Fact]

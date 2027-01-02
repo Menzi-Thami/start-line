@@ -13,6 +13,33 @@ public static class WeeklySpeed
         session.Type is SessionType.Intervals or SessionType.Tempo or SessionType.CruiseIntervals or SessionType.Fartlek
         && !session.IsTimeTrial && WeeklyOperations.WorkMinutes(session) >= 8;
 
+    /// <summary>
+    /// The same workout made more doable: no work step longer or quicker, no rest shorter or quicker, no more reps and no
+    /// higher effort. The distance may only move between the easy steps.
+    /// </summary>
+    public static bool IsEasier(PrivateSession before, PrivateSession after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        static bool Work(PrivateStep step) => step.Zone is PaceZone.Tempo or PaceZone.Interval or PaceZone.Race;
+        // How long a rest lasts. By feel over a distance there is no telling, so then it has to stay as written.
+        static double? Rest(PrivateStep s) => s.DurationSeconds ?? s.DistanceKm * (s.FastestSecondsPerKm + s.SlowestSecondsPerKm) / 2;
+        static bool Steps(IReadOnlyList<PrivateStep> was, IReadOnlyList<PrivateStep> now, bool inSet = false) => was.Count == now.Count && was.Zip(now).All(pair =>
+        {
+            var (old, step) = pair;
+            if (old.Kind != step.Kind || old.Zone != step.Zone || step.Times > old.Times || !Steps(old.Steps, step.Steps, inSet: true)) return false;
+            if (old.Kind == StepKind.Repeat) return true;
+            // A missing pace is running by feel, which can't be compared.
+            if (old.FastestSecondsPerKm is null != step.FastestSecondsPerKm is null || old.SlowestSecondsPerKm is null != step.SlowestSecondsPerKm is null
+                || step.FastestSecondsPerKm < old.FastestSecondsPerKm || step.SlowestSecondsPerKm < old.SlowestSecondsPerKm) return false;
+            if (Work(old)) return old.DistanceKm == step.DistanceKm && old.DurationSeconds == step.DurationSeconds;
+            return !inSet && old.Kind != StepKind.Recover || Rest(step) is { } rest && Rest(old) is { } before && rest >= before - 0.01
+                || old.DistanceKm == step.DistanceKm && old.DurationSeconds == step.DurationSeconds;
+        });
+        return before.Type == after.Type && before.Zone == after.Zone && before.IsTimeTrial == after.IsTimeTrial && after.TargetRpe <= before.TargetRpe
+            && Steps(before.Steps, after.Steps) && after.DistanceKm <= before.DistanceKm + 0.001;
+    }
+
     public static PrivateSession Build(PrivateSession session, IReadOnlyList<PrivatePace> paces, SpeedWorkout workout)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -321,12 +348,13 @@ public static class WeeklyProposalRules
                 && (noIncrease || runEdits != 1))
                 throw new DomainException("More reps or shorter rests need a recovered week without other changes.");
             if (WeeklySpeed.Eligible(now) && now.DistanceKm == edit.After.DistanceKm
-                && !edit.After.IsTimeTrial && (noIncrease || runEdits != 1))
+                && !edit.After.IsTimeTrial && (noIncrease || runEdits != 1) && !WeeklySpeed.IsEasier(now, edit.After))
                 throw new DomainException("Speed changes need a recovered week without other edits.");
             var grew = edit.After.DistanceKm - now.DistanceKm;
             var harder = WeeklyOperations.WorkMinutes(edit.After) - WeeklyOperations.WorkMinutes(now);
             if (grew > 0.01 && harder > 0.5) throw new DomainException("A run can't get longer and harder in the same week.");
-            if (noIncrease && (grew > 0.01 || harder > 0.5)) throw new DomainException("Nothing can increase this week.");
+            // The same work run slower takes a little longer, which isn't more of it.
+            if (noIncrease && (grew > 0.01 || harder > 0.5 && !WeeklySpeed.IsEasier(now, edit.After))) throw new DomainException("Nothing can increase this week.");
             if (WeeklyAssessments.IsLong(now.Type) && grew > Math.Max(WeeklyOperations.LongRunStepKm, WeeklyOperations.LongRunStepShare * now.DistanceKm) + 0.01)
                 throw new DomainException("A long run grows by 2 km or 10% at most.");
             if (grew > 0.01 && (limits.LongestRecentKm is not { } longest || edit.After.DistanceKm > Math.Max(now.DistanceKm, longest + WeeklyOperations.LongRunStepKm) + 0.01

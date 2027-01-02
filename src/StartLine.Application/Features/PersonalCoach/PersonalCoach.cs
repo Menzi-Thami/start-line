@@ -318,6 +318,7 @@ internal sealed partial class PersonalCoachRunner(
         if (PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery && focus is null)
             notes.Add("Protect this recovery week before building again.");
         notes.AddRange(GymAdaptation.Overruns(evidence, read.Gym));
+        if (TrainingBlock.Outlook(evidence) is { } ahead) notes.Add(ahead);
         // Only what moving or lightening the leg day can't settle still needs the runner's own judgement.
         var settled = evidence with { Plan = GymAdaptation.Applied(evidence.Plan, GymAdaptation.Suggest(evidence, assessment)) };
         foreach (var run in settled.Plan.Sessions.Where(s => s.Date > today && s.Date >= forWeek && s.Date < forWeek.AddDays(7)

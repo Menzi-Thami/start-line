@@ -263,6 +263,7 @@ public static class PrivateWeekFocus
         if (days < WeeklyProposalRules.TaperDays) return PrivatePhase.Taper;
         if (evidence.PlannedCutback || assessment.Recovery.Status is RecoveryState.Strained or RecoveryState.Stop)
             return PrivatePhase.Recovery;
+        if (TrainingBlock.LighterWeekDue(evidence)) return PrivatePhase.Recovery;
         // Three successive increases in actual completed distance earn a consolidation week.
         var weeks = Enumerable.Range(1, 3).Select(i => evidence.Reviews.Where(r => r.WeekStart == evidence.ForWeek.AddDays(-7 * i)).ToList()).ToList();
         return weeks.All(w => w.Count == 1 && w[0].Verdict == PersonalVerdict.Progress && w[0].Signals.DoneKm > 0)

@@ -30,7 +30,8 @@ public static class WeeklyPlanner
             || assessment.Endurance.Status is EnduranceStatus.Unknown or EnduranceStatus.Fading
             || PrivateWeekFocus.Phase(evidence, assessment) != PrivatePhase.Build
             || PrivateWeekFocus.Limiter(evidence, assessment) is TrainingLimiter.Threshold or TrainingLimiter.Speed or TrainingLimiter.Mixed
-            || Eligible(evidence).Any(s => PrivateWeekFocus.Conflict(evidence, s));
+            || Eligible(evidence).Any(s => PrivateWeekFocus.Conflict(evidence, s))
+            || TrainingBlock.JumpFactor(evidence) is not null;
         return new ProposalLimits(assessment.Endurance.RecentWeeklyKm, assessment.Endurance.LongestRecentKm, noIncrease, raceDate);
     }
 
@@ -78,8 +79,20 @@ public static class WeeklyPlanner
         }
         else if (consolidation)
         {
-            const string reason = "Distance rose across three completed weeks. Shorten easy and long runs for recovery.";
+            var reason = TrainingBlock.LighterWeekDue(evidence)
+                ? "You've built for three weeks and no lighter week is written. Shorter easy and long runs now let it sink in."
+                : "Distance rose across three completed weeks. Shorten easy and long runs for recovery.";
             var lighter = PrescriptionRevision.Apply(evidence.Plan, new CoachChange(CoachChangeKind.LighterWeek, evidence.ForWeek, PersonalCoach.LightestWeek), evidence.Today, evidence.ProtectedDates);
+            foreach (var session in week)
+                if (lighter.Sessions.Single(s => s.Id == session.Id) is var shorter && !PrescriptionRevision.Same(session, shorter))
+                    edits.Add(new SessionEdit(session.Id, session, shorter, reason));
+            rationale.Add(reason);
+        }
+        else if (TrainingBlock.JumpFactor(evidence) is { } keep)
+        {
+            var reason = string.Create(CultureInfo.InvariantCulture,
+                $"Next week is written at {WeekKm(evidence.Plan, evidence.ForWeek):0} km and your biggest of the last four was {TrainingBlock.Recent(evidence)!.Max():0} km. Shorter easy and long runs make the step smaller.");
+            var lighter = PrescriptionRevision.Apply(evidence.Plan, new CoachChange(CoachChangeKind.LighterWeek, evidence.ForWeek, keep), evidence.Today, evidence.ProtectedDates);
             foreach (var session in week)
                 if (lighter.Sessions.Single(s => s.Id == session.Id) is var shorter && !PrescriptionRevision.Same(session, shorter))
                     edits.Add(new SessionEdit(session.Id, session, shorter, reason));

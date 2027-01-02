@@ -406,6 +406,51 @@ public class PersonalCoachTests
         review.Change.Kind.ShouldBe(CoachChangeKind.None);
     }
 
+    /// <summary>The run with the watch paused for a while each time it reaches one of these distances.</summary>
+    private static PersonalRun Paused(PersonalRun run, double seconds, params double[] atKm) => run with
+    {
+        Samples = [.. run.Samples.Select(s => s with { Elapsed = s.Elapsed + TimeSpan.FromSeconds(seconds * atKm.Count(km => s.DistanceMetres > km * 1000)) })],
+    };
+
+    private static SessionOutcome ThresholdOf(PersonalRun run, out PersonalWeekReview review)
+    {
+        var week = AsPlanned().ToArray();
+        week[0] = run;
+        review = Review(Plan(), week, recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+        return review.Sessions.Single(s => s.Date == run.Date);
+    }
+
+    [Theory]
+    [InlineData(120, 3.6, 5.5)] // the recoveries taken standing, with the watch paused
+    [InlineData(40, 2.8, 4.7, 6.6)] // traffic lights in the middle of each rep
+    [InlineData(200, 1.0)] // a stop in the warm-up
+    public void A_paused_watch_does_not_hide_work_run_at_pace(double seconds, params double[] atKm)
+    {
+        var done = QualityDone(Week.AddDays(1));
+        var unpaused = ThresholdOf(done, out _).WorkMinutesAtPace.ShouldNotBeNull();
+        var threshold = ThresholdOf(Paused(done, seconds, atKm), out var review);
+
+        threshold.WorkMinutesAtPace.ShouldNotBeNull().ShouldBe(unpaused, 1);
+        review.Wins.ShouldContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Work_broken_up_by_long_pauses_is_not_held_at_pace()
+    {
+        var threshold = ThresholdOf(Paused(QualityDone(Week.AddDays(1)), 200, 2.8, 4.7, 6.6), out var review);
+
+        threshold.WorkMinutesAtPace.ShouldBeNull();
+        review.Wins.ShouldNotContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+        review.Flags.ShouldNotContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_slow_session_is_still_slow_with_a_pause_in_it()
+    {
+        ThresholdOf(Paused(Run(Week.AddDays(1), 100, (9, 380, 160)), 45, 4), out var review).WorkMinutesAtPace.ShouldBe(0);
+        review.EaseSignals.Count.ShouldBe(2);
+    }
+
     [Fact]
     public void A_fully_sampled_slow_run_cannot_stand_in_for_an_untraced_run_on_the_same_day()
     {

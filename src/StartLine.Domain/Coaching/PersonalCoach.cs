@@ -204,6 +204,9 @@ public static class PersonalCoach
     public const int MaximumPaceSampleGapSeconds = 10;
     public const int MaximumPaceEndpointMetres = 20;
 
+    /// <summary>A paused watch may rest this share of the work, on top of the planned recoveries, before the work no longer counts as one.</summary>
+    public const double PausedWorkShare = 0.10;
+
     /// <summary>Seconds per km quicker for work paces after repeated on-pace quality work.</summary>
     public const int ProgressPaceStep = 3;
 
@@ -276,7 +279,8 @@ public static class PersonalCoach
 
                 // A complete stream is needed: warm-up and cool-down samples cannot stand in for missing work.
                 // This checks coverage, not rep alignment. Summary distance still counts for completion.
-                if (runs.All(HasCompletePaceTrace) && observed >= wanted)
+                if (runs.All(HasCompletePaceTrace) && observed >= wanted
+                    && runs.Sum(PausedSeconds) <= RecoverySeconds(session.Steps) + PausedWorkShare * wanted)
                 {
                     workAtPace = held / 60;
                     // A time trial is a measurement: a slow one is a result, not a session gone wrong.
@@ -532,6 +536,23 @@ public static class PersonalCoach
         }
     }
 
+    private static double RecoverySeconds(IReadOnlyList<PrivateStep> steps) => steps.Sum(step => step.Kind switch
+    {
+        StepKind.Repeat => step.Times * RecoverySeconds(step.Steps),
+        StepKind.Recover => step.DurationSeconds ?? step.DistanceKm * step.SlowestSecondsPerKm ?? 0,
+        _ => 0,
+    });
+
+    /// <summary>The watch was paused between these two samples: time passed and the distance hardly moved. Missing running isn't a pause.</summary>
+    internal static bool IsPaused(ActivitySample from, ActivitySample to)
+    {
+        var (seconds, metres) = ((to.Elapsed - from.Elapsed).TotalSeconds, to.DistanceMetres - from.DistanceMetres);
+        return seconds > MaximumPaceSampleGapSeconds && metres >= 0 && WorkoutExecution.IsPause(metres, seconds);
+    }
+
+    private static double PausedSeconds(PersonalRun run) =>
+        run.Samples.Zip(run.Samples.Skip(1)).Where(p => IsPaused(p.First, p.Second)).Sum(p => (p.Second.Elapsed - p.First.Elapsed).TotalSeconds);
+
     /// <summary>Share of the moving time with heart rate above the cap, over the runs' samples.</summary>
     public static double? ShareAbove(IEnumerable<PersonalRun> runs, int cap)
     {
@@ -569,7 +590,7 @@ public static class PersonalCoach
         for (var i = 1; i < samples.Count; i++)
         {
             var step = (samples[i].Elapsed - samples[i - 1].Elapsed).TotalSeconds;
-            if (step is <= 0 or > MaximumPaceSampleGapSeconds
+            if (step <= 0 || step > MaximumPaceSampleGapSeconds && !IsPaused(samples[i - 1], samples[i])
                 || !double.IsFinite(samples[i].DistanceMetres)
                 || samples[i].DistanceMetres < samples[i - 1].DistanceMetres) return false;
         }
@@ -585,7 +606,8 @@ public static class PersonalCoach
         for (var i = 0; i < samples.Count - 1; i++)
         {
             if (j < i) j = i;
-            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < 30) j++;
+            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < 30
+                && !IsPaused(samples[j], samples[j + 1])) j++; // a pause isn't slow running
             var seconds = (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds;
             var metres = samples[j].DistanceMetres - samples[i].DistanceMetres;
             var step = (samples[i + 1].Elapsed - samples[i].Elapsed).TotalSeconds;

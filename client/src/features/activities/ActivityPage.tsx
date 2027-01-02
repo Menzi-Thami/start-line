@@ -1,3 +1,6 @@
+import type { CurrentPlan } from '../account/useCurrentPlan'
+import { RunOutlook } from './RunOutlook'
+import { trialKm } from './session-review'
 import { detectedLine } from './detected-run'
 import { WorkoutStages } from './WorkoutStages'
 import { PaceProfile } from './PaceProfile'
@@ -20,6 +23,7 @@ const FORMAT_LABEL = { Fit: 'a FIT file', Gpx: 'a GPX file', Tcx: 'a TCX file' }
 type LoadState = { kind: 'loading' } | { kind: 'ready'; activity: Activity; checkedAt: number } | { kind: 'error'; message: string }
 
 interface Props {
+  currentPlan?: CurrentPlan | null
   id: string
   /** The run as the upload returned it, so a fresh upload opens without a second request. */
   initial?: Activity
@@ -45,7 +49,7 @@ export function ActivityPage(props: Props) {
   return <ActivityPageForRunner key={`${owner}:${props.id}`} {...props} initial={owner === initialOwner ? props.initial : undefined} />
 }
 
-function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDeleted, onOpenAccount, onOpenPlanDay }: Props) {
+function ActivityPageForRunner({ currentPlan, id, initial, units, onBack, backLabel, onDeleted, onOpenAccount, onOpenPlanDay }: Props) {
   const auth = useAuth()
   const { analysis, failed, reload } = useRunAnalysis(id)
   const [state, setState] = useState<LoadState>(() => (initial?.id === id ? { kind: 'ready', activity: initial, checkedAt: Date.now() } : { kind: 'loading' }))
@@ -135,6 +139,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
   const execution = run.source.kind === 'Strava' && (!run.source.cachedUntil || !Number.isFinite(Date.parse(run.source.cachedUntil))) ? null : run.workoutExecution
   const assessment = run.source.kind === 'Strava' && (!run.source.cachedUntil || !Number.isFinite(Date.parse(run.source.cachedUntil))) ? null : run.sessionAssessment
   const title = run.plan?.title.replace(/^\d+(?:[.,]\d+)?\s*km\s*\|\s*/i, '').replace(/\s+at\s+\d+:\d{2}\s*[-–]\s*\d+:\d{2}\/km$/i, '') || KIND_LABEL[run.kind]
+  const trial = trialKm(run)
   const halves = run.splits.length > 0 ? halvesSummary(run.halves, units) : ''
 
   return (
@@ -147,7 +152,7 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
         {title}
       </h2>
       <RunSummaryHero run={run} units={units} />
-      {run.detected && run.kind !== 'Other' && <p className="field-help">{detectedLine(run.detected, units)}</p>}
+      {!trial && run.detected && run.kind !== 'Other' && <p className="field-help">{detectedLine(run.detected, units)}</p>}
       {run.source.kind === 'Strava' ? (
         <>
         <p className="activity-source">
@@ -168,11 +173,12 @@ function ActivityPageForRunner({ id, initial, units, onBack, backLabel, onDelete
           {run.source.addedAt ? ` · ${formatShortDay(run.source.addedAt)}` : ''}
         </p>
       )}
-      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment }} units={units} analysis={assessment === null ? null : analysis} analysisFailed={assessment !== null && failed} onReadAgain={reload} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
+      <PlanExecutionCard run={{ ...run, sessionAssessment: assessment, workoutExecution: execution }} units={units} analysis={assessment === null ? null : analysis} analysisFailed={assessment !== null && failed} onReadAgain={reload} onOpenPlanDay={onOpenPlanDay} onOpenAccount={onOpenAccount} />
+      {currentPlan && run.kind !== 'Other' && <RunOutlook key={currentPlan.id} plan={currentPlan} run={run} units={units} />}
       {run.splits.length > 0 ? <details className="run-more">
         <summary>Splits and pace</summary>
         <PaceSplitsVisual splits={run.splits} units={units} />
-        <p className="field-help">{halves} {run.plan?.sessionType === 'Race' ? 'Pace uses moving time.' : 'Splits show the pace you recorded, not whether each rep was done.'}</p>
+        <p className="field-help">{trial ? 'These splits include the whole session. Kilometre boundaries may differ from your trial laps.' : halves} {trial ? null : run.plan?.sessionType === 'Race' ? 'Pace uses moving time.' : 'Splits show the pace you recorded, not whether each rep was done.'}</p>
         <PaceProfile splits={run.splits} plan={run.plan} units={units} showTarget={false} />
       </details> : null}
       {run.heartRate && <details className="run-more">

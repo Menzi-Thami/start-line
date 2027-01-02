@@ -91,8 +91,7 @@ public static class RepAnalysis
         for (var i = 0; i < samples.Count - 1; i++)
         {
             if (j < i) j = i;
-            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < 10
-                && !PersonalCoach.IsPaused(samples[j], samples[j + 1])) j++;
+            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < 10) j++;
             var seconds = (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds;
             var metres = samples[j].DistanceMetres - samples[i].DistanceMetres;
             var fast = seconds > 0 && double.IsFinite(metres) && metres > 0 && 1000 * seconds / metres <= slowest + PaceSlack;

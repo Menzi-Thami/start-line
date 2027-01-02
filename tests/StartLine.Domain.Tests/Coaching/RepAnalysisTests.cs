@@ -56,33 +56,6 @@ public class RepAnalysisTests
     }
 
     [Fact]
-    public void Recoveries_stood_out_on_a_paused_watch_read_like_jogged_ones()
-    {
-        var jogged = Trace(290, 291, 289, 290, 292, 290);
-        var start = jogged[0].Elapsed;
-        // Each 120-second jog becomes a 120-second pause: the time passes and the distance stays where the rep ended.
-        List<ActivitySample> paused = [];
-        double skipped = 0;
-        for (var i = 0; i < jogged.Count; i++)
-        {
-            var t = (jogged[i].Elapsed - start).TotalSeconds - 720;
-            if (t is > 0 and < 1800 && t % 300 > 180)
-            {
-                skipped += jogged[i].DistanceMetres - jogged[i - 1].DistanceMetres;
-                continue;
-            }
-
-            if (i > 0 && t is > 0 and <= 1800 && t % 300 == 0) skipped += jogged[i].DistanceMetres - jogged[i - 1].DistanceMetres;
-            paused.Add(jogged[i] with { DistanceMetres = jogged[i].DistanceMetres - skipped });
-        }
-
-        var read = RepAnalysis.Read(paused, SixByThree).ShouldNotBeNull();
-        read.Found.ShouldBe(6);
-        read.Repeatable.ShouldBeTrue();
-        read.RecoverySeconds.ShouldNotBeNull().ShouldBeInRange(115, 130);
-    }
-
-    [Fact]
     public void Fading_reps_are_not_repeatable()
     {
         var read = RepAnalysis.Read(Trace(288, 290, 293, 296, 299, 302), SixByThree).ShouldNotBeNull();

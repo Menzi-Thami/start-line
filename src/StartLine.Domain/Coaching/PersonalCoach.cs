@@ -203,9 +203,10 @@ public static class PersonalCoach
     public const int MinimumWorkStepSeconds = 45;
     public const int MaximumPaceSampleGapSeconds = 10;
     public const int MaximumPaceEndpointMetres = 20;
+    private const int PaceWindowSeconds = 30;
 
-    /// <summary>A paused watch may rest this share of the work, on top of the planned recoveries, before the work no longer counts as one.</summary>
-    public const double PausedWorkShare = 0.10;
+    /// <summary>With a paused watch, rest inside the work may go over what was planned by this share of the work.</summary>
+    public const double ExtraRestShare = 0.10;
 
     /// <summary>Seconds per km quicker for work paces after repeated on-pace quality work.</summary>
     public const int ProgressPaceStep = 3;
@@ -279,12 +280,11 @@ public static class PersonalCoach
 
                 // A complete stream is needed: warm-up and cool-down samples cannot stand in for missing work.
                 // This checks coverage, not rep alignment. Summary distance still counts for completion.
-                if (runs.All(HasCompletePaceTrace) && observed >= wanted
-                    && runs.Sum(PausedSeconds) <= RecoverySeconds(session.Steps) + PausedWorkShare * wanted)
+                if (runs.All(HasCompletePaceTrace) && observed >= wanted && PausesSettled(runs, session.Steps, slowest, held, wanted))
                 {
                     workAtPace = held / 60;
-                    // A time trial is a measurement: a slow one is a result, not a session gone wrong.
-                    if (held < WorkShareFailed * wanted && !session.IsTimeTrial)
+                    // A time trial or a race on the way is a measurement: a slow one is a result, not a session gone wrong.
+                    if (held < WorkShareFailed * wanted && !session.IsTimeTrial && session.Event != true)
                     {
                         qualityFailed++;
                         flags.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: {held / 60:0} of {wanted / 60:0} min at work pace ({Clock(slowest)}/km or faster)."));
@@ -292,8 +292,9 @@ public static class PersonalCoach
                     else if (held >= WorkShareHeld * wanted)
                         wins.Add(string.Create(CultureInfo.InvariantCulture, $"{session.Title}: work pace held for {held / 60:0} of {wanted / 60:0} min."));
 
-                    // Rep by rep needs one recording: two files can't be lined up into one set of reps.
-                    if (runs.Count == 1 && RepAnalysis.Read(runs[0].Samples, session.Steps) is { } read)
+                    // Rep by rep needs one recording without pauses: two files can't be lined up into one set of reps, and a pause
+                    // can be a recovery, a traffic light or a rep that wasn't recorded.
+                    if (runs.Count == 1 && PausedSeconds(runs[0]) <= 0 && RepAnalysis.Read(runs[0].Samples, session.Steps) is { } read)
                     {
                         reps = read;
                         if (read.Repeatable)
@@ -536,12 +537,36 @@ public static class PersonalCoach
         }
     }
 
-    private static double RecoverySeconds(IReadOnlyList<PrivateStep> steps) => steps.Sum(step => step.Kind switch
+    /// <summary>
+    /// Whether a recording with pauses still says how the work went. It's only read when the answer is clear. It was held when
+    /// the rest inside it, jogged or paused, was about what was planned. It fell short when it would have even if every paused
+    /// second had been run at pace. Anything between stays unassessed.
+    /// </summary>
+    private static bool PausesSettled(List<PersonalRun> runs, IReadOnlyList<PrivateStep> steps, double slowest, double held, double wanted)
     {
-        StepKind.Repeat => step.Times * RecoverySeconds(step.Steps),
-        StepKind.Recover => step.DurationSeconds ?? step.DistanceKm * step.SlowestSecondsPerKm ?? 0,
-        _ => 0,
-    });
+        var paused = runs.Sum(PausedSeconds);
+        if (paused <= 0) return true;
+        var work = runs.Select(run => WorkAndRest(run.Samples, slowest)).ToList();
+        return held >= WorkShareHeld * wanted ? work.Sum(w => w.Resting) <= RestInside(steps) + ExtraRestShare * wanted
+            : work.Sum(w => w.Working) + paused < WorkShareFailed * wanted;
+    }
+
+    /// <summary>Seconds a session plans between its first and last work that aren't work themselves.</summary>
+    private static double RestInside(IReadOnlyList<PrivateStep> steps)
+    {
+        double rest = 0, since = 0;
+        var started = false;
+        foreach (var step in Expanded(steps))
+        {
+            if (WorkSteps([step], 1).Any()) (rest, since, started) = (rest + since, 0, true);
+            else if (started) since += step.DurationSeconds ?? step.DistanceKm * step.SlowestSecondsPerKm ?? 0;
+        }
+
+        return rest;
+    }
+
+    private static IEnumerable<PrivateStep> Expanded(IReadOnlyList<PrivateStep> steps) => steps.SelectMany(step =>
+        step.Kind == StepKind.Repeat ? Enumerable.Repeat(step.Steps, step.Times).SelectMany(Expanded) : [step]);
 
     /// <summary>The watch was paused between these two samples: time passed and the distance hardly moved. Missing running isn't a pause.</summary>
     internal static bool IsPaused(ActivitySample from, ActivitySample to)
@@ -606,7 +631,7 @@ public static class PersonalCoach
         for (var i = 0; i < samples.Count - 1; i++)
         {
             if (j < i) j = i;
-            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < 30
+            while (j < samples.Count - 1 && (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds < PaceWindowSeconds
                 && !IsPaused(samples[j], samples[j + 1])) j++; // a pause isn't slow running
             var seconds = (samples[j].Elapsed - samples[i].Elapsed).TotalSeconds;
             var metres = samples[j].DistanceMetres - samples[i].DistanceMetres;
@@ -618,6 +643,39 @@ public static class PersonalCoach
         }
 
         return (held, observed);
+    }
+
+    /// <summary>
+    /// Seconds of work, and of everything else between the first and the last of it. Looking only ahead, the last half minute
+    /// before a jog seems slow, so a second at pace over the half minute before it is work too.
+    /// </summary>
+    private static (double Working, double Resting) WorkAndRest(IReadOnlyList<ActivitySample> samples, double slowestSecondsPerKm)
+    {
+        bool AtPace(int from, int to) => samples[to].DistanceMetres - samples[from].DistanceMetres is > 0 and var metres
+            && 1000 * (samples[to].Elapsed - samples[from].Elapsed).TotalSeconds / metres <= slowestSecondsPerKm + 8;
+        double working = 0;
+        TimeSpan? first = null;
+        var last = TimeSpan.Zero;
+        var (behind, ahead) = (0, 0);
+        for (var i = 0; i < samples.Count - 1; i++)
+        {
+            if (IsPaused(samples[i], samples[i + 1]))
+            {
+                behind = i + 1;
+                continue;
+            }
+
+            while ((samples[i + 1].Elapsed - samples[behind].Elapsed).TotalSeconds > PaceWindowSeconds && behind < i) behind++;
+            ahead = Math.Max(ahead, i + 1);
+            while (ahead < samples.Count - 1 && (samples[ahead].Elapsed - samples[i].Elapsed).TotalSeconds < PaceWindowSeconds
+                && !IsPaused(samples[ahead], samples[ahead + 1])) ahead++;
+            if (!AtPace(i, ahead) && !AtPace(behind, i + 1)) continue;
+            working += (samples[i + 1].Elapsed - samples[i].Elapsed).TotalSeconds;
+            first ??= samples[i].Elapsed;
+            last = samples[i + 1].Elapsed;
+        }
+
+        return (working, first is { } from ? (last - from).TotalSeconds - working : 0);
     }
 
     /// <summary>The quickest time over <paramref name="metres"/> inside any of the runs.</summary>

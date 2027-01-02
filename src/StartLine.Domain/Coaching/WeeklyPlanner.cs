@@ -25,14 +25,21 @@ public static class WeeklyPlanner
     {
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentNullException.ThrowIfNull(assessment);
-        var raceDate = evidence.Race.Date;
-        var noIncrease = assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained or RecoveryState.Unknown
+        return new ProposalLimits(assessment.Endurance.RecentWeeklyKm, assessment.Endurance.LongestRecentKm,
+            evidence.AsWritten || HoldsBack(evidence, assessment), evidence.Race.Date);
+    }
+
+    /// <summary>The runner's own evidence doesn't support more this week, whatever the plan has written around it.</summary>
+    public static bool HoldsBack(WeeklyEvidence evidence, WeeklyAssessment assessment)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentNullException.ThrowIfNull(assessment);
+        return assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained or RecoveryState.Unknown
             || assessment.Endurance.Status is EnduranceStatus.Unknown or EnduranceStatus.Fading
             || PrivateWeekFocus.Phase(evidence, assessment) != PrivatePhase.Build
             || PrivateWeekFocus.Limiter(evidence, assessment) is TrainingLimiter.Threshold or TrainingLimiter.Speed or TrainingLimiter.Mixed
             || Eligible(evidence).Any(s => PrivateWeekFocus.Conflict(evidence, s))
             || TrainingBlock.JumpFactor(evidence) is not null;
-        return new ProposalLimits(assessment.Endurance.RecentWeeklyKm, assessment.Endurance.LongestRecentKm, noIncrease, raceDate);
     }
 
     /// <summary>Next week's proposal, or null when the plan as written is the recommendation.</summary>
@@ -181,7 +188,7 @@ public static class WeeklyPlanner
 
     /// <summary>A week that gets lighter because the build has earned it, not because anything is wrong.</summary>
     internal static bool Consolidates(WeeklyEvidence evidence, WeeklyAssessment assessment) =>
-        !evidence.PlannedCutback && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery
+        !evidence.AsWritten && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery
         && assessment.Recovery.Status == RecoveryState.Good && WeekKm(evidence.Plan, evidence.ForWeek) >= assessment.Endurance.RecentWeeklyKm;
 
     /// <summary>

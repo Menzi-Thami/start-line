@@ -27,6 +27,8 @@ public interface IApplicationDbContext
 
     DbSet<PrivatePlanImport> PrivatePlanImports { get; }
 
+    DbSet<PreparedPlan> PreparedPlans { get; }
+
     DbSet<Activity> Activities { get; }
 
     DbSet<ProviderConnection> ProviderConnections { get; }

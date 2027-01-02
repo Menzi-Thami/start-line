@@ -1,3 +1,4 @@
+import { sessionReview, trialKm, trialReview } from '../session-review'
 import { useState } from 'react'
 import { Runner } from '../../shared/Runner'
 import { formatDate, formatDistance, formatDuration, formatPace, type Units } from '../../../lib/format'
@@ -45,14 +46,25 @@ export function PlanExecutionCard({ run, units, analysis = null, analysisFailed 
   onOpenAccount?: () => void
 }) {
   const race = run.plan?.sessionType === 'Race' && run.plan.plannedKm > 0
+  const km = trialKm(run)
+  const trial = km && run.kind !== 'Other' ? trialReview(run, km, units) : null
+  const lines = race || trial || run.kind === 'Other' ? [] : sessionReview(run, units, analysis)
   return (
     <>
-    {race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onReadAgain} />
+    {trial ? <section className="ra-card" aria-label="Time trial review">
+      <h3>{trial.result}</h3>
+      {trial.evidence.map(line => <p key={line}>{line}</p>)}
+      <p><strong>Next step</strong> · {trial.action}</p>
+    </section> : race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onReadAgain} />
       : <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />}
+    {lines.length > 0 && <section className="ra-card" aria-label="Workout review">
+      <h3>Workout review</h3>
+      {lines.map(line => <p key={line}>{line}</p>)}
+    </section>}
     {analysis && <FullAnalysis run={run} analysis={analysis} units={units} />}
     {analysisFailed && <AnalysisUnavailable onRetry={onReadAgain} />}
     {run.plan && !race && <section className="ra-card ra-plan" aria-labelledby="ra-plan-title">
-      <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">Plan vs actual</h3></div>
+      <div className="ra-heading"><span className="ra-heading-icon" aria-hidden="true">◎</span><h3 id="ra-plan-title">{trial ? 'Whole session vs plan' : 'Plan vs actual'}</h3></div>
       <div className="ra-plan-grid">
         <dl>
           <div><dt>Prescribed</dt><dd>{plannedLine(run.plan, units)}</dd></div>

@@ -92,6 +92,7 @@ public static class SessionAdjuster
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(checkIns);
+        if (plan.Weeks.Any(w => w.Sessions.Any(s => s.IsEvent && s.Date == request.Date))) throw new DomainException(PlannedSession.EventStays);
         var week = plan.Weeks.FirstOrDefault(w => w.Sessions.Any(s => s.Date == request.Date && Changeable(s)))
             ?? throw new DomainException("Choose one of your runs from today to the next two weeks.");
         var session = week.Sessions.First(s => s.Date == request.Date && Changeable(s));
@@ -113,7 +114,7 @@ public static class SessionAdjuster
         };
     }
 
-    private static bool Changeable(PlannedSession s) => SessionCheckIn.IsCheckable(s.Type);
+    private static bool Changeable(PlannedSession s) => SessionCheckIn.IsCheckable(s.Type) && !s.IsEvent;
 
     private static SessionAdjustmentProposal Distance(TrainingPlan plan, PlanWeek week, PlannedSession session, DateOnly today, double? asked,
         IReadOnlyList<SessionCheckIn> checkIns, double weekKm, double writtenWeekKm, double writtenKm)

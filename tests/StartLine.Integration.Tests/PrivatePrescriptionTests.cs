@@ -68,6 +68,64 @@ public class PrivatePrescriptionTests
         client.PostAsJsonAsync(Url($"{Imports}/{preview.GetProperty("importId").GetGuid()}/activate"), new { token = preview.GetProperty("token").GetString(), consentToReplace = consent });
     private static async Task<Guid> Active(HttpClient client, JsonElement preview) => (await Json(await Activate(client, preview))).GetProperty("planId").GetGuid();
 
+    [Fact]
+    public async Task A_runner_can_open_a_plan_later_put_it_on_their_own_days_and_accept_what_they_saw()
+    {
+        await using var factory = new StartLineApiFactory();
+        var client = await Runner(factory);
+        var payload = Payload();
+        payload["chooseDays"] = true;
+        // Made three days ago, with a run that has gone by.
+        payload["baseline"]!["planFrom"] = "2026-10-05"; payload["baseline"]!["startOn"] = "2026-10-05";
+        var gone = payload["prescription"]!["sessions"]!.AsArray().First(s => s!["type"]!.GetValue<string>() == "Easy")!.DeepClone();
+        gone["id"] = Guid.NewGuid(); gone["date"] = "2026-10-06";
+        payload["prescription"]!["sessions"]!.AsArray().Add(gone);
+
+        var first = await Preview(client, payload);
+        first.GetProperty("plan").GetProperty("startDate").GetString().ShouldBe("2026-10-08");
+        first.GetProperty("days").GetProperty("longRunDay").GetString().ShouldBe("Sunday");
+
+        payload["days"] = JsonSerializer.SerializeToNode(new { runDays = new[] { "Monday", "Wednesday", "Saturday" }, longRunDay = "Saturday" });
+        var preview = await Preview(client, payload);
+        preview.GetProperty("days").GetProperty("longRunDay").GetString().ShouldBe("Saturday");
+        var plan = await Json(await client.GetAsync(Url($"{Plans}/{await Active(client, preview)}")));
+        var runs = plan.GetProperty("plan").GetProperty("weeks").EnumerateArray().SelectMany(w => w.GetProperty("sessions").EnumerateArray())
+            .Where(s => s.GetProperty("type").GetString() != "Strength").Select(s => (Date: DateOnly.Parse(s.GetProperty("date").GetString()!, System.Globalization.CultureInfo.InvariantCulture), Type: s.GetProperty("type").GetString())).ToList();
+        var full = runs.Where(r => r.Date >= new DateOnly(2026, 10, 12) && r.Date < new DateOnly(2026, 11, 2)).ToList();
+        full.Count.ShouldBe(9);
+        full.Where(r => r.Type == "LongRun").ShouldAllBe(r => r.Date.DayOfWeek == DayOfWeek.Saturday);
+        full.Where(r => r.Type == "Easy").ShouldAllBe(r => r.Date.DayOfWeek == DayOfWeek.Monday || r.Date.DayOfWeek == DayOfWeek.Wednesday);
+        runs.Single(r => r.Type == "Race").Date.ShouldBe(new DateOnly(2026, 11, 7));
+    }
+
+    [Fact]
+    public async Task Days_are_only_chosen_when_the_plan_allows_it_and_bad_choices_or_files_are_refused()
+    {
+        await using var factory = new StartLineApiFactory();
+        var client = await Runner(factory);
+        async Task<string> Refused(JsonObject payload)
+        {
+            var response = await client.PostAsJsonAsync(Url(Imports + "/preview"), payload);
+            ((int)response.StatusCode).ShouldBeInRange(400, 422);
+            return await response.Content.ReadAsStringAsync();
+        }
+        JsonObject With(bool choose, string longDay, params string[] days)
+        {
+            var payload = Payload();
+            if (choose) payload["chooseDays"] = true;
+            payload["days"] = JsonSerializer.SerializeToNode(new { runDays = days, longRunDay = longDay });
+            return payload;
+        }
+        (await Refused(With(false, "Sunday", "Tuesday", "Thursday", "Sunday"))).ShouldContain("days are fixed");
+        (await Refused(With(true, "Sunday", "Tuesday", "Sunday"))).ShouldContain("at least 3 running days");
+        (await Refused(With(true, "Friday", "Tuesday", "Thursday", "Sunday"))).ShouldContain("one of your running days");
+        var broken = With(true, "Sunday", "Tuesday", "Thursday", "Sunday");
+        broken["prescription"]!["sessions"]!.AsArray()[0]!["steps"] = null;
+        await Refused(broken);
+        var stale = Payload(); stale["baseline"]!["planFrom"] = "2026-10-05";
+        await Refused(stale);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

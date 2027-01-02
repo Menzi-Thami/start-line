@@ -26,6 +26,11 @@ describe('session-specific workout evidence', () => {
     expect(screen.getByText(/not confirmed repetitions/)).toBeVisible()
   })
 
+  it('says a time trial is timed wherever it was run', () => {
+    render(<WorkoutStages units="km" trial execution={{ stages: [effort(1, 300)] }} />)
+    expect(screen.getByText(/timed over its quickest stretch, wherever you ran it/)).toBeInTheDocument()
+  })
+
   it('shows window coverage honestly without treating coverage as rep completion', () => {
     render(<WorkoutStages units="km" execution={{ stages: [effort(1, 300), effort(2, 300, .5), { ...effort(3, 300, 0), paceSecondsPerKm: null }] }} />)
     expect(screen.getByRole('img', { name: 'Recording covers this window' })).toBeInTheDocument()

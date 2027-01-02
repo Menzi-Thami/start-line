@@ -186,7 +186,7 @@ function ActivityPageForRunner({ currentPlan, id, initial, units, onBack, backLa
         <HeartRateSection heartRate={run.heartRate} onOpenAccount={onOpenAccount} />
       </details>}
       {execution && run.plan?.sessionType !== 'Race' && <>
-        <WorkoutStages execution={execution} assessment={assessment} units={units} />
+        <WorkoutStages execution={execution} assessment={assessment} units={units} trial={trial != null} />
         <p className="field-help">A guide from your recording: your check-in is what counts.</p>
       </>}
       {run.bestEfforts.length > 0 && <BestEfforts efforts={run.bestEfforts} units={units} />}

@@ -40,6 +40,37 @@ public sealed class PlannedTimeTrialTests
         observed.Training.Advice.ShouldBe("KeepSteady");
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_slow_trial_is_a_result_not_a_missed_pace(bool planned, bool missed)
+    {
+        static SessionStep Part(double km, double pace) => new(StepKind.Run, DistanceKm: km,
+            Pace: new(Pace.FromSecondsPerKilometre(pace), Pace.FromSecondsPerKilometre(pace + 10)));
+        var session = new PlannedSessionMatch("Plan", SessionType.Tempo, "5 km time trial", 7.5, null, null, Shape: WorkShape.ByEffort,
+            EasyFastestPaceSecondsPerKm: 410, EasySlowestPaceSecondsPerKm: 420)
+        { Steps = [Part(1.5, 410), Part(5, 270), Part(1, 410)] };
+        Activity Slow(int daysAgo) => Activity.Record(Guid.NewGuid(), WarmedUp(320).Build(), Today.AddDays(-daysAgo), [session], ActivityOrigin.Upload);
+
+        IReadOnlyList<PlannedTimeTrial> trials = planned ? [Trial, Trial with { PlannedOn = Today.AddDays(-8), Date = Today.AddDays(-8) }] : [];
+        var training = PrivateObservedTraining.Assess(42.195, Today, Now, [Slow(1), Slow(8)], [], [], [], trials: trials).Training with
+        { CompleteWeeks = 4, TypicalWeeklyKm = 50, LongestRunKm = 28 };
+        var slowerThanTheGoal = new PrivateTrainingOutlook("Estimate", GoalVerdict.AtRisk, 13200, 14000, 15500, 14800, "Moderate", 2, Today, "", []);
+        PrivateObservedTraining.WithContext(slowerThanTheGoal, training, 42.195).ReviewSlowerGoal.ShouldBe(missed);
+    }
+
+    [Theory]
+    [InlineData(300, 0)] // a pick-up and a wait on the start line
+    [InlineData(0, 500)] // a short fast bit after it
+    public void A_distance_without_a_kept_result_is_not_mixed_up_with_what_was_run_next_to_it(double before, double after)
+    {
+        var builder = new RunBuilder().Run(2000, 420);
+        if (before > 0) builder = builder.Run(before, 290).Stand(30);
+        builder = builder.Run(8000, 300);
+        if (after > 0) builder = builder.Run(50, 600).Run(after, 300);
+        Assess([Run(builder.Run(1200, 430))], trial: Trial with { Km = 8 }).Results.ShouldHaveSingleItem().ElapsedSeconds.ShouldBeInRange(2390, 2410);
+    }
+
     [Fact]
     public void Stopping_the_run_does_not_stop_the_clock()
     {

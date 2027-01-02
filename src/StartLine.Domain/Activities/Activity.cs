@@ -87,6 +87,9 @@ public sealed class Activity
     /// <summary>Stream-derived summary; synced evidence expires and is deleted with its activity.</summary>
     public WorkoutExecution? WorkoutExecution { get; private set; }
 
+    /// <summary>The parts of the workout as the runner is shown them, with a planned time trial timed where it was run.</summary>
+    public WorkoutExecution? MeasuredWorkout() => Domain.Activities.WorkoutExecution.WithTrial(this)?.Execution ?? WorkoutExecution;
+
     /// <summary>
     /// Where the speed changed, from the recording. Null for runs imported before it was kept: a synced run gains it when its
     /// copy is next fetched, an upload only when it's uploaded again.

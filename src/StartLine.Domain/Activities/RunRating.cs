@@ -87,7 +87,7 @@ public sealed record RunRating(RunRatingLevel Level, IReadOnlyList<RunCheck> Che
         if (compared.Count == 0 || assessment.Stages.Any(s => s.Purpose == StagePurpose.Work && !compared.Contains(s))) return null;
 
         // Beating the target is the point of a time trial, not a mistake.
-        var trial = planned.Title.Contains("time trial", StringComparison.OrdinalIgnoreCase);
+        var trial = planned.IsTimeTrial;
         var good = compared.Count(s => s.Observation == StageObservation.WithinGuide || trial && s.Observation == StageObservation.FasterThanGuide);
         return new(RunCheckKind.Pace, good == compared.Count ? RunCheckResult.Good : RunCheckResult.Watch,
             assessment.ObservedPaceSecondsPerKm, assessment.GuideFastestSecondsPerKm, assessment.GuideSlowestSecondsPerKm, compared.Count, good);

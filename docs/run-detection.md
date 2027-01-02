@@ -10,6 +10,13 @@ Runners never have to mark a run as a race, a tempo or intervals. Taperday reads
    Tempo, Intervals, TimeTrial, or Unclear. "Hard" means hard for this runner, so it needs at least three other runs.
    Nothing about the type is stored.
 
+A few short walks in a hard effort don't make it intervals. A run that reads as intervals is read again with its faster stretches
+joined where only a slower bit of up to 40 seconds came between them, no more than a tenth of the running on either side. Its time
+and distance stay in.
+When most of the stretches have another of their own length (repeats, ladders, mixed sets) they were repetitions, and nothing is
+joined (`PaceBlocks.JoinBriefBreaks`). A rest under about 30 seconds may already be too short to show up at import. Runs already kept are read this way too. Joining only changes the
+label: a joined stretch is never race evidence, because a short jog between repeats can look the same as a walk.
+
 Strides, treadmill distances, downhill stretches and GPS jumps never count as evidence. A run imported before this was added
 has no outline: a synced run gains one the next time it is fetched; an upload stays Unclear until it is uploaded again.
 

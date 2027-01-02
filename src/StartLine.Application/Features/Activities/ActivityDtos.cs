@@ -124,7 +124,7 @@ public sealed record ActivityDto(
             HeartRateDto.From(a, runnerMaxHeartRate),
             SourceDto.From(a),
             shoe,
-            a.WorkoutExecution,
+            a.MeasuredWorkout(),
             assessment,
             RunRating.Rate(a, assessment, runnerMaxHeartRate, showHeartRate),
             PaceBlocks: a.PaceBlocks);

@@ -142,6 +142,107 @@ public sealed class RunDetectionTests
         Detect(new RunBuilder().Run(5005, 290), history).Effort.ShouldNotBeNull();
     }
 
+    /// <summary>Three short walks in a hard 5 km, unevenly spread, the way they come when it gets tough.</summary>
+    private static RunBuilder WalkedIn(double pace = 285, int walkMetres = 50, double walkPace = 620) => new RunBuilder().Run(2000, 400)
+        .Run(700, pace).Run(walkMetres, walkPace).Run(1900, pace).Run(walkMetres, walkPace).Run(1100, pace).Run(walkMetres, walkPace).Run(1150, pace).Run(1000, 430);
+
+    [Fact]
+    public void Short_walks_in_a_hard_five_kilometres_do_not_make_it_intervals()
+    {
+        var run = Record(WalkedIn());
+        run.PaceBlocks!.Count(b => b.Faster).ShouldBeGreaterThan(2);
+
+        var detected = RunDetection.Of(run, Usual());
+        detected.Type.ShouldNotBe(DetectedRunType.Intervals);
+        (detected.WorkParts, detected.Fits(SessionType.Tempo)).ShouldBe((1, true));
+        detected.WorkMetres.ShouldBeInRange(4800, 5200);
+        // The walks cost time, and its pace says so. It isn't race evidence: that takes a stretch without a break.
+        detected.WorkPaceSecondsPerKm!.Value.ShouldBeGreaterThan(286);
+        detected.Effort.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Short_stops_in_it_do_not_either(bool paused)
+    {
+        RunBuilder Stop(RunBuilder run) => paused ? run.Pause(30) : run.Stand(30);
+        var run = Stop(Stop(Stop(new RunBuilder().Run(2000, 400).Run(700, 285)).Run(1900, 285)).Run(1100, 285)).Run(1150, 285).Run(1000, 430);
+        var detected = Detect(run);
+        (detected.Type, detected.WorkParts, detected.Effort).ShouldBe((DetectedRunType.Tempo, 1, null));
+    }
+
+    [Fact]
+    public void A_stride_after_a_hard_five_kilometres_leaves_its_result_alone()
+    {
+        var effort = Detect(new RunBuilder().Run(2000, 400).Run(5000, 285).Stand(30).Run(200, 260).Run(1500, 430)).Effort.ShouldNotBeNull();
+        (effort.DistanceMetres, Math.Round(effort.Elapsed.TotalSeconds)).ShouldBe((5000, 1425));
+    }
+
+    [Theory]
+    [InlineData(6, 1000, 280, 60, 600)] // a short rest between even repeats is still a rest
+    [InlineData(8, 600, 270, 50, 700)]
+    public void Even_repeats_stay_intervals_however_short_the_rest(int count, double metres, double pace, double rest, double restPace)
+    {
+        var run = Detect(Reps(count, metres, pace, rest, restPace));
+        run.Type.ShouldBe(DetectedRunType.Intervals);
+        run.Effort.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Repeats_of_different_lengths_with_real_recoveries_stay_intervals()
+    {
+        var run = Detect(Set([400, 800, 1200, 800, 400], restMetres: 200));
+        run.Type.ShouldBe(DetectedRunType.Intervals);
+        run.Effort.ShouldBeNull();
+    }
+
+    private static RunBuilder Set(int[] lengths, double restMetres, double restPace = 480)
+    {
+        var run = new RunBuilder().Run(2000, 400);
+        foreach (var metres in lengths) run = run.Run(metres, 285).Run(restMetres, restPace);
+        return run.Run(1500, 410);
+    }
+
+    [Theory]
+    [InlineData(1600, 1200, 800, 1200, 1600)]
+    [InlineData(1000, 2000, 3000, 2000, 1000)]
+    [InlineData(2000, 2000, 1000, 1000)]
+    [InlineData(5000, 400, 400)]
+    public void Ladders_and_mixed_sets_keep_their_repetitions_on_a_short_rest(params int[] lengths)
+    {
+        var run = Detect(Set(lengths, restMetres: 50, restPace: 660));
+        run.WorkParts.ShouldBeGreaterThan(1);
+        run.Effort.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(35)]
+    [InlineData(40)]
+    public void Repeats_found_next_to_a_brief_rest_are_matched_across_the_whole_run(int rest)
+    {
+        // The short ones at the ends have too long a rest beside them to be joined, but they still show what the session was.
+        Detect(Set([400, 800, 1200, 800, 400], restMetres: rest / 0.48, restPace: 480)).Type.ShouldBe(DetectedRunType.Intervals);
+    }
+
+    [Fact]
+    public void A_walk_near_the_end_does_not_take_race_evidence_away()
+    {
+        const double pace = 346;
+        List<Activity> usual = [.. Enumerable.Range(1, 6).Select(i => Record(new RunBuilder().Run(8000, 400), i * 4))];
+        Detect(new RunBuilder().Run(1760, 410).Run(9500, pace).Run(70, 430).Run(1000, pace).Run(740, 420), usual).Effort.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(1680, 1260, 840, 420)]
+    [InlineData(2000, 1600, 1200)]
+    [InlineData(1000, 1000, 1000, 1000, 1000, 1000)]
+    public void No_rest_between_repeats_is_short_enough_to_make_them_race_evidence(params int[] lengths)
+    {
+        for (var rest = 25; rest <= 60; rest += 5) Detect(Set(lengths, restMetres: rest / 0.48, restPace: 480)).Effort.ShouldBeNull($"{rest} s");
+    }
+
     [Fact]
     public void A_few_long_blocks_are_tempo_not_intervals()
     {

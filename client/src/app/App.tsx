@@ -1243,7 +1243,7 @@ export function App() {
         {view === 'runs' && state.kind === 'ready' && (
           compact ? (
             openRun ? (
-              <ActivityPage key={openRun.id} id={openRun.id} initial={openRun.uploaded} units={units} onBack={returnFromRun} backLabel={new URLSearchParams(window.location.search).has('returnTo') ? 'Back to previous page' : undefined} onDeleted={() => { setRunsVersion(v => v + 1); go('runs') }} onOpenAccount={() => go('account')} onOpenPlanDay={ownPlan ? openOwnDay : undefined} />
+              <ActivityPage currentPlan={ownPlan} key={openRun.id} id={openRun.id} initial={openRun.uploaded} units={units} onBack={returnFromRun} backLabel={new URLSearchParams(window.location.search).has('returnTo') ? 'Back to previous page' : undefined} onDeleted={() => { setRunsVersion(v => v + 1); go('runs') }} onOpenAccount={() => go('account')} onOpenPlanDay={ownPlan ? openOwnDay : undefined} />
             ) : (
               <MyRuns {...runsProps} />
             )
@@ -1253,7 +1253,7 @@ export function App() {
               <MyRuns {...runsProps} key={runsVersion} selectedId={openRun?.id} />
               <div className="runs-split-detail">
                 {openRun ? (
-                  <ActivityPage key={openRun.id} id={openRun.id} initial={openRun.uploaded} units={units} onBack={returnFromRun} backLabel={new URLSearchParams(window.location.search).has('returnTo') ? 'Back to previous page' : undefined} onDeleted={() => { setRunsVersion(v => v + 1); go('runs') }} onOpenAccount={() => go('account')} onOpenPlanDay={ownPlan ? openOwnDay : undefined} />
+                  <ActivityPage currentPlan={ownPlan} key={openRun.id} id={openRun.id} initial={openRun.uploaded} units={units} onBack={returnFromRun} backLabel={new URLSearchParams(window.location.search).has('returnTo') ? 'Back to previous page' : undefined} onDeleted={() => { setRunsVersion(v => v + 1); go('runs') }} onOpenAccount={() => go('account')} onOpenPlanDay={ownPlan ? openOwnDay : undefined} />
                 ) : (
                   <div className="runs-split-empty panel">
                     <p><strong>Choose a run</strong></p>

@@ -41,6 +41,15 @@ public static class PaceBlocks
     /// <summary>More than this many stretches is noise, not a session.</summary>
     public const int MaximumBlocks = 80;
 
+    /// <summary>A slower bit up to this long can be a walk break: part of the effort around it, with the clock still running.</summary>
+    public const int LongestBreakSeconds = 40;
+
+    /// <summary>It also has to be this small next to the running on either side. A real recovery is a bigger part of a session.</summary>
+    public const double BreakShare = 0.1;
+
+    /// <summary>Two stretches this close in length are the same repetition.</summary>
+    public const double SameLengthShare = 0.15;
+
     internal static IReadOnlyList<PaceBlock> Find(Track track)
     {
         var windows = (int)(track.ElapsedSeconds / WindowSeconds);
@@ -75,6 +84,53 @@ public static class PaceBlocks
 
         return blocks.Count is 0 or > MaximumBlocks || blocks.All(b => b.Faster) || !blocks.Any(b => b.Faster) ? [Whole(track)] : blocks;
     }
+
+    /// <summary>
+    /// A run's stretches, with the faster ones joined where only a brief break came between them. Its time and distance stay
+    /// in. When most of the stretches come in matching lengths they were run as repetitions, so nothing is joined, however
+    /// short the rest was. This only says what kind of run it was: a jog between repeats can look the same as a walk, so a
+    /// joined stretch is never race evidence. Done on reading, so runs already kept are read the same way.
+    /// </summary>
+    internal static IReadOnlyList<PaceBlock> JoinBriefBreaks(Activity run)
+    {
+        var blocks = run.PaceBlocks ?? [];
+        if (AreRepetitions([.. blocks.Where(b => b.Faster)])) return blocks;
+        // A complete standstill covers no distance, so it isn't kept as a stretch. Two faster ones in a row show where one was.
+        var stops = blocks.Zip(blocks.Skip(1)).Count(pair => pair.First.Faster && pair.Second.Faster);
+        var stop = stops == 0 ? 0 : Math.Max(0, run.ElapsedTime.TotalSeconds - blocks.Sum(b => b.Seconds)) / stops;
+        var joined = new List<PaceBlock>();
+        for (var i = 0; i < blocks.Count;)
+        {
+            var last = i;
+            var stood = 0d;
+            while (blocks[last].Faster && last + 1 < blocks.Count)
+            {
+                if (blocks[last + 1].Faster && IsBrief(stop, blocks[last], blocks[last + 1])) (last, stood) = (last + 1, stood + stop);
+                else if (!blocks[last + 1].Faster && last + 2 < blocks.Count && blocks[last + 2].Faster
+                    && IsBrief(blocks[last + 1].Seconds, blocks[last], blocks[last + 2])) last += 2;
+                else break;
+            }
+
+            var effort = blocks.Skip(i).Take(last - i + 1).ToList();
+            if (last == i) joined.AddRange(effort);
+            else
+            {
+                joined.Add(new(effort[0].StartMetres, Math.Round(effort.Sum(b => b.Metres), 1), Math.Round(effort.Sum(b => b.Seconds) + stood, 1), true,
+                    effort.All(b => b.NetClimbMetres is not null) ? Math.Round(effort.Sum(b => b.NetClimbMetres!.Value), 1) : null));
+            }
+
+            i = last + 1;
+        }
+
+        return joined;
+    }
+
+    private static bool IsBrief(double seconds, PaceBlock before, PaceBlock after) =>
+        seconds <= LongestBreakSeconds && seconds <= (before.Seconds + after.Seconds) * BreakShare;
+
+    /// <summary>Repeats, ladders and mixed sets: most stretches have another one of their own length.</summary>
+    private static bool AreRepetitions(PaceBlock[] stretches) =>
+        stretches.Count(b => stretches.Any(o => o != b && Math.Abs(o.Metres - b.Metres) <= b.Metres * SameLengthShare)) * 2 > stretches.Length;
 
     private static PaceBlock Whole(Track track) => Between(track, 0, track.ElapsedSeconds, faster: false)!;
 

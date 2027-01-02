@@ -73,6 +73,82 @@ public sealed class WorkoutExecutionTests
             [new(StepKind.Run, DistanceKm: 1)]).ShouldBeNull();
     }
 
+    private static List<ActivitySample> WithGap(int seconds, double metres)
+    {
+        var samples = Stream((600, 300));
+        for (var i = 301; i < samples.Count; i++)
+            samples[i] = new(samples[i].Elapsed + TimeSpan.FromSeconds(seconds), samples[i].DistanceMetres + metres);
+        return samples;
+    }
+
+    [Theory]
+    [InlineData(16, 0)]
+    [InlineData(200, 0)]
+    [InlineData(200, 12)] // a few steps before pressing start again
+    public void A_paused_watch_does_not_cost_the_workout_its_parts(int seconds, double metres)
+    {
+        var result = WorkoutExecution.Assess(WithGap(seconds, metres), [new(StepKind.Run, DistanceKm: 2, Pace: Target)]).ShouldNotBeNull();
+        result.Stages[0].Coverage.ShouldBe(1, .001);
+        result.Stages[0].MovingSeconds.ShouldBe(600, 5);
+        result.Stages[0].PaceSecondsPerKm!.Value.ShouldBe(300, 3);
+    }
+
+    [Theory]
+    [InlineData(40, 120)] // ran on without a signal
+    [InlineData(300, 90)] // slow on average, but 90 m are missing
+    [InlineData(20, 15)]
+    public void Running_missing_from_the_recording_still_does(int seconds, double metres) =>
+        WorkoutExecution.Assess(WithGap(seconds, metres), [new(StepKind.Run, DistanceKm: 2, Pace: Target)]).ShouldBeNull();
+
+    [Fact]
+    public void A_recovery_taken_with_the_watch_paused_lines_up_with_the_next_repeat()
+    {
+        var samples = Stream((300, 300), (300, 300));
+        for (var i = 301; i < samples.Count; i++) samples[i] = samples[i] with { Elapsed = samples[i].Elapsed + TimeSpan.FromSeconds(90) };
+        var result = WorkoutExecution.Assess(samples, [new(StepKind.Run, DistanceKm: 1, Pace: Target),
+            new(StepKind.Recover, Duration: TimeSpan.FromSeconds(90)), new(StepKind.Run, DistanceKm: 1, Pace: Target)]).ShouldNotBeNull();
+        result.Stages.Select(s => s.Coverage).ShouldAllBe(c => c > 0.98);
+        result.Stages[2].PaceSecondsPerKm!.Value.ShouldBe(300, 3);
+    }
+
+    /// <summary>Four repeats with the whole rest taken on a paused watch, each stopped a little short of its kilometre.</summary>
+    private static WorkoutExecution? StoppedShort(double shortBy)
+    {
+        var samples = new List<ActivitySample> { new(TimeSpan.Zero, 0) };
+        for (var rep = 0; rep < 4; rep++)
+        {
+            if (rep > 0) samples.Add(samples[^1] with { Elapsed = samples[^1].Elapsed + TimeSpan.FromSeconds(90) });
+            var (at, metres) = (samples[^1], 1000 - shortBy);
+            for (var s = 1; s <= 300; s++) samples.Add(new(at.Elapsed + TimeSpan.FromSeconds(s), at.DistanceMetres + metres * s / 300));
+        }
+
+        return WorkoutExecution.Assess(samples, [new(StepKind.Repeat, Times: 4, Block: new SessionSteps([
+            new(StepKind.Run, DistanceKm: 1, Pace: Target), new(StepKind.Recover, Duration: TimeSpan.FromSeconds(90))]))]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(15)]
+    [InlineData(-3)]
+    public void Pausing_just_short_of_a_repeat_still_starts_its_recovery(double shortBy) =>
+        StoppedShort(shortBy).ShouldNotBeNull().Stages.Where(s => s.Kind == StepKind.Run)
+            .ShouldAllBe(s => s.Coverage > 0.98 && Math.Abs(s.PaceSecondsPerKm!.Value - 300) < 6);
+
+    [Fact]
+    public void A_recovery_that_was_run_at_work_pace_is_not_the_recovery() => StoppedShort(60).ShouldBeNull();
+
+    [Theory]
+    [InlineData(30, 60)] // some of the jog, a pause, then the rest of it
+    [InlineData(0, 90)] // a drink first, then the whole jog
+    public void Still_jogging_after_a_paused_recovery_leaves_the_repeats_unread(int before, int after)
+    {
+        List<ActivitySample> samples = Stream((300, 300), (before, 420), (after, 420), (300, 300));
+        for (var i = 301 + before; i < samples.Count; i++) samples[i] = samples[i] with { Elapsed = samples[i].Elapsed + TimeSpan.FromSeconds(60) };
+        WorkoutExecution.Assess(samples, [new(StepKind.Run, DistanceKm: 1, Pace: Target),
+            new(StepKind.Recover, Duration: TimeSpan.FromSeconds(90)), new(StepKind.Run, DistanceKm: 1, Pace: Target)]).ShouldBeNull();
+    }
+
     [Fact]
     public void Small_distance_noise_does_not_invent_negative_progress()
     {

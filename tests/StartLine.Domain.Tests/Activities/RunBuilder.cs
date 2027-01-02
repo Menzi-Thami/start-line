@@ -43,6 +43,13 @@ internal sealed class RunBuilder
         return this;
     }
 
+    /// <summary>The watch is paused: nothing is recorded until it starts again where it stopped.</summary>
+    public RunBuilder Pause(int seconds)
+    {
+        samples.Add(Last with { Elapsed = Last.Elapsed + TimeSpan.FromSeconds(seconds) });
+        return this;
+    }
+
     public RunBuilder Add(ActivitySample sample)
     {
         samples.Add(sample);

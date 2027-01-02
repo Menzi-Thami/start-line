@@ -105,6 +105,72 @@ public sealed class RunRatingTests
         Result(Rate(run), RunCheckKind.Pace).ShouldBe(expected);
     }
 
+    private static PlannedSessionMatch Trial(string title = "5 km time trial") => Planned(SessionType.Tempo, 8,
+        Run(2, Easy), Run(5, Work, PaceZone.Race), Run(1, Easy)) with
+    { Title = title, Shape = WorkShape.ByEffort };
+
+    [Theory]
+    [InlineData(300, RunRatingLevel.NailedIt)]
+    [InlineData(262, RunRatingLevel.NailedIt)]
+    [InlineData(340, RunRatingLevel.GoodRun)]
+    public void A_time_trial_is_judged_on_its_distance_wherever_it_was_run(double pace, RunRatingLevel expected)
+    {
+        // A longer warm-up than planned, and the watch paused before the start and after the finish.
+        var run = new RunBuilder().Run(2600, 420).Pause(200).Run(5000, pace, heartRate: 182).Pause(60).Run(900, 430).Record(Trial());
+
+        var trial = run.MeasuredWorkout().ShouldNotBeNull().Stages[1];
+        (trial.RecordedMetres, trial.Coverage).ShouldBe((5000, 1));
+        trial.PaceSecondsPerKm!.Value.ShouldBe(pace, 1);
+        var assessment = SessionAssessment.Assess(run);
+        assessment.ObservedPaceSecondsPerKm!.Value.ShouldBe(pace, 1);
+        assessment.Stages.Select(s => s.Purpose).ShouldBe([StagePurpose.WarmUp, StagePurpose.Work, StagePurpose.CoolDown]);
+        var rating = Rate(run);
+        rating.Level.ShouldBe(expected);
+        rating.Checks.Single(c => c.Kind == RunCheckKind.Pace).Parts.ShouldBe(1);
+    }
+
+    [Fact]
+    public void An_easy_warm_up_is_never_taken_for_the_trial()
+    {
+        var builder = new RunBuilder().Run(1600, 420).Run(5000, 300).Run(900, 430);
+        SessionStep[] unfound = [new(StepKind.Run, Duration: TimeSpan.FromMinutes(20), Pace: Work), new(StepKind.Run, DistanceKm: 5, Zone: PaceZone.Race)];
+        foreach (var trial in unfound)
+        {
+            var run = builder.Record(Planned(SessionType.Tempo, 7, Run(1, Easy), trial, Run(1, Easy)) with { Title = "Time trial", Shape = WorkShape.ByEffort });
+            run.MeasuredWorkout().ShouldBe(run.WorkoutExecution);
+        }
+    }
+
+    [Fact]
+    public void A_time_trial_inside_a_long_run_can_still_go_to_plan()
+    {
+        var run = new RunBuilder().Run(8500, 430).Run(10_000, 300).Run(1500, 430)
+            .Record(Planned(SessionType.LongRunRacePace, 20, Run(8, Easy), Run(10, Work, PaceZone.Race), Run(2, Easy)) with { Title = "Long run with 10 km time trial" });
+        SessionAssessment.Assess(run).Execution.ShouldBe(SessionExecution.WithinGuide);
+    }
+
+    [Fact]
+    public void Walking_in_a_time_trial_counts_against_its_time()
+    {
+        var run = new RunBuilder().Run(2000, 420).Run(2000, 300).Run(50, 600).Run(2950, 300).Run(1000, 430).Record(Trial());
+        SessionAssessment.Assess(run).ObservedPaceSecondsPerKm!.Value.ShouldBe((4950 * 0.3 + 30) / 5, 1);
+    }
+
+    [Fact]
+    public void Only_a_planned_time_trial_that_was_raced_is_timed_that_way()
+    {
+        // An ordinary tempo keeps its planned windows.
+        var builder = new RunBuilder().Run(2600, 420).Run(5000, 300).Run(900, 430);
+        var tempo = builder.Record(Trial("Tempo"));
+        tempo.MeasuredWorkout().ShouldBe(tempo.WorkoutExecution);
+        // Jogged round on the day: nothing was raced, so there's no trial to time.
+        var jogged = new RunBuilder().Run(8000, 430).Record(Trial());
+        jogged.MeasuredWorkout().ShouldBe(jogged.WorkoutExecution);
+        // A treadmill's distance is a guess.
+        var treadmill = new RunBuilder().Kind(ActivityKind.TreadmillRun).Run(2600, 420).Run(5000, 300).Run(900, 430).Record(Trial());
+        treadmill.MeasuredWorkout().ShouldBe(treadmill.WorkoutExecution);
+    }
+
     [Fact]
     public void Extra_runs_races_hills_and_ambiguous_days_are_not_rated()
     {

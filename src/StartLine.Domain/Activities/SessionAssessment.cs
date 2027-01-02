@@ -56,7 +56,8 @@ public sealed record SessionAssessment(
         if (planned is null || !allowWindows) return Unavailable(planned is null ? SessionPurpose.Unstructured : PurposeOf(planned));
 
         var purpose = PurposeOf(planned);
-        var observed = activity.WorkoutExecution?.Stages;
+        var trial = WorkoutExecution.WithTrial(activity);
+        var observed = (trial?.Execution ?? activity.WorkoutExecution)?.Stages;
         var steps = MeasuredSteps(planned, observed, purpose);
         if (steps is null) return Unavailable(purpose);
         var completion = CompletionOf(activity, planned, steps);
@@ -69,7 +70,9 @@ public sealed record SessionAssessment(
         {
             var (step, repeated) = steps[i];
             var window = observed![i];
-            var role = RoleOf(step, purpose);
+            // In a time trial only the trial is measured. What came before and after it was there to support it.
+            var support = trial is { } t && window.Number != t.Trial;
+            var role = support && step.Kind == StepKind.Run ? window.Number < trial!.Value.Trial ? StagePurpose.WarmUp : StagePurpose.CoolDown : RoleOf(step, purpose);
             var usable = double.IsFinite(window.MovingSeconds) && window.MovingSeconds >= MinimumContinuousSeconds
                 && window.PaceSecondsPerKm is { } pace && double.IsFinite(pace) && pace > 0;
             var guided = step.Pace is { } band && ValidGuide(band);
@@ -81,7 +84,7 @@ public sealed record SessionAssessment(
                     or SessionPurpose.LongRun;
             if (repWork) workParts++;
             var canCompareRep = repWork && guided && usable && !IsShort(step) && window.Coverage >= MinimumWorkCoverage;
-            var canObserve = canCompareRep || step.Kind == StepKind.Run && !repeated && !IsShort(step) && usable && guided
+            var canObserve = canCompareRep || !support && step.Kind == StepKind.Run && !repeated && !IsShort(step) && usable && guided
                 && purpose is not (SessionPurpose.Hills or SessionPurpose.Intervals or SessionPurpose.Unstructured);
             // Stage paces use moving time; a race reference uses elapsed time below. Do not give the same race two
             // conflicting target badges from those different clocks.
@@ -128,7 +131,7 @@ public sealed record SessionAssessment(
         var mainPace = purpose == SessionPurpose.Race
             ? activity.ElapsedTime.TotalSeconds / activity.DistanceKm : main.Pace;
         var result = Observe(mainPace, main.Guide, main.Easy);
-        var dualPurposeLongRun = planned.SessionType is SessionType.LongRunFastFinish or SessionType.LongRunRacePace;
+        var dualPurposeLongRun = trial is null && planned.SessionType is (SessionType.LongRunFastFinish or SessionType.LongRunRacePace);
         var execution = dualPurposeLongRun && (!candidates.Any(c => c.Easy) || !candidates.Any(c => !c.Easy)
                 || candidates.Any(c => stages[c.Index].Observation != StageObservation.WithinGuide))
             ? SessionExecution.NeedsRunnerCheck : ExecutionOf(result);

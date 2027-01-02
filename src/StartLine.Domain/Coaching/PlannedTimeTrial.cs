@@ -19,12 +19,6 @@ public sealed record PlannedTimeTrial(DateOnly PlannedOn, DateOnly Date, double 
 
     public IReadOnlyList<PrivateRecordingFeedback> Feedback { get; init; } = [];
 
-    /// <summary>Results over the usual race distances are kept with a run. One this close to the trial's distance measures it.</summary>
-    private const double NearDistanceShare = 0.005;
-
-    /// <summary>How close a run's own fast stretch has to be to the trial's distance to be the trial.</summary>
-    private const double StretchFrom = 0.97, StretchTo = 1.03;
-
     /// <summary>A trial run this many days early or late is still found, when its own day has no run.</summary>
     public const int NearbyDays = 2;
 
@@ -69,42 +63,14 @@ public sealed record PlannedTimeTrial(DateOnly PlannedOn, DateOnly Date, double 
         ArgumentNullException.ThrowIfNull(checkIns);
         var entry = checkIns.Where(c => c.Date == Date && c is { ActivityId: null, Status: CheckInStatus.Done, DistanceUnreported: false, Duration: not null, DistanceKm: not null }
             && c.DistanceKm >= Km * WholeDistanceShare && c.DistanceKm <= Km * TypedDistanceShare).OrderBy(c => c.IsAdditional).FirstOrDefault();
-        return entry is null || !Quicker(Whole(entry.Duration!.Value.TotalSeconds, entry.DistanceKm!.Value), EasyPace) ? null
-            : (int)Math.Round(Whole(entry.Duration.Value.TotalSeconds, entry.DistanceKm.Value));
+        if (entry is null) return null;
+        var seconds = RecordedTrial.Whole(entry.Duration!.Value.TotalSeconds, entry.DistanceKm!.Value, Km);
+        return RecordedTrial.Quicker(seconds, Km, EasyPace) ? (int)Math.Round(seconds) : null;
     }
 
     private (Activity, int)? Best(IEnumerable<Activity> runs, double slowest) => runs
-        // A treadmill's distance is the watch's guess, and an impossible kilometre means the GPS jumped.
-        .Where(r => r.Kind != ActivityKind.TreadmillRun && !r.Splits.Any(s => s.DistanceMetres >= 500
-            && s.MovingTime.TotalSeconds * 1000 / s.DistanceMetres < PrivateTrainingOutlook.MinimumSecondsPerKm))
-        .Select(r => (Run: r, Seconds: Over(r))).Where(r => r.Seconds is { } s && Quicker(s, slowest))
+        .Select(r => (Run: r, Seconds: RecordedTrial.Seconds(r, Km, slowest))).Where(r => r.Seconds is not null)
         .OrderBy(r => r.Seconds).Select(r => ((Activity, int)?)(r.Run, (int)Math.Round(r.Seconds!.Value))).FirstOrDefault();
-
-    /// <summary>The clock never stops during the stretch, so a rest inside it counts.</summary>
-    private double? Over(Activity run) =>
-        run.BestEfforts.Where(e => Math.Abs(e.DistanceMetres / 1000 - Km) <= Km * NearDistanceShare).OrderBy(e => Math.Abs(e.DistanceMetres / 1000 - Km)).FirstOrDefault() is { } near
-            ? near.Elapsed.TotalSeconds * (Km * 1000) / near.DistanceMetres
-        : run.DistanceKm >= Km * WholeDistanceShare && run.DistanceKm <= Km * TypedDistanceShare ? Whole(run.ElapsedTime.TotalSeconds, run.DistanceKm)
-        : Stretch(run);
-
-    /// <summary>For a distance without a kept result, such as 8 km with a warm-up: the faster stretch of the run that is as long as the trial.</summary>
-    private double? Stretch(Activity run)
-    {
-        double? best = null;
-        var (metres, seconds) = (0d, 0d);
-        foreach (var block in run.PaceBlocks ?? [])
-        {
-            (metres, seconds) = block.Faster ? (metres + block.Metres, seconds + block.Seconds) : (0, 0);
-            if (metres >= Km * 1000 * StretchFrom && metres <= Km * 1000 * StretchTo && (best is null || seconds * Km * 1000 / metres < best)) best = seconds * Km * 1000 / metres;
-        }
-
-        return best;
-    }
-
-    /// <summary>Only makes up the few metres a watch reads short; a longer run's time stays as it was.</summary>
-    private double Whole(double seconds, double km) => km < Km ? seconds * Km / km : seconds;
-
-    private bool Quicker(double seconds, double slowest) => seconds / Km is >= PrivateTrainingOutlook.MinimumSecondsPerKm and var pace && (slowest <= 0 || pace < slowest);
 }
 
 public enum TimeTrialReach { NotAssessed, WithinReach, Stretch, Beyond }

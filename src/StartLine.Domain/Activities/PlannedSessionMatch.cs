@@ -32,6 +32,9 @@ public sealed record PlannedSessionMatch(
     public const int MaxPlanNameLength = SavedPlan.MaxNameLength;
     public const int MaxTitleLength = 100;
 
+    /// <summary>A timed benchmark, going by the title it was frozen with: run to be measured, so its time is the result.</summary>
+    internal bool IsTimeTrial => SessionType is not (SessionType.Strength or SessionType.Race) && Title.Contains("time trial", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Picks the session a run was meant to be. Strength sessions never match a run. With several plans (or
     /// several runs that day), the one whose distance is closest to what was run wins.

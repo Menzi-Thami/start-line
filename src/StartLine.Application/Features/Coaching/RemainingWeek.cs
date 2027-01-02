@@ -59,6 +59,7 @@ internal sealed class ReviewRemainingWeekHandler(IApplicationDbContext db, Curre
             : changes.Count > 0
             ? "Ease the remaining runs without adding days or making up kilometres. Rest replaces running if you reported pain that changed your running or have already covered the week's distance."
             : week?.Phase == TrainingPhase.RaceWeek ? "Race week stays as written. Do not make up missed sessions; choose rest if unwell or in pain."
+            : week?.Sessions.Any(s => s.IsEvent) == true ? "This week stays as written because of your race. Do not make up missed sessions; choose rest if unwell or in pain."
             : "No further changes suggested. Log any missing runs first. Replan from here can rebuild future weeks after a longer break.";
         return new(token, summary, changes, builder.Build(saved, calls, saved.Adjustments, today));
     }

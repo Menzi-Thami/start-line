@@ -1,3 +1,4 @@
+import { trialKm } from './session-review'
 import { useId, useState, type ReactNode } from 'react'
 import { formatDistance, formatPace, type Units } from '../../lib/format'
 import type { Activity, RunAnalysis } from '../../lib/types'
@@ -17,31 +18,34 @@ export function FullAnalysis({ run, analysis, units }: { run: Activity; analysis
   const shown = a.facts.filter(fact => fact.tone !== 'Good')
   const note = analysis.feedback?.note ?? analysis.race?.result?.note
   const goal = goalLine(a.goal, units)
-  const previous = previousLine(a, run.paceSecondsPerKm, units)
+  const trial = trialKm(run)
+  const limited = trial || (!race && run.rating?.level === 'NotRated')
+  const focus = a.focus.filter(kind => trial ? kind === 'SortThePain' || kind === 'RecoverFirst' : !limited || kind !== 'KeepGoing')
+  const previous = trial ? null : previousLine(a, run.paceSecondsPerKm, units)
   return <section className="ra-card run-analysis" aria-label="Full analysis">
     <button type="button" className="button button-quiet" aria-expanded={open} aria-controls={id} onClick={() => setOpen(o => !o)}>
       {open ? 'Hide full analysis' : 'Full analysis'}
     </button>
     <div id={id} hidden={!open}>
-      <Section title="Coach’s analysis" open>
+      {!trial && (!limited || shown.length + a.causes.length + a.unknowns.length > 0) && <Section title="Coach’s analysis" open>
         {shown.length > 0 && <><h4>What the recording shows</h4><ul>{shown.map(fact => <li key={fact.kind}>{factLine(fact, a, units)}</li>)}</ul></>}
         {a.causes.length > 0 && <><h4>What might explain it</h4>
           <ul>{a.causes.map(cause => { const { title, why } = causeLine(cause, analysis, units); return <li key={cause.kind}><strong>{title}.</strong> {why}</li> })}</ul>
           <p className="field-help">These fit your data. They don’t prove a reason.</p></>}
         {a.causes.length === 0 && explaining && <p>Nothing in your data points to a reason.</p>}
         {a.unknowns.length > 0 && <><h4>What we can’t tell</h4><ul>{a.unknowns.map(kind => <li key={kind}>{unknownLine(kind, race)}</li>)}</ul></>}
-        {a.causes.length === 0 && !explaining && <p>Nothing here needs explaining.</p>}
-      </Section>
-      {a.sections.length > 1 && <Section title="Pacing breakdown"><Sections run={run} analysis={a} units={units} /></Section>}
-      {a.shift && <Section title={race ? 'Where your race changed' : 'Where things changed'}>
+        {a.causes.length === 0 && !explaining && !limited && <p>Nothing here needs explaining.</p>}
+      </Section>}
+      {!trial && a.sections.length > 1 && <Section title="Pacing breakdown"><Sections run={run} analysis={a} units={units} /></Section>}
+      {!trial && a.shift && <Section title={race ? 'Where your race changed' : 'Where things changed'}>
         <p>{shiftLine(a.shift, units)}</p>
         {shiftDetail(a.shift) && <p>{shiftDetail(a.shift)}</p>}
       </Section>}
-      {good.length > 0 && <Section title="What went well"><ul>{good.map(fact => <li key={fact.kind}>{factLine(fact, a, units)}</li>)}</ul></Section>}
-      <Section title="What to work on">
-        <ul>{a.focus.map(kind => <li key={kind}><strong>{focusLine(kind).title}.</strong> {focusLine(kind).how}</li>)}</ul>
-      </Section>
-      {goal && <Section title="Was your race target realistic?"><p>{goal}</p></Section>}
+      {!trial && good.length > 0 && <Section title="What went well"><ul>{good.map(fact => <li key={fact.kind}>{factLine(fact, a, units)}</li>)}</ul></Section>}
+      {focus.length > 0 && <Section title="What to work on">
+        <ul>{focus.map(kind => <li key={kind}><strong>{focusLine(kind).title}.</strong> {focusLine(kind).how}</li>)}</ul>
+      </Section>}
+      {!trial && goal && <Section title="Was your race target realistic?"><p>{goal}</p></Section>}
       {previous && <Section title={race ? 'Compared with your last race like this' : 'Compared with your last run like this'}><p>{previous}</p></Section>}
       <Section title="Training impact"><p>{impactLine(analysis.impact)}</p></Section>
       {(!race || analysis.feedback || note) && <Section title="What you said">

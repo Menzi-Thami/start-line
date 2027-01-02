@@ -63,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<Features.PrivateCoachPilot.IPrivateRecordingFeedback>(provider => provider.GetRequiredService<Features.PrivateCoachPilot.PrivateCoachPilotService>());
         services.AddScoped<NotificationReview>();
         services.AddScoped<AdditionalNotifications>();
+        services.AddScoped<Features.PrivatePlans.WaitingPlanEmails>();
         services.AddScoped<UpdateBroadcast>();
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
         services.AddScoped(typeof(IPipelineBehaviour<,>), typeof(ValidationBehaviour<,>));

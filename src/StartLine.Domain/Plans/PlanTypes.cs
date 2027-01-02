@@ -102,6 +102,12 @@ public sealed record PlannedSession(
     [System.Text.Json.Serialization.JsonIgnore]
     public DateOnly? MovedFrom { get; init; }
 
+    /// <summary>Another race on the way (<see cref="PrivateSession.Event"/>). Like the race itself it's never eased, moved or swapped. Known while a plan is put together, never kept or sent.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsEvent { get; init; }
+
+    internal const string EventStays = "That's a race on its own date, so it stays as it is.";
+
     /// <summary>How the session is built. Without one, the whole run is meant to sit in <see cref="Zone"/>.</summary>
     public SessionStructure Shape => Structure ?? SessionStructure.Steady;
 }

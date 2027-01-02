@@ -24,6 +24,9 @@ public sealed class RecapFactory : StartLineApiFactory
 
         public ConcurrentDictionary<string, int> FailuresFor { get; } = new();
 
+        /// <summary>Failures are the mail service not answering in time, instead of saying no.</summary>
+        public bool TimesOut { get; set; }
+
         public bool Configured => true;
 
         public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
@@ -31,7 +34,7 @@ public sealed class RecapFactory : StartLineApiFactory
             if (FailuresFor.TryGetValue(message.To, out var left) && left > 0)
             {
                 FailuresFor[message.To] = left - 1;
-                throw new HttpRequestException("Brevo said no.");
+                throw TimesOut ? new TaskCanceledException("Brevo took too long.") : new HttpRequestException("Brevo said no.");
             }
 
             Sent.Add(message);

@@ -190,7 +190,7 @@ public static class TrainingBreaks
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (breaks?.Any(b => b.EnteredOn is not null) != true) return plan;
-        bool Gone(PlannedSession s) => breaks.Any(b => b.WasOver(s.Date) && b.Clears(s.Date)) && s.Type != SessionType.Race;
+        bool Gone(PlannedSession s) => breaks.Any(b => b.WasOver(s.Date) && b.Clears(s.Date)) && s.Type != SessionType.Race && !s.IsEvent;
         return plan with { Weeks = [.. plan.Weeks.Select(w => w.Sessions.Any(Gone) ? w with { Sessions = [.. w.Sessions.Where(s => !Gone(s))] } : w)] };
     }
 
@@ -257,7 +257,7 @@ public static class TrainingBreaks
         Weeks = [.. plan.Weeks.Select(week =>
         {
             if (week.StartDate >= rest.Back || week.StartDate.AddDays(7) <= rest.From) return week;
-            var away = week.Sessions.Where(s => rest.Clears(s.Date) && s.Type != SessionType.Race).ToList();
+            var away = week.Sessions.Where(s => rest.Clears(s.Date) && s.Type != SessionType.Race && !s.IsEvent).ToList();
             var others = week.Sessions.Except(away).ToList();
             // Nothing new is ever asked for on a day that has gone.
             var kept = rest.IsRecovery ? [] : WhileAway(plan, week, rest, [.. away.Where(s => !rest.WasOver(s.Date))]);
@@ -281,7 +281,9 @@ public static class TrainingBreaks
                     .. runs.Select(s => s == key ? s : Shorter(plan, s, s.DistanceKm * MaintainShare, keepHard: false))];
 
             case BreakActivity.Flexible when rest.Days is { Count: > 0 } days && runs.Count > 0:
-                var free = Enumerable.Range(0, 7).Select(week.StartDate.AddDays).Where(d => rest.Clears(d) && !rest.WasOver(d) && days.Contains(d.DayOfWeek)).ToList();
+                var free = Enumerable.Range(0, 7).Select(week.StartDate.AddDays).Where(d => rest.Clears(d) && !rest.WasOver(d) && days.Contains(d.DayOfWeek)
+                    // Nothing extra on the day of another race, or the day before it.
+                    && !week.Sessions.Any(s => s.IsEvent && (s.Date == d || s.Date == d.AddDays(1)))).ToList();
                 var chosen = free.OrderBy(d => runs.Any(r => r.Date == d) ? 0 : 1).ThenBy(d => d).Take(runs.Count).Order();
                 var km = Math.Min(FlexibleRunKm, runs.Average(r => r.DistanceKm));
                 return [.. chosen.Select(d => Easy(plan, runs[0] with { Date = d }, km))];
@@ -347,7 +349,7 @@ public static class TrainingBreaks
     private static TrainingPlan ComeBack(TrainingPlan plan, TrainingBreak rest, WayBack way, (double WeekKm, double LongestKm) before, DateOnly until, bool scale, bool growsFromReal = false)
     {
         var changed = new Dictionary<PlannedSession, PlannedSession?>(ReferenceEqualityComparer.Instance);
-        var all = plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date >= rest.Back && s.Date < until).OrderBy(s => s.Date).ToList();
+        var all = plan.Weeks.SelectMany(w => w.Sessions).Where(s => s.Date >= rest.Back && s.Date < until && !s.IsEvent).OrderBy(s => s.Date).ToList();
         var easyUntil = way.Kind == BreakReturn.Resume && !rest.IsRecovery
             ? all.FirstOrDefault(IsRun)?.Date.AddDays(1) ?? rest.Back : rest.Back.AddDays(way.EasyDays);
         var shortRuns = all.Where(IsRun).Take(way.ShortRuns).ToHashSet<PlannedSession>(ReferenceEqualityComparer.Instance);

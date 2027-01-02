@@ -74,9 +74,15 @@ internal sealed class AdditionalNotifications(IApplicationDbContext db, Notifica
         var runners = await db.Runners.AsNoTracking().Where(r => runnerIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
         var plans = await db.SavedPlans.AsNoTracking().Where(p => runnerIds.Contains(p.RunnerId) && p.Status == SavedPlanStatus.Active).ToListAsync(cancellationToken);
         var connections = await db.ProviderConnections.AsNoTracking().Where(c => runnerIds.Contains(c.RunnerId) && c.Status == ConnectionStatus.NeedsReconnect).ToListAsync(cancellationToken);
+        var waiting = await db.PreparedPlans.AsNoTracking().Where(p => runnerIds.Contains(p.RunnerId) && p.AcceptedPlanId == null)
+            .ToListAsync(cancellationToken);
         foreach (var device in devices)
         {
             if (!runners.TryGetValue(device.RunnerId, out var runner)) continue;
+            if (runner.PrivatePrescriptionsEnabled && waiting.SingleOrDefault(p => p.RunnerId == runner.Id) is { } ready
+                && PrivatePlans.PrivatePlanFiles.Walkthrough(ready) is not null)
+                await deliverer.QueueAsync(device, NotificationKind.PlanWaiting, ready.Id, ready.Id.ToString("N"),
+                    time.GetUtcNow(), ready.CreatedAt.AddDays(7), cancellationToken);
             var zone = TimeProviderExtensions.ZoneOf(runner.TimeZone);
             var local = time.LocalNow(zone);
             var today = DateOnly.FromDateTime(local);

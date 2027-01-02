@@ -32,13 +32,14 @@ public sealed record RunnerDto(
     bool NeedsPrivacyConsent,
     bool HeartRateConsent,
     bool UpdateEmails,
-    DateTimeOffset? UpdateEmailsOffAt)
+    DateTimeOffset? UpdateEmailsOffAt,
+    bool PrivatePlans = false)
 {
     public static RunnerDto From(Runner r)
     {
         ArgumentNullException.ThrowIfNull(r);
         return new(r.Id, r.DisplayName, r.Email, r.TimeZone, r.Units, r.WeeklyEmails, r.ConsentedAt, r.MaxHeartRate,
-            r.PrivacyNoticeVersion, !r.HasAccepted(PrivacyNotice.CurrentVersion), r.HeartRateConsent, r.UpdateEmails, r.UpdateEmailsOffAt);
+            r.PrivacyNoticeVersion, !r.HasAccepted(PrivacyNotice.CurrentVersion), r.HeartRateConsent, r.UpdateEmails, r.UpdateEmailsOffAt, r.PrivatePrescriptionsEnabled);
     }
 }
 
@@ -212,9 +213,10 @@ public sealed record AccountExportDto(
     IReadOnlyList<CoachingDecisionExportDto>? CoachingDecisions = null,
     IReadOnlyList<ReadinessDto>? Readiness = null,
     Journey.JourneyExportDto? Journey = null,
-    AiCoachExportDto? AiCoach = null, IReadOnlyList<PrivateImportExportDto>? PrivateImports = null,
+    AiCoachExportDto? AiCoach = null, IReadOnlyList<PrivateImportExportDto>? PrivateImports = null, PreparedPlanExportDto? PreparedPlan = null,
     IReadOnlyList<Domain.Coaching.PersonalWeekReview>? PersonalCoach = null);
 
+public sealed record PreparedPlanExportDto(Guid Id, string Plan, string Walkthrough, DateTimeOffset CreatedAt, Guid? AcceptedPlanId);
 public sealed record PrivateImportExportDto(Guid Id, string Name, SavedPlanInputs Inputs, PrivatePrescription Prescription, DateTimeOffset ExpiresAt, Guid? ActivatedPlanId);
 
 /// <summary>The runner's AI coach agreement and daily usage counts. Taperday keeps no questions or answers, so there are none to export.</summary>
@@ -315,6 +317,8 @@ internal sealed class ExportAccountHandler(IApplicationDbContext db, CurrentRunn
         {
             PrivateImports = await db.PrivatePlanImports.AsNoTracking().Where(i => i.RunnerId == runner.Id)
             .Select(i => new PrivateImportExportDto(i.Id, i.Name, i.Inputs, i.Prescription, i.ExpiresAt, i.ActivatedPlanId)).ToListAsync(cancellationToken),
+            PreparedPlan = await db.PreparedPlans.AsNoTracking().Where(p => p.RunnerId == runner.Id)
+                .Select(p => new PreparedPlanExportDto(p.Id, p.Plan, p.Walkthrough, p.CreatedAt, p.AcceptedPlanId)).SingleOrDefaultAsync(cancellationToken),
             PersonalCoach = (await db.PersonalCoachWeeks.AsNoTracking().Where(w => w.RunnerId == runner.Id && w.Review != null)
                 .OrderBy(w => w.WeekStart).Select(w => w.Review).ToListAsync(cancellationToken)).Select(r => r!).ToList(),
         };

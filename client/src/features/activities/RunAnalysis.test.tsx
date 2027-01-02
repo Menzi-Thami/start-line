@@ -174,3 +174,17 @@ describe('the full analysis', () => {
     expect(full).not.toHaveTextContent('Was your race target realistic?')
   })
 })
+
+it('shows trial evidence instead of interval detection and an empty rating', async () => {
+  const source = longRunFixture as Activity
+  const run: Activity = {
+    ...source, bestEfforts: [], plan: { ...source.plan!, sessionType: 'Tempo', title: '5 km time trial' },
+    detected: { type: 'Intervals', workParts: 5, workKm: 4.8, workPaceSecondsPerKm: 303, fitsPlan: false },
+    rating: { level: 'NotRated', checks: [] },
+  }
+  open(run, { ...shortHalfAnalysis, activityId: run.id, race: null,
+    analysis: { ...shortHalfAnalysis.analysis, purpose: 'Threshold', causes: [], focus: ['KeepGoing'] } })
+  expect(screen.getByRole('region', { name: 'Time trial review' })).toHaveTextContent('4.8 km at 5:03/km')
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Full analysis' }))
+  expect(screen.queryByText(/Looks like intervals|enough detail to rate|Nothing here needs explaining|Nothing to fix/)).not.toBeInTheDocument()
+})

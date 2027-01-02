@@ -50,7 +50,9 @@ public static class LifeHappens
         var runs = sessions.Where(s => SessionCheckIn.IsCheckable(s.Type) && s.Type != SessionType.Strength).ToList();
         bool Done(PlannedSession s) => checkIns.Any(c => !c.IsAdditional && c.Date == s.Date && c.SessionType == s.Type)
             || plan.RanElsewhere?.Any(r => r.Ran == s.Date) == true;
-        var open = runs.Where(s => s.Date >= today && s.Date < today.AddDays(HorizonDays) && s.Type != SessionType.Race && !Done(s)).ToList();
+        var open = runs.Where(s => s.Date >= today && s.Date < today.AddDays(HorizonDays) && s.Type != SessionType.Race && !s.IsEvent && !Done(s)).ToList();
+        if (change.Situation is LifeSituation.MissedRun or LifeSituation.ShortOnTime or LifeSituation.MoveRun or LifeSituation.SwapRuns
+            && runs.Any(s => s.IsEvent && (s.Date == change.Date || s.Date == change.MoveTo))) throw new DomainException(PlannedSession.EventStays);
         var pace = plan.Paces[PaceZone.Easy];
 
         SessionRevision Revise(PlannedSession s, double? km) =>
@@ -92,7 +94,7 @@ public static class LifeHappens
 
             case LifeSituation.MissedRun:
                 {
-                    var missed = runs.FirstOrDefault(s => s.Date == change.Date && s.Date < today && s.Date >= WeekStart(plan, today) && s.Type != SessionType.Race)
+                    var missed = runs.FirstOrDefault(s => s.Date == change.Date && s.Date < today && s.Date >= WeekStart(plan, today) && s.Type != SessionType.Race && !s.IsEvent)
                         ?? throw new DomainException("Choose a run from earlier this week.");
                     if (Done(missed)) throw new DomainException("That run is already logged.");
                     // Easy runs are let go: missed kilometres are never made up. A key session can move to a safe free day.
@@ -180,7 +182,7 @@ public static class LifeHappens
     private static List<DateOnly> SafeDays(TrainingPlan plan, IReadOnlyList<PlannedSession> runs, DateOnly today, PlannedSession session, DateOnly? ignore)
     {
         var (first, end) = MoveWindow(plan, today);
-        bool HardOn(DateOnly day) => runs.Any(r => r.Date == day && r.Date != ignore && IsHard(r.Type));
+        bool HardOn(DateOnly day) => runs.Any(r => r.Date == day && r.Date != ignore && (r.IsEvent || IsHard(r.Type)));
         return [.. Enumerable.Range(0, end.DayNumber - first.DayNumber + 1).Select(first.AddDays)
             .Where(day => day != ignore && day != session.Date && !runs.Any(r => r.Date == day))
             .Where(day => !HardOn(day.AddDays(-1)) && !HardOn(day.AddDays(1)) && day.AddDays(1) != plan.RaceDate && day < plan.RaceDate)];

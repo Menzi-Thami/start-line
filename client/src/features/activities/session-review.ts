@@ -5,7 +5,7 @@ export function trialKm(run: Activity) {
   const plan = run.plan
   if (!plan || plan.sessionType === 'Race' || !/time[ -]trial/i.test(plan.title)) return null
   const named = plan.title.match(/(\d+(?:[.,]\d+)?)\s*k(?:m)?\s* time[ -]trial/i)
-  const km = named ? Number(named[1].replace(',', '.')) : plan.workKm
+  const km = named?.[1] ? Number(named[1].replace(',', '.')) : plan.workKm
   return km > 0 && Number.isFinite(km) ? km : null
 }
 
@@ -45,11 +45,11 @@ export function trialReview(run: Activity, km: number, units: Units) {
   if (full.length >= 4) {
     const pairs = full.slice(0, -1).flatMap((s, i) => {
       const next = full[i + 1]
-      return next.number === s.number + 1 ? [{ start: s.number, pace: (s.paceSecondsPerKm + next.paceSecondsPerKm) / 2 }] : []
+      return next && next.number === s.number + 1 ? [{ start: s.number, pace: (s.paceSecondsPerKm + next.paceSecondsPerKm) / 2 }] : []
     })
     const fastest = pairs.sort((a, b) => a.pace - b.pace)[0]
     const after = fastest && pairs.find(p => p.start === fastest.start + 2)
-    if (after) evidence.push('Kilometres ' + fastest.start + '–' + (fastest.start + 1) + ' averaged ' + formatPace(fastest.pace, units) + ', then ' + formatPace(after.pace, units) + ' for the next two. Check terrain and lap boundaries before attributing the change to fatigue.')
+    if (fastest && after) evidence.push('Kilometres ' + fastest.start + '–' + (fastest.start + 1) + ' averaged ' + formatPace(fastest.pace, units) + ', then ' + formatPace(after.pace, units) + ' for the next two. Check terrain and lap boundaries before attributing the change to fatigue.')
   }
   const goal = run.plan?.goalPaceSecondsPerKm
   if (seconds && goal && goal > 0 && run.kind !== 'TreadmillRun') {
@@ -73,8 +73,8 @@ export function sessionReview(run: Activity, units: Units, analysis: RunAnalysis
   const goal = run.plan?.goalPaceSecondsPerKm
   if (type === 'Intervals' || type === 'CruiseIntervals' || type === 'Fartlek' || type === 'Hills') {
     if (reps.length >= 2) {
-      const first = reps[0].paceSecondsPerKm!
-      const last = reps[reps.length - 1].paceSecondsPerKm!
+      const first = reps[0]!.paceSecondsPerKm!
+      const last = reps[reps.length - 1]!.paceSecondsPerKm!
       const recoveries = stages.filter(s => s.kind === 'Recover' && s.elapsedSeconds > 0)
       lines.push('First to last of ' + reps.length + ' covered work stages · ' + pace(first) + ' → ' + pace(last) + '.')
       if (recoveries.length) lines.push('Average recovery ' + formatDuration(recoveries.reduce((sum, s) => sum + s.elapsedSeconds, 0) / recoveries.length) + '.')

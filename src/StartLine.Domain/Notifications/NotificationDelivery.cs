@@ -18,6 +18,9 @@ public enum NotificationKind
 
     /// <summary>The personal coach's weekly review is ready, with only today's workout kind and distance.</summary>
     CoachReview,
+
+    /// <summary>A plan made for this runner is waiting in their account. Once, in the plan's own one-line greeting.</summary>
+    PlanWaiting,
 }
 
 /// <summary>A per-device event and delivery claim. Payloads and provider secrets are never stored here.</summary>

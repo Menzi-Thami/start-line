@@ -6451,6 +6451,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/private-prescriptions/prepared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PreparedPlanDto"];
+                        "application/json": components["schemas"]["PreparedPlanDto"];
+                        "text/json": components["schemas"]["PreparedPlanDto"];
+                    };
+                };
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/private-prescriptions/prepared/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PreviewPreparedPlanRequest"];
+                    "text/json": components["schemas"]["PreviewPreparedPlanRequest"];
+                    "application/*+json": components["schemas"]["PreviewPreparedPlanRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["PrivateImportPreviewDto"];
+                        "application/json": components["schemas"]["PrivateImportPreviewDto"];
+                        "text/json": components["schemas"]["PrivateImportPreviewDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/private-prescriptions/{id}/activate": {
         parameters: {
             query?: never;
@@ -6892,6 +6981,7 @@ export interface components {
             journey?: null | components["schemas"]["JourneyExportDto"];
             aiCoach?: null | components["schemas"]["AiCoachExportDto"];
             privateImports?: null | components["schemas"]["PrivateImportExportDto"][];
+            preparedPlan?: null | components["schemas"]["PreparedPlanExportDto"];
             personalCoach?: null | components["schemas"]["PersonalWeekReview"][];
         };
         AchievementDto: {
@@ -8383,6 +8473,27 @@ export interface components {
             token: string;
             proposed: components["schemas"]["TrainingPlanDto"];
         };
+        PreparedPlanDto: {
+            /** Format: uuid */
+            id: string;
+            greeting: string;
+            pages: components["schemas"]["WalkthroughPage"][];
+            weeks: components["schemas"]["WalkthroughWeek"][];
+            accepted: boolean;
+        };
+        PreparedPlanExportDto: {
+            /** Format: uuid */
+            id: string;
+            plan: string;
+            walkthrough: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            acceptedPlanId: null | string;
+        };
+        PreviewPreparedPlanRequest: {
+            days?: null | components["schemas"]["PrivateDays"];
+        };
         PrivateImportExportDto: {
             /** Format: uuid */
             id: string;
@@ -8403,6 +8514,11 @@ export interface components {
             replacesCurrent: boolean;
             plan: components["schemas"]["TrainingPlanDto"];
             warnings: string[];
+            days?: null | components["schemas"]["PrivateDays"];
+        };
+        PrivateDays: {
+            runDays: components["schemas"]["DayOfWeek"][];
+            longRunDay: components["schemas"]["DayOfWeek"];
         };
         PrivatePace: {
             zone: components["schemas"]["PaceZone"];
@@ -9152,6 +9268,7 @@ export interface components {
             updateEmails: boolean;
             /** Format: date-time */
             updateEmailsOffAt: null | string;
+            privatePlans?: boolean;
         };
         RunnerPhotoDto: {
             dataUrl: string;
@@ -9976,6 +10093,24 @@ export interface components {
             errors?: {
                 [key: string]: string[];
             };
+        };
+        WalkthroughFact: {
+            label: string;
+            value: string;
+        };
+        WalkthroughPage: {
+            scene: components["schemas"]["WalkthroughScene"];
+            title: string;
+            lines: string[];
+            facts?: null | components["schemas"]["WalkthroughFact"][];
+        };
+        /** @enum {string} */
+        WalkthroughScene: "Hello" | "Program" | "Reasons" | "Easy" | "LongRun" | "Strong" | "Goal" | "TimeTrial" | "Hills" | "Rest" | "Race";
+        WalkthroughWeek: {
+            /** Format: double */
+            km: number;
+            /** Format: double */
+            raceKm: null | number;
         };
         WearShoeCommand: {
             /** Format: uuid */

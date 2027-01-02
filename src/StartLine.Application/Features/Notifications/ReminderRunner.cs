@@ -30,6 +30,7 @@ internal sealed partial class ReminderRunner(
     PlanBuilder builder,
     PlanCoach coach,
     AdditionalNotifications additional,
+    PrivatePlans.WaitingPlanEmails waitingPlans,
     TimeProvider time,
     ILogger<ReminderRunner> logger)
     : IReminderRunner
@@ -44,6 +45,7 @@ internal sealed partial class ReminderRunner(
             return null;
         }
 
+        await waitingPlans.SendAsync(cancellationToken);
         var next = await additional.RunAsync(cancellationToken);
         var devices = await db.PushSubscriptions.Where(d => d.MorningReminders).ToListAsync(cancellationToken);
         if (devices.Count == 0)

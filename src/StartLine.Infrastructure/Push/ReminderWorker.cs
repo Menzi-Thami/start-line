@@ -58,7 +58,7 @@ internal sealed partial class ReminderWorker(
                 sleep = next is { } due ? due - time.GetUtcNow() : Timeout.InfiniteTimeSpan;
                 failures = 0;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
                 // A database blip mustn't stop reminders for good. Nothing was lost; try again shortly.
                 LogFailed(logger, e);
@@ -85,7 +85,7 @@ internal sealed partial class ReminderWorker(
 
 /// <summary>
 /// Wakes the reminder worker after a save that changes when a reminder is due: a device turned on or changed, a plan
-/// saved, replaced or rebuilt, or a runner's time zone. The worker's own "sent" marks don't wake it again.
+/// saved, replaced, rebuilt or prepared for a runner, or a runner's time zone. The worker's own "sent" marks don't wake it again.
 /// </summary>
 internal sealed class ReminderScheduleInterceptor(ReminderSignal signal) : SaveChangesInterceptor
 {
@@ -167,7 +167,7 @@ internal sealed class ReminderScheduleInterceptor(ReminderSignal signal) : SaveC
         Activity activity when activity.Source == ActivitySource.Upload => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted,
         ProviderConnection => entry.State is EntityState.Added or EntityState.Deleted
             || entry.State == EntityState.Modified && entry.Property(nameof(ProviderConnection.Status)).IsModified,
-        NotificationDelivery => entry.State == EntityState.Added,
+        NotificationDelivery or PreparedPlan => entry.State == EntityState.Added,
         PushSubscription => entry.State == EntityState.Added
             || (entry.State == EntityState.Modified && entry.Properties.Any(p => p.IsModified
                 && p.Metadata.Name is not (nameof(PushSubscription.LastRemindedOn) or nameof(PushSubscription.LastTestPushAt)

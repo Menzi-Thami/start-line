@@ -17,3 +17,6 @@
 /* Shoes wait under Profile's More, and the upload hint sits under Strava. */
 .account-settings .account-more { margin-top: var(--space-4); }
 .account-settings .account-uploads { margin-top: var(--space-3); }
+.account-settings .settings-group > .disclosure.section { padding-inline: clamp(1rem, 4vw, 1.6rem); }
+.account-settings .private-days { display: grid; gap: var(--space-3); justify-items: start; margin-block: var(--space-4); }
+.account-settings .private-days .field-help { margin: 0; }

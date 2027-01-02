@@ -50,7 +50,7 @@ public static class RemainingWeek
         ArgumentNullException.ThrowIfNull(checkIns);
         ArgumentNullException.ThrowIfNull(activities);
         var week = plan.Weeks.FirstOrDefault(w => w.StartDate <= today && today < w.StartDate.AddDays(7));
-        if (week is null || week.Phase == TrainingPhase.RaceWeek) return [];
+        if (week is null || week.Phase == TrainingPhase.RaceWeek || week.Sessions.Any(s => s.IsEvent)) return [];
         var entries = checkIns.Where(c => c.Date >= week.StartDate && c.Date <= today).ToList();
         var uploads = activities.Where(a => a.Source == ActivitySource.Upload && a.LocalDate >= week.StartDate && a.LocalDate <= today).ToList();
         var missed = week.Sessions.Where(s => s.Date < today && SessionCheckIn.IsCheckable(s.Type)).Any(s =>

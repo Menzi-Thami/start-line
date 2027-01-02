@@ -89,16 +89,18 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
         var token = await TokenAsync(cancellationToken);
         var runs = new List<PersonalRun>();
         var originals = new List<Domain.Activities.ActivityRecording>();
+        var gym = new List<PersonalGymSession>();
         for (var start = 0; ; start += PageSize)
         {
             using var page = await GetJsonAsync(token, "/activitylist-service/activities/search/activities", cancellationToken,
                 ("start", start.ToString(CultureInfo.InvariantCulture)), ("limit", PageSize.ToString(CultureInfo.InvariantCulture)),
                 ("startDate", Iso(first)), ("endDate", Iso(last)));
             var items = page.RootElement.ValueKind == JsonValueKind.Array ? page.RootElement.EnumerateArray().ToList() : [];
+            gym.AddRange(items.Where(i => TypeOf(i) == "strength_training" && Number(i, "duration") > 0).Select(i => new PersonalGymSession(Day(i), Math.Round(Number(i, "duration") / 60))));
             foreach (var item in items.Where(IsRun))
             {
                 var id = item.GetProperty("activityId").GetInt64();
-                var date = DateOnly.ParseExact(item.GetProperty("startTimeLocal").GetString()![..10], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var date = Day(item);
                 var km = Number(item, "distance") / 1000;
                 var load = Number(item, "activityTrainingLoad");
                 var original = await RecordingAsync(token, id, cancellationToken);
@@ -110,25 +112,25 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
         }
 
         var recovery = new Dictionary<DateOnly, PersonalRecovery>();
-        PersonalRecovery Day(DateOnly d) => recovery.TryGetValue(d, out var r) ? r : recovery[d] = new PersonalRecovery(d, null, null, null);
+        PersonalRecovery On(DateOnly d) => recovery.TryGetValue(d, out var r) ? r : recovery[d] = new PersonalRecovery(d, null, null, null);
         for (var a = first; a <= last; a = a.AddDays(SliceDays))
         {
             var b = a.AddDays(SliceDays - 1) < last ? a.AddDays(SliceDays - 1) : last;
             using (var daily = await GetJsonAsync(token, "/usersummary-service/v2/dailysummaries", cancellationToken, ("startDate", Iso(a)), ("endDate", Iso(b))))
                 foreach (var row in Array(daily.RootElement, "data"))
                     if (Date(row, "calendarDate") is { } d && row.TryGetProperty("heartRate", out var hr) && hr.TryGetProperty("restingValue", out var rest) && rest.ValueKind == JsonValueKind.Number)
-                        recovery[d] = Day(d) with { RestingHeartRate = rest.GetInt32() };
+                        recovery[d] = On(d) with { RestingHeartRate = rest.GetInt32() };
             using (var hrv = await GetJsonAsync(token, $"/hrv-service/hrv/daily/{Iso(a)}/{Iso(b)}", cancellationToken))
                 foreach (var row in Array(hrv.RootElement, "hrvSummaries"))
                     if (Date(row, "calendarDate") is { } d && row.TryGetProperty("status", out var status) && status.GetString() is { } s)
-                        recovery[d] = Day(d) with { HrvBalanced = s == "BALANCED" ? true : s is "LOW" or "UNBALANCED" or "POOR" ? false : null };
+                        recovery[d] = On(d) with { HrvBalanced = s == "BALANCED" ? true : s is "LOW" or "UNBALANCED" or "POOR" ? false : null };
             using (var sleep = await GetJsonAsync(token, "/sleep-service/sleep/dailySleepSummariesByDate", cancellationToken, ("startDate", Iso(a)), ("endDate", Iso(b))))
                 foreach (var row in Array(sleep.RootElement, null))
                     if (Date(row, "calendarDate") is { } d && Number(row, "sleepTimeSeconds") is var seconds and > 0)
-                        recovery[d] = Day(d) with { SleepHours = seconds / 3600 };
+                        recovery[d] = On(d) with { SleepHours = seconds / 3600 };
         }
 
-        return new PersonalTrainingData(runs, [.. recovery.Values.OrderBy(r => r.Date)]) { Originals = originals };
+        return new PersonalTrainingData(runs, [.. recovery.Values.OrderBy(r => r.Date)]) { Originals = originals, Gym = gym };
     }
 
     private async Task<Domain.Activities.ActivityRecording?> RecordingAsync(string token, long id, CancellationToken cancellationToken)
@@ -203,9 +205,13 @@ internal sealed class GarminPersonalApi(HttpClient http, IOptions<PersonalCoachO
         return JsonDocument.Parse(text.Length == 0 ? "null" : text);
     }
 
-    private static bool IsRun(JsonElement item) =>
-        item.TryGetProperty("activityType", out var type) && type.TryGetProperty("typeKey", out var key)
-        && key.GetString() is { } k && k.Contains("running", StringComparison.Ordinal);
+    private static bool IsRun(JsonElement item) => TypeOf(item)?.Contains("running", StringComparison.Ordinal) == true;
+
+    private static string? TypeOf(JsonElement item) =>
+        item.TryGetProperty("activityType", out var type) && type.TryGetProperty("typeKey", out var key) ? key.GetString() : null;
+
+    private static DateOnly Day(JsonElement item) =>
+        DateOnly.ParseExact(item.GetProperty("startTimeLocal").GetString()![..10], "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static List<JsonElement> Array(JsonElement root, string? property) =>
         property is null ? root.ValueKind == JsonValueKind.Array ? [.. root.EnumerateArray()] : []

@@ -85,10 +85,13 @@ public sealed class PersonalCoachWeek
     }
 
     /// <summary>The runner's answer to the review's suggestion. Answered once; changing the plan is the caller's job.</summary>
-    public void Answer(bool accept, DateTimeOffset now)
+    /// <param name="applied">What of a weekly recommendation was really applied, when its day had come for some of it.</param>
+    public void Answer(bool accept, DateTimeOffset now, WeeklyProposal? applied = null, string? summary = null)
     {
         if (Status != PersonalCoachWeekStatus.Done || Review is not { Suggestion: CoachSuggestionStatus.Pending } review)
             throw new DomainException("There is no open suggestion for this week.");
         Review = review with { Suggestion = accept ? CoachSuggestionStatus.Accepted : CoachSuggestionStatus.Declined, SuggestionAnsweredAt = now };
+        if (accept && applied is not null)
+            Review = Review with { Proposal = applied, Change = Review.Change with { Summary = summary ?? review.Change.Summary } };
     }
 }

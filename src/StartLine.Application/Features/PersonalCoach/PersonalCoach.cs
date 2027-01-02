@@ -31,6 +31,9 @@ public sealed record PersonalTrainingData(IReadOnlyList<PersonalRun> Runs, IRead
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<Domain.Activities.ActivityRecording> Originals { get; init; } = [];
+
+    /// <summary>Strength sessions the watch recorded: a day and how long, nothing more.</summary>
+    public IReadOnlyList<PersonalGymSession> Gym { get; init; } = [];
 }
 
 /// <summary>Reads one runner's own watch data for a span of days (both inclusive, the runner's local dates).</summary>
@@ -296,6 +299,7 @@ internal sealed partial class PersonalCoachRunner(
                 && (w.IsCutback || w.Phase is TrainingPhase.Taper or TrainingPhase.RaceWeek)),
             MaxHeartRate = runner.MaxHeartRate ?? settings.MaxHeartRate ?? DefaultMaxHeartRate,
             PastSessions = plans.Sessions(forWeek.AddDays(-35), forWeek.AddDays(-1)),
+            Gym = GymFacts.Of(saved),
         };
         var assessment = WeeklyAssessments.Assess(evidence);
         var limits = WeeklyPlanner.Limits(evidence, assessment);
@@ -313,15 +317,20 @@ internal sealed partial class PersonalCoachRunner(
         if (focus is not null) notes.Add(focus);
         if (PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery && focus is null)
             notes.Add("Protect this recovery week before building again.");
-        foreach (var run in evidence.Plan.Sessions.Where(s => s.Date > today && s.Date >= forWeek && s.Date < forWeek.AddDays(7)
-            && !blocked.Contains(s.Date) && s.Type != SessionType.Race && PrivateWeekFocus.Conflict(evidence, s)))
-            notes.Add(FormattableString.Invariant($"Hard lower-body work falls within two days of {run.Date:ddd d MMM}. Keep the lift light or move it away from the run."));
+        notes.AddRange(GymAdaptation.Overruns(evidence, read.Gym));
+        // Only what moving or lightening the leg day can't settle still needs the runner's own judgement.
+        var settled = evidence with { Plan = GymAdaptation.Applied(evidence.Plan, GymAdaptation.Suggest(evidence, assessment)) };
+        foreach (var run in settled.Plan.Sessions.Where(s => s.Date > today && s.Date >= forWeek && s.Date < forWeek.AddDays(7)
+            && !blocked.Contains(s.Date) && s.Type != SessionType.Race && PrivateWeekFocus.Conflict(settled, s)))
+            notes.Add(FormattableString.Invariant($"Hard lower-body work falls within two days of {evidence.Gym.DayOf(run):ddd d MMM}. Keep that run controlled."));
         review = review with { EvidenceNotes = notes };
         bool Valid(WeeklyProposal proposal)
         {
             try
             {
-                WeeklyProposalRules.Apply(saved.Prescription!, proposal, today, blocked, limits).Validate(baseline, baseline.StartDate);
+                var revised = WeeklyProposalRules.Apply(saved.Prescription!, proposal, today, blocked, limits, evidence.Gym);
+                revised.Validate(baseline, baseline.StartDate);
+                evidence.Gym.Overlay(revised).Validate(baseline, baseline.StartDate);
                 return true;
             }
             catch (Domain.Common.DomainException)
@@ -331,7 +340,10 @@ internal sealed partial class PersonalCoachRunner(
         }
 
         var rules = WeeklyPlanner.Propose(evidence, assessment, stamp, review);
-        if (rules is not null && !Valid(rules)) rules = null;
+        // A gym change that doesn't fit the plan never costs the runner the rest of the week's recommendation, nor the other way round.
+        if (rules is not null && !Valid(rules))
+            rules = rules with { Edits = [.. rules.Edits.Where(e => e.Before.Type != SessionType.Strength)] } is { Edits.Count: > 0 } runsOnly && Valid(runsOnly) ? runsOnly
+                : WeeklyPlanner.OnlyGym(rules, evidence, assessment) is { } gymOnly && Valid(gymOnly) ? gymOnly : null;
         var chosen = rules;
         var outcome = "rules_only";
         // Keep the measured repeat prescription when a provider proposes a different workout.
@@ -346,7 +358,7 @@ internal sealed partial class PersonalCoachRunner(
             {
                 try
                 {
-                    var proposed = WeeklyPlanEngine.FromCandidate(candidate, refs, evidence, assessment, stamp);
+                    var proposed = WeeklyPlanner.WithGymOf(WeeklyPlanEngine.FromCandidate(candidate, refs, evidence, assessment, stamp), rules);
                     outcome = Valid(proposed) ? "provider_used" : "provider_invalid";
                     if (outcome == "provider_used") chosen = proposed;
                 }
@@ -360,7 +372,7 @@ internal sealed partial class PersonalCoachRunner(
                 outcome = "provider_hold";
                 // The provider may hold back an increase; it can never hold back easing.
                 if (rules is not null && rules.Edits.Any(e => e.After.DistanceKm > e.Before.DistanceKm
-                    || WeeklyOperations.WorkMinutes(e.After) > WeeklyOperations.WorkMinutes(e.Before))) chosen = null;
+                    || WeeklyOperations.WorkMinutes(e.After) > WeeklyOperations.WorkMinutes(e.Before))) chosen = WeeklyPlanner.OnlyGym(rules, evidence, assessment);
             }
 
             // Consent can be withdrawn while the provider is working: then its candidate is never used.
@@ -374,11 +386,12 @@ internal sealed partial class PersonalCoachRunner(
 
         LogWeeklyPlan(logger, review.WeekStart, outcome, chosen?.Edits.Count ?? 0);
         review = review with { WeeklyOutcome = outcome };
-        if (chosen is null && (limits.NoIncrease || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
-            return review with { Change = CoachChange.None, Suggestion = CoachSuggestionStatus.None, Verdict = PersonalVerdict.Hold };
-        if (chosen is null)
+        var noRuns = chosen is null || chosen.Edits.All(e => e.Before.Type == SessionType.Strength);
+        if (noRuns && (limits.NoIncrease || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
+            review = review with { Change = CoachChange.None, Suggestion = CoachSuggestionStatus.None, Verdict = PersonalVerdict.Hold };
+        if (noRuns)
         {
-            // Nothing to change this week: once both qualifying sessions are done, the faster goal is offered as its own
+            // No run to change this week: once both qualifying sessions are done, the faster goal is offered as its own
             // suggestion (the existing marathon-goal check), never folded into a week of edits.
             var previous = history.OfType<PersonalWeekReview>().FirstOrDefault(w => w.WeekStart == review.WeekStart.AddDays(-7));
             if (!limits.NoIncrease && assessment.Recovery.Status == RecoveryState.Good && pilot.Enabled && pilot.RunnerId == runner.Id
@@ -388,7 +401,7 @@ internal sealed partial class PersonalCoachRunner(
                 try
                 {
                     Revised(saved, goal, today, blocked).Validate(baseline, baseline.StartDate);
-                    return review with { Change = goal with { PlanStamp = stamp }, Suggestion = CoachSuggestionStatus.Pending };
+                    review = review with { Change = goal with { PlanStamp = stamp }, Suggestion = CoachSuggestionStatus.Pending };
                 }
                 catch (Domain.Common.DomainException)
                 {
@@ -396,9 +409,16 @@ internal sealed partial class PersonalCoachRunner(
                 }
             }
 
-            return review;
+            if (chosen is null) return review;
+            // One suggestion a week: a change to paces or the goal comes before a leg day the runner can move themselves.
+            if (review.Change.Kind != CoachChangeKind.None)
+                return review with
+                {
+                    EvidenceNotes = [.. review.EvidenceNotes, .. chosen.Edits.Select(e => FormattableString.Invariant(
+                    $"Leg day on {e.MovedTo ?? e.Before.Date:ddd d MMM} is best moved or kept light this week."))]
+                };
         }
-        chosen = chosen with { Limits = limits, ProviderOutcome = outcome };
+        chosen = chosen! with { Limits = limits, ProviderOutcome = outcome };
         return review with
         {
             Verdict = chosen.WeekKmAfter < chosen.WeekKmBefore ? PersonalVerdict.Ease : review.Verdict,
@@ -565,7 +585,7 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
         var changes = plan.PrescriptionChanges.Select(c => new PersonalCoachChangeDto(c.WeekStart, c.At, c.Kind, c.Summary)
         {
             UndoneAt = c.UndoneAt,
-            Undoable = c is { Kind: CoachChangeKind.WeeklyPlan, After: { } after, UndoneAt: null } && after.All(s => s.Date > today),
+            Undoable = plan.CanUndoWeeklyPlan(c, today),
             Edits = c.After is { } written ? [.. written.Select(a => c.Before.SingleOrDefault(b => b.Id == a.Id) is { } b ? new SessionEdit(a.Id, b, a, "") : null).OfType<SessionEdit>()] : [],
         }).Reverse().ToList();
         var display = latest is null ? null : Domain.Coaching.PersonalCoach.ForDisplay(latest, prescription);
@@ -603,10 +623,10 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
 
         if (suggestion?.Status == "Pending" && latest is { Change.Kind: CoachChangeKind.WeeklyPlan })
         {
-            if (await WeeklyPlanStillHoldsAsync(db, plan, latest, today, cancellationToken) is null)
-                suggestion = suggestion with { Status = "NeedsReview", Summary = WeeklyPlanChangedMessage };
-            else
-                suggestion = suggestion with { Proposal = latest.Proposal };
+            suggestion = await WeeklyPlanStillHoldsAsync(db, plan, latest, today, cancellationToken) is not { } holds
+                ? suggestion with { Status = "NeedsReview", Summary = WeeklyPlanChangedMessage }
+                : holds.Proposal == latest.Proposal ? suggestion with { Proposal = holds.Proposal }
+                : suggestion with { Proposal = holds.Proposal, Summary = WeeklyPlanEngine.Summary(holds.Proposal) };
         }
         else if (suggestion is not null && latest?.Proposal is { } shown)
             suggestion = suggestion with { Proposal = shown };
@@ -658,9 +678,9 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
 
     /// <summary>
     /// The plan with the weekly recommendation applied, if it still applies to the plan and the training as they are now;
-    /// otherwise null. Read and accept run exactly this check, so the card never offers what accepting would refuse.
+    /// otherwise null. Gym changes whose day has come are left out of it, so they never hold back the runs. Read and accept run exactly this check, so the card never offers what accepting would refuse.
     /// </summary>
-    internal static async Task<PrivatePrescription?> WeeklyPlanStillHoldsAsync(IApplicationDbContext db, SavedPlan saved, PersonalWeekReview review,
+    internal static async Task<(PrivatePrescription Plan, WeeklyProposal Proposal)?> WeeklyPlanStillHoldsAsync(IApplicationDbContext db, SavedPlan saved, PersonalWeekReview review,
         DateOnly today, CancellationToken cancellationToken)
     {
         if (review.Proposal is not { Limits: { } limits } proposal || saved.Prescription is not { } prescription
@@ -671,7 +691,9 @@ internal sealed class GetPersonalCoachHandler(IApplicationDbContext db, CurrentR
             limits = limits with { NoIncrease = true };
         try
         {
-            return WeeklyProposalRules.Apply(prescription, proposal, today, blocked, limits);
+            var gym = GymFacts.Of(saved);
+            var ahead = GymAdaptation.StillAhead(proposal, gym, today);
+            return (WeeklyProposalRules.Apply(prescription, ahead, today, blocked, limits, gym), ahead);
         }
         catch (Domain.Common.DomainException)
         {
@@ -730,13 +752,16 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
             throw new ConflictException("suggestion_expired", "This suggestion was for a week that has finished.");
 
         var now = time.GetUtcNow();
+        (WeeklyProposal? Proposal, string? Summary) applied = default;
         if (request.Accept && review.Change.Kind == CoachChangeKind.WeeklyPlan)
         {
-            var revisedWeek = await GetPersonalCoachHandler.WeeklyPlanStillHoldsAsync(db, saved, review, today, cancellationToken)
+            var (revisedWeek, ahead) = await GetPersonalCoachHandler.WeeklyPlanStillHoldsAsync(db, saved, review, today, cancellationToken)
                 ?? throw new ConflictException("suggestion_changed", GetPersonalCoachHandler.WeeklyPlanChangedMessage);
             var weekBaseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
             revisedWeek.Validate(weekBaseline, weekBaseline.StartDate);
-            saved.ReviseByWeeklyPlan(revisedWeek, review.Proposal!, review.WeekStart, now, review.Change.Summary, today);
+            GymFacts.Of(saved).Overlay(revisedWeek).Validate(weekBaseline, weekBaseline.StartDate);
+            applied = (ahead, ahead == review.Proposal ? review.Change.Summary : WeeklyPlanEngine.Summary(ahead));
+            saved.ReviseByWeeklyPlan(revisedWeek, ahead, review.WeekStart, now, applied.Summary!, today);
         }
         else if (request.Accept)
         {
@@ -765,7 +790,7 @@ internal sealed class AnswerPersonalCoachSuggestionHandler(IApplicationDbContext
             else saved.ReviseByCoach(revised, change, today);
         }
 
-        week.Answer(request.Accept, now);
+        week.Answer(request.Accept, now, applied.Proposal, applied.Summary);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -800,6 +825,7 @@ internal sealed class UndoPersonalCoachChangeHandler(IApplicationDbContext db, C
             saved.UndoWeeklyPlan(request.WeekStart, today, logged, time.GetUtcNow());
             var baseline = builder.BuildPlan(SavedPlanMapping.ToQuery(saved));
             saved.Prescription!.Validate(baseline, baseline.StartDate);
+            GymFacts.Of(saved).Overlay(saved.Prescription).Validate(baseline, baseline.StartDate);
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (Domain.Common.DomainException e)

@@ -106,8 +106,21 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
 - **Three reads** (`WeeklyAssessments`): speed (work pace held across recent quality sessions, latest time trial),
   endurance (recorded weekly km, longest run in 30 days, pace-to-heart-rate drift on the longest run when its trace allows;
   an older peak is shown, never used as the starting point; see below), recovery (pain stops progression; load, resting heart rate,
-  HRV, sleep and harder-than-planned efforts strain it; too few readings is unknown). Fuelling and gym are not part of the
-  weekly coach: it never edits a gym session, and the plan guard protects gym without exception.
+  HRV, sleep and harder-than-planned efforts strain it; too few readings is unknown). Fuelling is not part of the
+  weekly coach.
+- **Leg days** (`GymAdaptation`): a hard lower-body session (full load, effort 7 or more) within two days before an
+  interval, tempo or long run gives way before the run does. It moves to the nearest day that week without gym, clear of
+  demanding runs and not next to another leg day. With no such day it gets lighter where it is: about 60% of its sets and
+  time, effort 5 at most, and at least 2 sets and 15 minutes. In a recovery week every leg day gets lighter.
+  - It reads the days gym and runs are really on, moves included, and a finished session by how hard it felt.
+  - It never touches upper body, a finished session, today or the past, and never changes the day of a session the runner
+    moved. Nothing is ever harder, longer or heavier.
+  - Hard legs already done can't be moved, so the run close behind them becomes easy, as before.
+  - The shared plan guard (`EnsureOnlyFutureChanged`) still protects gym everywhere else. Accepting a week goes through its
+    own narrow check (`EnsureWeeklyPlanChange`), which allows only the gym sessions the recommendation names.
+  - There is one suggestion a week. When no run changes and the review already suggests paces or a goal, that stays and the
+    leg day becomes a note.
+  - Strength sessions the watch recorded (day and length only) give one note when a leg day ran far past the plan.
 - **Durability** (`WatchDurability`) asks as much as the Standard coach's `Durability`, in the runs the review reads
   (five weeks). *Durable* takes two finished long runs, one of 60% of the race (about 25 km for a marathon), and the last
   two holding together. *Fading* is two of the last three falling apart, or the longest easy one doing so.
@@ -161,7 +174,9 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   Accept writes every edit in one revision (`SavedPlan.ReviseByWeeklyPlan`); a double tap is the same answer. Plan,
   calendar feed and .FIT downloads read the same prescription, so they change together.
 - **Undo**: `POST /me/personal-coach/changes/{weekStart}/undo` puts back every session the recommendation changed,
-  while all of them are still ahead, unlogged and unchanged since.
+  while all of them are still ahead, unlogged and unchanged since. Gym that was finished, moved again or whose
+  day has come (the old day or the new one) stays as it is and the runs still go back. In the same way, a gym change
+  whose day has come drops out of a recommendation that is still waiting, rather than hold back its runs.
 - **One verdict everywhere**: the private coach pilot's context (Plan and the MCP `get_coaching_context` tool) carries
   `weeklyCoach`: the latest verdict, the recommendation's status, weekly km before and after, the goal outlook, whether a
   trial or qualifying long run is still needed, and `increasesPaused`. While increases are paused (an easing review, a

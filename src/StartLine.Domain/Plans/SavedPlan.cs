@@ -473,7 +473,11 @@ public sealed class SavedPlan
             throw new DomainException("Only the current private plan can be revised by the coach.");
         if (PrescriptionChanges.Any(c => c.WeekStart == reviewWeek && c.UndoneAt is null))
             throw new DomainException("The coach has already changed this week.");
-        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, revised, today);
+        var gym = WeeklyProposalRules.GymIds(proposal);
+        if (GymCompletions.Any(c => gym.Contains(c.SessionId)) || GymMoves.Any(m => gym.Contains(m.SessionId)
+            && Prescription.Sessions.Single(s => s.Id == m.SessionId).Date != revised.Sessions.Single(s => s.Id == m.SessionId).Date))
+            throw new DomainException("You have moved or finished a gym session in this recommendation.");
+        PrescriptionRevision.EnsureWeeklyPlanChange(Prescription, revised, gym, today);
         var ids = proposal.Edits.Select(e => e.SessionId).ToHashSet();
         PrescriptionChanges = [.. PrescriptionChanges, new PrescriptionChange(reviewWeek, now, Coaching.CoachChangeKind.WeeklyPlan, summary,
             [.. Prescription.Sessions.Where(s => ids.Contains(s.Id))], Prescription.Paces)
@@ -503,20 +507,47 @@ public sealed class SavedPlan
         if (!PrivateCoachPilotRevisionRules.SameRacePace(change.PacesBefore, Prescription.Paces))
             throw new DomainException("Your target has changed since. Undo isn't possible.");
         var current = Prescription.Sessions.ToDictionary(s => s.Id);
+        var stays = new HashSet<Guid>();
         foreach (var written in after)
         {
             if (!current.TryGetValue(written.Id, out var now_) || !PrescriptionRevision.Same(now_, written))
                 throw new DomainException("These sessions have changed since. Undo isn't possible.");
+            if (now_.Type == SessionType.Strength)
+            {
+                // Gym that is done, has come or was moved since stays as it is, and the runs still go back.
+                if (!GymCanGoBack(change.Before.Single(s => s.Id == now_.Id), now_, today)) stays.Add(now_.Id);
+                continue;
+            }
+
             if (now_.Date <= today || logged.Contains(now_.Date) || Adjustments.Any(a => a.Date == now_.Date))
                 throw new DomainException("A changed session is today, past or already logged. Undo isn't possible.");
         }
 
-        var before = change.Before.ToDictionary(s => s.Id);
+        if (stays.Count == after.Count)
+            throw new DomainException("This gym session is done, has come or was moved since. Undo isn't possible.");
+        var before = change.Before.Where(s => !stays.Contains(s.Id)).ToDictionary(s => s.Id);
         var restored = Prescription with { Sessions = [.. Prescription.Sessions.Select(s => before.GetValueOrDefault(s.Id) ?? s)] };
-        PrescriptionRevision.EnsureOnlyFutureChanged(Prescription, restored, today);
+        PrescriptionRevision.EnsureWeeklyPlanChange(Prescription, restored, before.Values.Where(s => s.Type == SessionType.Strength).Select(s => s.Id).ToHashSet(), today, undo: true);
         Prescription = restored;
         if (change.Behind is { } left && GoalTraining is { } training) GoalTraining = training with { Behind = [.. training.Behind, .. left] };
         PrescriptionChanges = [.. PrescriptionChanges.Select((c, i) => i == index ? c with { UndoneAt = now } : c)];
+    }
+
+    /// <summary>Whether a gym session the coach changed can still go back: ahead on both days, not done, not moved since and its old day free.</summary>
+    private bool GymCanGoBack(PrivateSession before, PrivateSession now, DateOnly today)
+    {
+        var gym = GymFacts.Of(this);
+        return !gym.IsDone(now.Id) && gym.DayOf(now) > today && before.Date > today
+            && (before.Date == now.Date || !gym.IsMoved(now.Id) && !GymAdaptation.HasGym(Prescription!, gym, now.Id, before.Date));
+    }
+
+    /// <summary>Whether <see cref="UndoWeeklyPlan"/> has something it may still put back: every run it changed is ahead, or there are none and gym can go back.</summary>
+    public bool CanUndoWeeklyPlan(PrescriptionChange change, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (change is not { Kind: CoachChangeKind.WeeklyPlan, After: { } after, UndoneAt: null } || Prescription is null) return false;
+        var runs = after.Where(s => s.Type != SessionType.Strength).ToList();
+        return runs.Count > 0 ? runs.All(s => s.Date > today) : after.Any(s => GymCanGoBack(change.Before.Single(b => b.Id == s.Id), s, today));
     }
 
     public DateTimeOffset CreatedAt { get; private set; }

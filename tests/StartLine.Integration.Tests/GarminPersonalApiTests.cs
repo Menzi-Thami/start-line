@@ -44,7 +44,8 @@ public sealed class GarminPersonalApiTests
             "/activitylist-service/activities/search/activities" => missingList ? new(HttpStatusCode.NotFound) : Ok("""
                 [
                   {"activityId":41,"startTimeLocal":"2026-10-18T06:00:00","distance":7200,"activityTrainingLoad":84,"activityType":{"typeKey":"running"}},
-                  {"activityId":42,"startTimeLocal":"2026-10-18T07:00:00","distance":4500,"activityTrainingLoad":50,"activityType":{"typeKey":"running"}}
+                  {"activityId":42,"startTimeLocal":"2026-10-18T07:00:00","distance":4500,"activityTrainingLoad":50,"activityType":{"typeKey":"running"}},
+                  {"activityId":43,"startTimeLocal":"2026-10-18T18:00:00","duration":3780,"activityType":{"typeKey":"strength_training"}}
                 ]
                 """),
             "/download-service/files/activity/41" => new(fileStatus) { Content = new ByteArrayContent(marker is { } b ? [b] : []) },
@@ -67,6 +68,7 @@ public sealed class GarminPersonalApiTests
         var data = await Api(http).ReadAsync(Day, Day, CancellationToken.None);
 
         data.Runs.Count.ShouldBe(2);
+        data.Gym.Single().ShouldBe(new StartLine.Domain.Coaching.PersonalGymSession(Day, 63));   // never downloaded: only its day and length
         data.Runs[0].Date.ShouldBe(Day);
         data.Runs[0].Kilometres.ShouldBe(7.2);
         data.Runs[0].TrainingLoad.ShouldBe(84);

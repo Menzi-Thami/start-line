@@ -44,9 +44,11 @@ public static class WeeklyPlanner
         var rationale = new List<string>();
         var edits = new List<SessionEdit>();
         LongRunFormat? format = null;
-        var conflict = week.FirstOrDefault(s => PrivateWeekFocus.Conflict(evidence, s));
-        var consolidation = !evidence.PlannedCutback && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery
-            && assessment.Recovery.Status == RecoveryState.Good && WeekKm(evidence.Plan, evidence.ForWeek) >= assessment.Endurance.RecentWeeklyKm;
+        // The leg day gives way before the run does. What it can't settle, such as hard legs already done, still eases the run.
+        var gym = GymAdaptation.Suggest(evidence, assessment);
+        var settled = evidence with { Plan = GymAdaptation.Applied(evidence.Plan, gym) };
+        var conflict = week.FirstOrDefault(s => PrivateWeekFocus.Conflict(settled, s));
+        var consolidation = Consolidates(evidence, assessment);
         var repeat = week.Select(s => RepeatProgression.Suggest(evidence, assessment, s)).FirstOrDefault(edit => edit != null);
 
         if (assessment.Recovery.Status is RecoveryState.Stop or RecoveryState.Strained)
@@ -138,8 +140,11 @@ public static class WeeklyPlanner
             }
         }
 
+        edits.AddRange(gym);
+        rationale.AddRange(gym.Select(e => e.Reason));
+
         var uncertainty = assessment.Coverage.ToList();
-        if (!consolidation && conflict is null && limits.NoIncrease && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained))
+        if (!consolidation && conflict is null && gym.Count == 0 && limits.NoIncrease && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained))
             uncertainty.Add(evidence.Race.Date.DayNumber - evidence.ForWeek.DayNumber < WeeklyProposalRules.TaperDays
                 ? "Taper: the plan stays as written and missed runs aren't made up."
                 : "Not enough evidence to increase training this week.");
@@ -155,6 +160,35 @@ public static class WeeklyPlanner
             LongRun = format,
         };
     }
+
+    /// <summary>A week that gets lighter because the build has earned it, not because anything is wrong.</summary>
+    internal static bool Consolidates(WeeklyEvidence evidence, WeeklyAssessment assessment) =>
+        !evidence.PlannedCutback && PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery
+        && assessment.Recovery.Status == RecoveryState.Good && WeekKm(evidence.Plan, evidence.ForWeek) >= assessment.Endurance.RecentWeeklyKm;
+
+    /// <summary>
+    /// A week the advisor designed, with the leg days the rules eased or moved still in it. The advisor never sees gym, so
+    /// it can't decide against it.
+    /// </summary>
+    public static WeeklyProposal WithGymOf(WeeklyProposal proposal, WeeklyProposal? rules)
+    {
+        ArgumentNullException.ThrowIfNull(proposal);
+        var gym = GymEdits(rules);
+        return gym.Count == 0 ? proposal : proposal with { Edits = [.. proposal.Edits, .. gym], Rationale = [.. proposal.Rationale, .. gym.Select(e => e.Reason)] };
+    }
+
+    /// <summary>The same recommendation with only its gym changes, every run as written. Null when it has none.</summary>
+    public static WeeklyProposal? OnlyGym(WeeklyProposal? rules, WeeklyEvidence evidence, WeeklyAssessment assessment) =>
+        GymEdits(rules) is not { Count: > 0 } gym ? null : rules! with
+        {
+            Edits = gym,
+            Rationale = [.. gym.Select(e => e.Reason)],
+            WeekKmAfter = rules.WeekKmBefore,
+            Goal = Goal(evidence, assessment),
+            LongRun = null,
+        };
+
+    private static List<SessionEdit> GymEdits(WeeklyProposal? proposal) => proposal?.Edits.Where(e => e.Before.Type == SessionType.Strength).ToList() ?? [];
 
     /// <summary>Old wins, a missing review or two copies of one week cannot establish consecutive readiness.</summary>
     private static bool HasProgressionHistory(WeeklyEvidence evidence) =>
@@ -278,7 +312,7 @@ public static class WeeklyPlanner
             return null;
         var (trial, longRun) = Qualifying(evidence, deadline);
         if (!trial && assessment.Speed.Status is not SpeedStatus.Struggling
-            && week.FirstOrDefault(s => s.Date <= deadline && !PrivateWeekFocus.NearLegDay(evidence, s.Date) && WeeklyOperations.CanHostTimeTrial(s)) is { } host)
+            && week.FirstOrDefault(s => s.Date <= deadline && !PrivateWeekFocus.NearLegDay(evidence, evidence.Gym.DayOf(s)) && WeeklyOperations.CanHostTimeTrial(s)) is { } host)
             return new SessionEdit(host.Id, host, WeeklyOperations.AsTimeTrial(host, evidence.Plan.Paces),
                 string.Create(CultureInfo.InvariantCulture, $"Scheduled a 10 km time trial in place of {host.Title}: a faster goal needs one before {deadline:d MMM}."));
         if (!longRun && assessment.Endurance.Status is EnduranceStatus.Building or EnduranceStatus.Durable && !LastLongRunWasQuality(evidence)

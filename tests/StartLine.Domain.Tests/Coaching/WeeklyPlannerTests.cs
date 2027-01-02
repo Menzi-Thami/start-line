@@ -8,7 +8,7 @@ using StartLine.Domain.Running;
 namespace StartLine.Domain.Tests.Coaching;
 
 /// <summary>The synthetic acceptance cases in docs/private-coach-acceptance.json, against the real planner and rules.</summary>
-public class WeeklyPlannerTests
+public partial class WeeklyPlannerTests
 {
     private static readonly DateOnly Monday = new(2027, 1, 11);
     private static readonly DateOnly Today = Monday.AddDays(-1);
@@ -107,7 +107,8 @@ public class WeeklyPlannerTests
         limits.NoIncrease.ShouldBeTrue();
         var lighter = proposal.ShouldNotBeNull();
         lighter.WeekKmAfter.ShouldBeLessThan(lighter.WeekKmBefore);
-        WeeklyProposalRules.Apply(week.Plan, lighter, Today, evidence.ProtectedDates, limits).Sessions.ShouldContain(week.LegDay);
+        WeeklyProposalRules.Apply(week.Plan, lighter, Today, evidence.ProtectedDates, limits, evidence.Gym).Sessions
+            .Single(s => s.Id == week.LegDay.Id).ReducedLoad.ShouldBeTrue();   // a recovery week is lighter in the gym too
         Plan(evidence with { PlannedCutback = true }).Proposal.ShouldBeNull();
         PrivateWeekFocus.Phase(evidence with { ForWeek = RaceDay.AddDays(-14) }, WeeklyAssessments.Assess(evidence)).ShouldBe(PrivatePhase.Taper);
         PrivateWeekFocus.Phase(evidence with { ForWeek = RaceDay.AddDays(-6) }, WeeklyAssessments.Assess(evidence)).ShouldBe(PrivatePhase.Race);
@@ -126,9 +127,10 @@ public class WeeklyPlannerTests
         var input = WithGym(legs);
         var (proposal, limits) = Plan(input);
         limits.NoIncrease.ShouldBeTrue();
+        // The leg day gives way and the run stays as written.
         var change = proposal.ShouldNotBeNull();
-        change.Edits.Single().After.Type.ShouldBe(SessionType.Easy);
-        WeeklyProposalRules.Apply(input.Plan, change, Today, input.ProtectedDates, limits).Sessions.ShouldContain(legs);
+        change.Edits.Single().SessionId.ShouldBe(legs.Id);
+        WeeklyProposalRules.Apply(input.Plan, change, Today, input.ProtectedDates, limits, input.Gym).Sessions.ShouldContain(week.Quality);
         Plan(WithGym(legs with { Gym = GymClass.Upper })).Limits.NoIncrease.ShouldBeFalse();
         Plan(WithGym(legs with { ReducedLoad = true })).Limits.NoIncrease.ShouldBeFalse();
         Plan(input with { ProtectedDates = new HashSet<DateOnly> { week.Quality.Date } }).Proposal?.Edits.ShouldNotContain(e => e.SessionId == week.Quality.Id);
@@ -234,7 +236,7 @@ public class WeeklyPlannerTests
         var edits = proposal.ShouldNotBeNull().Edits;
         edits.Single(e => e.Before.Type == SessionType.Intervals).After.Steps[1].Times.ShouldBe(7);
         edits.Any(e => e.Before.Type == SessionType.LongRun && e.After.DistanceKm < e.Before.DistanceKm).ShouldBeTrue();
-        WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits);
+        WeeklyProposalRules.Apply(evidence.Plan, proposal, Today, evidence.ProtectedDates, limits, evidence.Gym);
     }
 
     [Fact]
@@ -515,7 +517,7 @@ public class WeeklyPlannerTests
     }
 
     [Fact]
-    public void The_weekly_coach_never_edits_gym()
+    public void Gym_is_never_edited_without_knowing_what_the_runner_moved_or_did()
     {
         var week = FortyEight();
         var (proposal, limits) = Plan(Evidence(week));

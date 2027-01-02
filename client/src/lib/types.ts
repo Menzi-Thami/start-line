@@ -197,6 +197,8 @@ export interface SessionEdit {
   before: PrivateSession
   after: PrivateSession
   reason: string
+  /** The day a gym session is really on, when the runner moved it. */
+  movedTo?: string | null
 }
 
 /** The coach's complete recommendation for one week, accepted or declined as a whole. */

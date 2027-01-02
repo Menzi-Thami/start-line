@@ -136,7 +136,7 @@ public sealed record WorkoutExecution(IReadOnlyList<StageExecution> Stages)
         return seconds < PaceWindowSeconds ? null : end > start ? seconds * 1000 / (end - start) : double.PositiveInfinity;
     }
 
-    private static bool IsPause(double metres, double seconds) =>
+    internal static bool IsPause(double metres, double seconds) =>
         metres <= MaximumPausedMetres && metres / seconds < Track.MinMovingMetresPerSecond;
 
     /// <summary>

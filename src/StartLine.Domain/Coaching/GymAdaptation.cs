@@ -78,6 +78,10 @@ public static class GymAdaptation
         return plan.Sessions.Where(s => IsDemanding(s) && gym.DayOf(s).DayNumber - day.DayNumber is >= 0 and <= DaysInTheLegs).MinBy(gym.DayOf);
     }
 
+    /// <summary>A race on the way is still in the legs that day.</summary>
+    private static bool AfterRace(IEnumerable<PrivateSession> sessions, GymFacts gym, DateOnly day) =>
+        sessions.Any(s => s.Event == true && day.DayNumber - gym.DayOf(s).DayNumber is > 0 and <= DaysInTheLegs);
+
     /// <summary>The same session with fewer sets, less time and less effort, or null when it's already as light as it gets.</summary>
     public static PrivateSession? Lighter(PrivateSession session)
     {
@@ -169,6 +173,7 @@ public static class GymAdaptation
         if (gym.IsMoved(before.Id)) throw new DomainException("You chose this gym session's day, so the coach leaves it there.");
         if (HasGym(plan, gym, before.Id, after.Date) || HasGym(revised, gym, before.Id, after.Date)) throw new DomainException("That day already has gym.");
         if (IsHardLegDay(after) && RunAfter(revised, gym, after.Date) is not null) throw new DomainException("That day is too close to a demanding run.");
+        if (IsHardLegDay(after) && AfterRace(revised.Sessions, gym, after.Date)) throw new DomainException("That day is too soon after a race.");
     }
 
     /// <summary>The same gym session apart from its day and how much of it there is, and no part of it is more.</summary>
@@ -198,7 +203,7 @@ public static class GymAdaptation
     {
         var gym = evidence.Gym;
         return Enumerable.Range(0, 7).Select(evidence.ForWeek.AddDays)
-            .Where(day => day != legs.Date && Open(evidence, day) && !HasGym(plan, gym, legs.Id, day) && RunAfter(plan, gym, day) is null
+            .Where(day => day != legs.Date && Open(evidence, day) && !HasGym(plan, gym, legs.Id, day) && RunAfter(plan, gym, day) is null && !AfterRace(plan.Sessions.Concat(evidence.Written), gym, day)
                 && !plan.Sessions.Any(s => s.Gym == GymClass.Lower && s.Id != legs.Id && Math.Abs(gym.DayOf(s).DayNumber - day.DayNumber) < 2))
             .OrderBy(day => Math.Abs(day.DayNumber - legs.Date.DayNumber)).ThenBy(day => day).Select(day => (DateOnly?)day).FirstOrDefault();
     }

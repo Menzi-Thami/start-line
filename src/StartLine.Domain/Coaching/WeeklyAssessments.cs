@@ -45,6 +45,12 @@ public sealed record WeeklyEvidence(
 {
     public bool PlannedCutback { get; init; }
 
+    /// <summary>Next week is lighter on purpose, or has another race in it or just behind it. The plan was written around that, so nothing is added.</summary>
+    public bool AsWritten => PlannedCutback || HasEvent(ForWeek) || HasEvent(ForWeek.AddDays(-7));
+
+    /// <summary>Another race on the way in the week from this Monday.</summary>
+    public bool HasEvent(DateOnly monday) => Plan.Sessions.Concat(Written).Any(s => s.Event == true && s.Date >= monday && s.Date < monday.AddDays(7));
+
     /// <summary>Longest run of an earlier training cycle, kept apart from recent load.</summary>
     public double? HistoricalLongestKm { get; init; }
 
@@ -81,7 +87,7 @@ public static class WeeklyAssessments
         if (runs.Count == 0) coverage.Add("No watch runs were available for the last four weeks.");
         var recovery = evidence.Recovery.Where(r => r.Date >= windowStart && r.Date < evidence.ForWeek).ToList();
         if (recovery.Count < MinimumRecoveryObservations) coverage.Add("Too few sleep, HRV or resting heart rate readings to compare with your usual.");
-        return new WeeklyAssessment(Speed(reviews), Endurance(evidence, runs), Recovery(evidence, reviews, recovery))
+        return new WeeklyAssessment(Speed(reviews, evidence), Endurance(evidence, runs), Recovery(evidence, reviews, recovery))
         {
             Coverage = coverage,
         };
@@ -94,9 +100,11 @@ public static class WeeklyAssessments
             .Select(g => g.OrderByDescending(r => r.Samples.Count).First())
             .OrderBy(r => r.Date)];
 
-    private static SpeedRead Speed(List<PersonalWeekReview> reviews)
+    private static SpeedRead Speed(List<PersonalWeekReview> reviews, WeeklyEvidence evidence)
     {
-        var quality = reviews.Take(3).SelectMany(r => r.Sessions).Where(s => s.WorkMinutesPlanned is > 0 && s.WorkMinutesAtPace is not null).ToList();
+        // Another race on the way is a result, not a quality session that was held or missed.
+        var races = evidence.Written.Where(s => s.Event == true).Select(s => s.Id).ToHashSet();
+        var quality = reviews.Take(3).SelectMany(r => r.Sessions).Where(s => s.WorkMinutesPlanned is > 0 && s.WorkMinutesAtPace is not null && !races.Contains(s.SessionId)).ToList();
         var onPace = quality.Count(s => s.WorkMinutesAtPace >= PersonalCoach.WorkShareHeld * s.WorkMinutesPlanned);
         var short_ = quality.Count(s => s.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * s.WorkMinutesPlanned);
         var benchmark = reviews.Select(r => r.TimeTrial).FirstOrDefault(t => t is not null);
@@ -246,7 +254,7 @@ public static class PrivateWeekFocus
                       from outcome in review.Sessions
                       where outcome.WorkMinutesPlanned > 0 && outcome.WorkMinutesAtPace < PersonalCoach.WorkShareFailed * outcome.WorkMinutesPlanned
                       join session in evidence.Written on outcome.SessionId equals session.Id
-                      where !session.IsTimeTrial && session.Date == outcome.Date && session.Date >= review.WeekStart && session.Date < review.TargetWeek
+                      where !session.IsTimeTrial && session.Event != true && session.Date == outcome.Date && session.Date >= review.WeekStart && session.Date < review.TargetWeek
                       select (Threshold: IsThreshold(session.Type), Speed: session.Type == SessionType.Intervals, review.WeekStart)).Distinct().ToList();
         return (misses.Count(m => m.Threshold) >= 2, misses.Count(m => m.Speed) >= 2);
     }

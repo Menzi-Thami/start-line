@@ -315,7 +315,7 @@ internal sealed partial class PersonalCoachRunner(
         };
         var notes = review.EvidenceNotes.ToList();
         if (focus is not null) notes.Add(focus);
-        if (PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery && focus is null)
+        if (PrivateWeekFocus.Phase(evidence, assessment) == PrivatePhase.Recovery && focus is null && !evidence.HasEvent(forWeek))
             notes.Add("Protect this recovery week before building again.");
         notes.AddRange(GymAdaptation.Overruns(evidence, read.Gym));
         if (TrainingBlock.Outlook(evidence) is { } ahead) notes.Add(ahead);
@@ -388,7 +388,9 @@ internal sealed partial class PersonalCoachRunner(
         LogWeeklyPlan(logger, review.WeekStart, outcome, chosen?.Edits.Count ?? 0);
         review = review with { WeeklyOutcome = outcome };
         var noRuns = chosen is null || chosen.Edits.All(e => e.Before.Type == SessionType.Strength);
-        if (noRuns && (limits.NoIncrease || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
+        // A good time trial is only reviewed once too: a week kept as written around another race doesn't throw its paces away.
+        var holdPaces = review.TimeTrial is null ? limits.NoIncrease : WeeklyPlanner.HoldsBack(evidence, assessment);
+        if (noRuns && (holdPaces || outcome == "provider_hold") && review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: > 0 })
             review = review with { Change = CoachChange.None, Suggestion = CoachSuggestionStatus.None, Verdict = PersonalVerdict.Hold };
         // A slow time trial is only reviewed once, so its easier paces come before any other change. Recovery still comes first.
         if (review.Change is { Kind: CoachChangeKind.Paces, PaceShiftSeconds: < 0 } && assessment.Recovery.Status is not (RecoveryState.Stop or RecoveryState.Strained)

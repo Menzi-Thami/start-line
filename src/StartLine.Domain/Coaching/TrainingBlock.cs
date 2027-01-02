@@ -37,7 +37,7 @@ public static class TrainingBlock
     public static double? JumpFactor(WeeklyEvidence evidence)
     {
         ArgumentNullException.ThrowIfNull(evidence);
-        if (evidence.PlannedCutback || Tapers(evidence, evidence.ForWeek) || Recent(evidence) is not { } recent) return null;
+        if (evidence.PlannedCutback || evidence.HasEvent(evidence.ForWeek) || Tapers(evidence, evidence.ForWeek) || Recent(evidence) is not { } recent) return null;
         var (written, most) = (WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek), recent.Max() * JumpFrom);
         return written > most + 0.5 ? Math.Clamp(Math.Floor(most / written * 100) / 100, PersonalCoach.LightestWeek, 0.99) : null;
     }
@@ -49,7 +49,7 @@ public static class TrainingBlock
     public static bool LighterWeekDue(WeeklyEvidence evidence)
     {
         ArgumentNullException.ThrowIfNull(evidence);
-        if (evidence.PlannedCutback || Tapers(evidence, evidence.ForWeek.AddDays(7)) || Recent(evidence) is not { } recent) return false;
+        if (evidence.AsWritten || Tapers(evidence, evidence.ForWeek.AddDays(7)) || Recent(evidence) is not { } recent) return false;
         if (evidence.Reviews.Any(r => r is { Suggestion: CoachSuggestionStatus.Accepted, Proposal: { } eased } && eased.WeekKmAfter < eased.WeekKmBefore * StillBuilding
             && r.TargetWeek >= evidence.ForWeek.AddDays(-7 * (Weeks - 1)) && r.TargetWeek < evidence.ForWeek)) return false;
         var (next, after) = (WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek), WeeklyPlanner.WeekKm(evidence.Plan, evidence.ForWeek.AddDays(7)));
@@ -69,7 +69,7 @@ public static class TrainingBlock
             if (Tapers(evidence, monday)) return null;
             reach *= Growth;
             var written = WeeklyPlanner.WeekKm(evidence.Plan, monday);
-            if (written > reach * 1.05)
+            if (written > reach * 1.05 && !evidence.HasEvent(monday))
                 return string.Create(CultureInfo.InvariantCulture,
                     $"Further ahead, the plan asks for {written:0} km in the week of {monday:d MMM}. Adding 10% a week from your {recent.Max():0} km gets you to about {reach:0} km by then, so expect lighter suggestions unless your weeks catch up.");
         }

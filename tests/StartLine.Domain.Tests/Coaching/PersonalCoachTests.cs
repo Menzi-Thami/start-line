@@ -406,6 +406,119 @@ public class PersonalCoachTests
         review.Change.Kind.ShouldBe(CoachChangeKind.None);
     }
 
+    /// <summary>The run with the watch paused for a while each time it reaches one of these distances.</summary>
+    private static PersonalRun Paused(PersonalRun run, double seconds, params double[] atKm)
+    {
+        var samples = new List<ActivitySample>();
+        var (paused, next) = (TimeSpan.Zero, 0);
+        foreach (var sample in run.Samples)
+        {
+            samples.Add(sample with { Elapsed = sample.Elapsed + paused });
+            if (next == atKm.Length || sample.DistanceMetres < atKm[next] * 1000) continue;
+            paused += TimeSpan.FromSeconds(seconds);
+            next++;
+            samples.Add(sample with { Elapsed = sample.Elapsed + paused });
+        }
+
+        return run with { Samples = samples };
+    }
+
+    private static SessionOutcome ThresholdOf(PersonalRun run, out PersonalWeekReview review)
+    {
+        var week = AsPlanned().ToArray();
+        week[0] = run;
+        review = Review(Plan(), week, recovery: Recovery(d => new PersonalRecovery(d, 54, true, 5)));
+        return review.Sessions.Single(s => s.Date == run.Date);
+    }
+
+    [Theory]
+    [InlineData(20, 2.8, 4.7, 6.6)] // traffic lights in the middle of each rep
+    [InlineData(200, 1.0)] // a stop in the warm-up
+    public void A_paused_watch_does_not_hide_work_run_at_pace(double seconds, params double[] atKm)
+    {
+        var done = QualityDone(Week.AddDays(1));
+        var unpaused = ThresholdOf(done, out _).WorkMinutesAtPace.ShouldNotBeNull();
+        var threshold = ThresholdOf(Paused(done, seconds, atKm), out var review);
+
+        threshold.WorkMinutesAtPace.ShouldNotBeNull().ShouldBe(unpaused, 1);
+        review.Wins.ShouldContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Recoveries_stood_out_on_a_paused_watch_are_still_recoveries()
+    {
+        var run = Run(Week.AddDays(1), 100, (2, 420, 135), (1.6, 300, 176), (1.6, 300, 178), (1.6, 300, 180), (2, 420, 140));
+        ThresholdOf(Paused(run, 120, 3.6, 5.2), out var review).WorkMinutesAtPace.ShouldNotBeNull().ShouldBeInRange(23, 25);
+        review.Wins.ShouldContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+        review.Sessions.Single(s => s.Date == run.Date).Reps.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Recoveries_stood_out_leave_no_allowance_for_resting_inside_the_work_either()
+    {
+        var run = Run(Week.AddDays(1), 100, (2, 420, 135), (1.6, 300, 176), (1.6, 300, 178), (1.6, 300, 180), (2, 420, 140));
+        // Both recoveries, and a stop of a minute in the middle of each rep.
+        List<double> stops = [3.6, 5.2];
+        var broken = Paused(Paused(run, 120, [.. stops]), 60, 2.8, 4.4, 6);
+        ThresholdOf(broken, out _).WorkMinutesAtPace.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Some_of_the_work_lost_to_a_pause_is_left_unassessed()
+    {
+        // Two of three reps recorded and ten minutes paused: the third may have been run.
+        var run = Run(Week.AddDays(1), 100, (2, 420, 135), (1.6, 300, 176), (1.6, 300, 178), (4, 420, 140));
+        ThresholdOf(Paused(Paused(run, 120, 3.6), 600, 5.2), out var review).WorkMinutesAtPace.ShouldBeNull();
+        review.EaseSignals.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Work_broken_up_by_long_pauses_is_not_held_at_pace()
+    {
+        var threshold = ThresholdOf(Paused(QualityDone(Week.AddDays(1)), 200, 2.8, 4.7, 6.6), out var review);
+
+        threshold.WorkMinutesAtPace.ShouldBeNull();
+        review.Wins.ShouldNotContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+        review.Flags.ShouldNotContain(f => f.Contains("at work pace", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Jogged_recoveries_leave_no_allowance_for_resting_inside_the_work()
+    {
+        // Every jog was run, and each rep was really four short ones with 40 seconds standing between them.
+        ThresholdOf(Paused(QualityDone(Week.AddDays(1)), 40, 2.4, 2.8, 3.2, 4.3, 4.7, 5.1, 6.2, 6.6, 7), out var review).WorkMinutesAtPace.ShouldBeNull();
+        review.Wins.ShouldNotContain(w => w.Contains("work pace held", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Work_run_while_the_watch_was_still_paused_is_not_a_miss()
+    {
+        // The last rep and a half never reached the recording: one long pause where they were.
+        var run = Run(Week.AddDays(1), 100, (2, 420, 135), (1.6, 300, 176), (0.3, 450, 150), (0.8, 300, 178), (4, 420, 140));
+        ThresholdOf(Paused(run, 760, 4.7), out var review).WorkMinutesAtPace.ShouldBeNull();
+        review.EaseSignals.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_race_on_the_way_run_slower_than_written_is_a_result_not_a_failed_session()
+    {
+        PrivatePrescription WithRace(bool? isEvent) => Plan() is var plan ? plan with
+        {
+            Sessions = [.. plan.Sessions.Select(s => s.Date == Week.AddDays(1) ? s with { Event = isEvent } : s)],
+        } : null!;
+        PersonalWeekReview After(bool? isEvent) => Review(WithRace(isEvent), [Run(Week.AddDays(1), 100, (9, 380, 160)), .. AsPlanned().Skip(1)]);
+
+        After(null).EaseSignals.ShouldNotBeEmpty();
+        After(true).EaseSignals.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_slow_session_is_still_slow_with_a_pause_in_it()
+    {
+        ThresholdOf(Paused(Run(Week.AddDays(1), 100, (9, 380, 160)), 45, 4), out var review).WorkMinutesAtPace.ShouldBe(0);
+        review.EaseSignals.Count.ShouldBe(2);
+    }
+
     [Fact]
     public void A_fully_sampled_slow_run_cannot_stand_in_for_an_untraced_run_on_the_same_day()
     {

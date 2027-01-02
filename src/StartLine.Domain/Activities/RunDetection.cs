@@ -117,16 +117,26 @@ public static class RunDetection
         var longRun = usual is not null && run.MovingTime.TotalMinutes >= ShortestLongRunMinutes
             && run.DistanceKm >= Median(samples.Select(o => o.Km)) * LongRunShare;
 
-        if (run.PaceBlocks is not { Count: > 0 } blocks)
+        if (run.PaceBlocks is not { Count: > 0 } recorded)
             return FromSplits(run, usual, longRun, consentedMaxHeartRate);
 
+        var detected = Read(run, recorded, others, usual, longRun, consentedMaxHeartRate, evidence: true);
+        if (detected.Type != DetectedRunType.Intervals) return detected;
+        // A few short walks in a hard effort look like intervals. Without them it's read again, for what it was only: a jog
+        // between repeats can look the same as a walk, so nothing joined this way is race evidence.
+        var joined = PaceBlocks.JoinBriefBreaks(run);
+        return joined.Count == recorded.Count ? detected : Read(run, joined, others, usual, longRun, consentedMaxHeartRate, evidence: false);
+    }
+
+    private static DetectedRun Read(Activity run, IReadOnlyList<PaceBlock> blocks, List<Activity> others, double? usual, bool longRun, int? consentedMaxHeartRate, bool evidence)
+    {
         var work = Work(run, blocks, usual);
         if (work.Count >= FewestIntervals && Median(work.Select(b => b.Seconds)) < LongestIntervalSeconds)
             return Describe(DetectedRunType.Intervals, work);
 
         // Without other runs to compare with, only a clear pattern of repetitions can be told apart.
         if (usual is not { } pace) return DetectedRun.Unclear;
-        var effort = Effort(run, blocks, others, pace);
+        var effort = evidence ? Effort(run, blocks, others, pace) : null;
         if (effort is not null && effort.DistanceMetres >= run.DistanceMetres * TimeTrialShare)
             return new(DetectedRunType.TimeTrial, 1, effort.DistanceMetres, effort.Elapsed.TotalSeconds * 1000 / effort.DistanceMetres, effort);
 

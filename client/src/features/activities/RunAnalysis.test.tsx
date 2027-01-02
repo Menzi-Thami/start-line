@@ -188,3 +188,23 @@ it('shows trial evidence instead of interval detection and an empty rating', asy
   await userEvent.setup().click(await screen.findByRole('button', { name: 'Full analysis' }))
   expect(screen.queryByText(/Looks like intervals|enough detail to rate|Nothing here needs explaining|Nothing to fix/)).not.toBeInTheDocument()
 })
+
+it('puts the trial’s rating under its review, with one next step between them', async () => {
+  const source = longRunFixture as Activity
+  const run: Activity = {
+    ...source, plan: { ...source.plan!, sessionType: 'Tempo', title: '5 km time trial' },
+    bestEfforts: [{ distanceMetres: 5000, seconds: 1500, previousBestSeconds: null } as Activity['bestEfforts'][number]],
+    sessionAssessment: { purpose: 'Threshold', completion: 'PlannedVolumeRecorded', execution: 'WithinGuide', confidence: 'Estimated', alignment: 'Inferred',
+      observedPaceSecondsPerKm: 300, guideFastestSecondsPerKm: 290, guideSlowestSecondsPerKm: 310, stages: [] },
+    rating: { level: 'NailedIt', checks: [{ kind: 'Pace', result: 'Good', observed: 300, from: 290, to: 310, parts: 1, partsGood: 1 }] },
+  }
+  open(run, null)
+  expect(screen.getByRole('region', { name: 'Time trial review' })).toHaveTextContent('25:00')
+  const rating = screen.getByRole('region', { name: 'How it went' })
+  expect(rating).toHaveTextContent('Nailed it')
+  expect(rating).toHaveTextContent('5:00/km, on target')
+  expect(rating).not.toHaveTextContent('Why it matters')
+  await userEvent.setup().click(within(rating).getByText('How this is worked out'))
+  expect(rating).toHaveTextContent('wherever in the recording you ran it')
+  expect(rating).not.toHaveTextContent('estimated from recording start')
+})

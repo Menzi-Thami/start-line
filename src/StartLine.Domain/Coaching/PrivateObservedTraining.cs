@@ -91,7 +91,8 @@ public static class PrivateObservedTraining
             var allWork = assessment.Stages.Where(s => s.Purpose == StagePurpose.Work).ToList();
             var work = allWork.Where(s => s.Limit == StageLimit.None).ToList();
             if (work.Count > 0) quality++;
-            if (run.LocalDate >= today.AddDays(-21) && work.Count > 0 && work.Count == allWork.Count
+            // A time trial is a measurement: a slow one is a result, not a missed pace.
+            if (run.LocalDate >= today.AddDays(-21) && !trialRuns.ContainsKey(run.Id) && work.Count > 0 && work.Count == allWork.Count
                 && assessment.Completion == SessionCompletion.PlannedVolumeRecorded
                 && assessment.Execution is SessionExecution.SlowerThanGuide or SessionExecution.WithinGuide or SessionExecution.FasterThanGuide
                 && !checkIns.Any(c => c.Date == run.LocalDate && (c.Pain != PainLevel.None || c.Ill || c.Cramps))

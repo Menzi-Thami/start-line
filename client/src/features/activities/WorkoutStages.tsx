@@ -54,10 +54,12 @@ function workObservation(result: StageAssessment, stage: Stage) {
 }
 
 /** Observed values in estimated windows. Assessment policy comes from the shared session-specific API model. */
-export function WorkoutStages({ execution, assessment, units }: {
+export function WorkoutStages({ execution, assessment, units, trial = false }: {
   execution?: WorkoutExecution | null
   assessment?: SessionAssessment | null
   units: Units
+  /** A planned time trial is timed over its quickest stretch, not from where the plan would put it. */
+  trial?: boolean
 }) {
   if (!execution?.stages.length) {
     return <section className="panel"><h3>Each part of the workout</h3><p>This run can’t be split into the workout’s parts: the recording doesn’t have the detail.</p></section>
@@ -106,7 +108,7 @@ export function WorkoutStages({ execution, assessment, units }: {
       </li>
     })}</ol>
     <details className="workout-window-help"><summary>About these pace windows</summary>
-      <p className="field-help">Lined up from when you pressed start. These are estimated windows, not confirmed repetitions: a work comparison shows the pace in that window against its guide. Near pace means the observation is just outside the planned range but within its assessment tolerance.</p>
+      <p className="field-help">{trial ? 'Your time trial is timed over its quickest stretch, wherever you ran it. The other parts are lined up' : 'Lined up'} from when you pressed start. These are estimated windows, not confirmed repetitions: a work comparison shows the pace in that window against its guide. Near pace means the observation is just outside the planned range but within its assessment tolerance.</p>
     </details>
   </section>
 }

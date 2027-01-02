@@ -14,9 +14,11 @@ export const CONFIDENCE: Record<SessionAssessment['confidence'], string> = {
   Recorded: 'Recorded', Estimated: 'Estimated', Unknown: 'Not enough data',
 }
 
-export function alignmentAdvice(assessment: SessionAssessment): string {
+export function alignmentAdvice(assessment: SessionAssessment, trial = false): string {
   if (assessment.purpose === 'Race' && assessment.alignment === 'WholeRecording')
     return 'This observation uses recorded elapsed time, including stops. It does not establish an official finish result.'
+  if (trial && assessment.alignment === 'Inferred')
+    return 'The trial is judged on its quickest time over the distance, stops included, wherever in the recording you ran it.'
   switch (assessment.alignment) {
     case 'Inferred': return 'Workout windows are estimated from recording start. Repetition boundaries are not confirmed; they cannot establish that every repetition was completed.'
     case 'WholeRecording': return 'This observation uses the whole recording. Pace describes movement; it does not establish how hard the run felt.'

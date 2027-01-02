@@ -9,11 +9,13 @@ const PIPS: Record<RunRating['level'], number> = { NailedIt: 3, GoodRun: 2, OffP
 const NOT_RATED: RunRating = { level: 'NotRated', checks: [] }
 
 /** How the run went: a rating, the checks behind it and one thing to take away. How hard it felt stays the runner's own answer. */
-export function RunRatingCard({ run, assessment, units, onOpenAccount }: {
+export function RunRatingCard({ run, assessment, units, onOpenAccount, trial = false }: {
   run: Activity
   assessment?: SessionAssessment | null
   units: Units
   onOpenAccount?: () => void
+  /** Shown under a time trial's own review, which already gives the next step. */
+  trial?: boolean
 }) {
   // No current assessment (an expired copy or an older response): never show a rating without its evidence.
   const rating = assessment && run.rating ? run.rating : NOT_RATED
@@ -34,7 +36,7 @@ export function RunRatingCard({ run, assessment, units, onOpenAccount }: {
         <span><strong>{CHECK_LABEL[check.kind]}</strong> {checkLine(check, run, purpose, units)}</span>
       </li>)}
     </ul>}
-    {next && <p className="run-rating-next"><strong>{rating.level === 'NailedIt' ? 'Why it matters' : 'Next time'}</strong> {next}</p>}
+    {next && !trial && <p className="run-rating-next"><strong>{rating.level === 'NailedIt' ? 'Why it matters' : 'Next time'}</strong> {next}</p>}
     {needsMax && <p className="field-help">Add your max heart rate{' '}
       {onOpenAccount ? <button type="button" className="link-button" onClick={onOpenAccount}>in Account</button> : 'in Account'}{' '}
       and your runs get a heart rate check too.</p>}
@@ -46,7 +48,7 @@ export function RunRatingCard({ run, assessment, units, onOpenAccount }: {
         <div><dt>Execution</dt><dd>{EXECUTION[assessment.execution]}</dd></div>
         <div><dt>Confidence</dt><dd>{CONFIDENCE[assessment.confidence]}</dd></div>
       </dl>
-      <p className="field-help">{alignmentAdvice(assessment)}</p>
+      <p className="field-help">{alignmentAdvice(assessment, trial)}</p>
     </details>}
   </section>
 }

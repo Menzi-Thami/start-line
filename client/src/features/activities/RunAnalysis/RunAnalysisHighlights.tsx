@@ -48,6 +48,8 @@ export function PlanExecutionCard({ run, units, analysis = null, analysisFailed 
   const race = run.plan?.sessionType === 'Race' && run.plan.plannedKm > 0
   const km = trialKm(run)
   const trial = km && run.kind !== 'Other' ? trialReview(run, km, units) : null
+  // The trial's own review says what to do next. Its rating adds the checks against the plan, once there are any.
+  const rated = run.sessionAssessment != null && run.rating != null && run.rating.level !== 'NotRated'
   const lines = race || trial || run.kind === 'Other' ? [] : sessionReview(run, units, analysis)
   return (
     <>
@@ -55,7 +57,9 @@ export function PlanExecutionCard({ run, units, analysis = null, analysisFailed 
       <h3>{trial.result}</h3>
       {trial.evidence.map(line => <p key={line}>{line}</p>)}
       <p><strong>Next step</strong> · {trial.action}</p>
-    </section> : race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onReadAgain} />
+    </section> : null}
+    {trial ? rated && <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} trial />
+      : race ? <RaceReviewCard run={run} analysis={analysis} units={units} onAnswered={onReadAgain} />
       : <RunRatingCard run={run} assessment={run.sessionAssessment} units={units} onOpenAccount={onOpenAccount} />}
     {lines.length > 0 && <section className="ra-card" aria-label="Workout review">
       <h3>Workout review</h3>

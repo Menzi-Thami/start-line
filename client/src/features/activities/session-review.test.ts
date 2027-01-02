@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Activity } from '../../lib/types'
-import { sessionReview, trialKm, trialReview } from './session-review'
+import { paceOutlook, sessionReview, trialKm, trialReview } from './session-review'
 
 const run = {
   kind: 'Run', localDate: '2027-01-02', distanceKm: 7.84, elapsedSeconds: 3020,
@@ -38,4 +38,17 @@ describe('workout coaching', () => {
     expect(review('Tempo')).toContain('even')
     expect(review('RacePace')).toContain('goal pace')
   })
+})
+
+it('keeps a speed projection separate from marathon readiness and rejects invalid ranges', () => {
+  const sample = {
+    status: 'Estimate', evidenceCount: 1, projectionOnly: true, confidence: 'Low',
+    centralSeconds: 13500, lowerSeconds: 13200, upperSeconds: 13800,
+    goalSeconds: 13200, goalVerdict: 'NotAssessed', summary: '', reasons: [],
+  } as const
+  const outlook = { ...sample, reasons: [] }
+  expect(paceOutlook(outlook, 42.195, 'km')?.finish).toBe('3:45:00 · 5:20/km')
+  expect(paceOutlook(outlook, 42.195, 'km')?.label).toBe('Provisional speed projection')
+  expect(paceOutlook({ ...outlook, lowerSeconds: 13600 }, 42.195, 'km')).toBeNull()
+  expect(paceOutlook({ ...outlook, evidenceCount: 0 }, 42.195, 'km')).toBeNull()
 })

@@ -1,5 +1,5 @@
 import { addDays, formatDistance, formatDuration, formatPace, type Units } from '../../lib/format'
-import type { Activity, RunAnalysis } from '../../lib/types'
+import type { Activity, PrivateTrainingOutlook, RunAnalysis } from '../../lib/types'
 
 export function trialKm(run: Activity) {
   const plan = run.plan
@@ -38,6 +38,7 @@ export function trialReview(run: Activity, km: number, units: Units) {
   if (!seconds && d && d.workKm > 0 && d.workPaceSecondsPerKm && d.workPaceSecondsPerKm > 0) {
     evidence.push('Faster sections totalled ' + formatDistance(d.workKm, units) + ' at ' + formatPace(d.workPaceSecondsPerKm, units) + '. Adding sections together cannot establish a continuous result.')
   }
+  if (seconds && !effort) evidence.push('The session distance is rounded. This is the whole elapsed time, not a verified best effort.')
   if (effort) evidence.push('The clock includes stops. The fastest stretch can differ from your watch lap.')
   if (run.kind === 'TreadmillRun') evidence.push('Treadmill distance is estimated. Check the distance before using this as a benchmark.')
   evidence.push(pacing(run, units))
@@ -66,6 +67,7 @@ export function trialReview(run: Activity, km: number, units: Units) {
 export function sessionReview(run: Activity, units: Units, analysis: RunAnalysis | null) {
   const type = run.plan?.sessionType ?? run.detected?.type
   const lines: string[] = []
+  let comparedWork = false
   const stages = run.sessionAssessment?.alignment === 'Unavailable' ? [] : run.workoutExecution?.stages ?? []
   const reps = stages.filter(s => s.kind === 'Run' && s.coverage >= 0.95 && (s.paceSecondsPerKm ?? 0) > 0)
   const pace = (p: number) => formatPace(p, units)
@@ -90,6 +92,12 @@ export function sessionReview(run: Activity, units: Units, analysis: RunAnalysis
     } else lines.push('Build comfortable distance before adding a faster finish.')
   } else if (type === 'Tempo' || type === 'Steady' || type === 'RacePace') {
     if (measured && measured > 0) lines.push('Assessed pace ' + pace(measured) + (type === 'RacePace' && goal ? ' · goal ' + pace(goal) : '') + '.')
+    const work = run.splits.filter(s => s.role === 'Work' && Math.abs(s.distanceKm - 1) <= 0.02 && s.paceSecondsPerKm > 0)
+    if (work.length >= 2) {
+      comparedWork = true
+      const first = work[0]!, last = work[work.length - 1]!
+      lines.push('First and last full work kilometres · ' + pace(first.paceSecondsPerKm) + ' → ' + pace(last.paceSecondsPerKm) + '.')
+    }
     lines.push(type === 'RacePace' ? 'Check whether you can hold goal pace late in a long run before increasing the target.' : 'Keep the work section even. Extend it once you can finish at the same pace you started.')
   } else if (type === 'Recovery' || type === 'Easy' || type === 'EasyWithStrides' || type === 'Shakeout') {
     const prev = analysis?.analysis.previous
@@ -100,6 +108,18 @@ export function sessionReview(run: Activity, units: Units, analysis: RunAnalysis
     lines.push(type === 'Recovery' ? 'Keep this a recovery day. If your legs still feel heavy, defer faster work.' : 'Use a conversational pace. Compare heart rate on similar routes before speeding up.')
   }
   if (type === 'TimeTrial') lines.push('This looks like a sustained effort. Compare the elapsed best efforts below with a previous test over the same distance.')
-  if (lines.length && !reps.length && !type?.includes('LongRun')) lines.unshift(pacing(run, units))
+  if (lines.length && !reps.length && !type?.includes('LongRun') && !comparedWork) lines.unshift(pacing(run, units))
   return lines.filter(Boolean)
+}
+
+/** Apply the same evidence and range checks as the plan outlook. */
+export function paceOutlook(outlook: PrivateTrainingOutlook, km: number, units: Units) {
+  const { centralSeconds: middle, lowerSeconds: low, upperSeconds: high } = outlook
+  if (outlook.status !== 'Estimate' || !(outlook.evidenceCount > 0) || !middle || !low || !high
+    || ![km, low, middle, high].every(n => n > 0 && Number.isFinite(n)) || low > middle || middle > high) return null
+  return {
+    label: outlook.projectionOnly ? 'Provisional speed projection' : 'Estimated finish',
+    finish: formatDuration(middle) + ' · ' + formatPace(middle / km, units),
+    range: formatPace(low / km, units) + ' – ' + formatPace(high / km, units),
+  }
 }

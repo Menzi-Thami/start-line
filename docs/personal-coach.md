@@ -217,7 +217,7 @@ the coming week (`WeeklyPlanner`, `WeeklyProposalRules`, `Features/PersonalCoach
   answers and an uploaded recording if linked (never Strava, no Garmin call on page load). It refreshes when a check-in changes.
 - **Watch copies**: downloading a private run as .FIT is recorded in `WatchExports` (apart from the plan, so a download never
   makes a recommendation stale). A recommendation names edited runs already on the watch, and an accepted change says which
-  watch copies are now old.
+  watch copies are now old. A run the runner moved counts on its new day. Undoing a week makes its downloads old again.
 
 Turning `PersonalCoach__WeeklyPlans` off is the kill switch: the next review goes back to the single-change review.
 A pending weekly recommendation stays visible but can only be accepted while it still validates; nothing is ever written

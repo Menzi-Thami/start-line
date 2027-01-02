@@ -66,7 +66,9 @@ internal sealed class GetWorkoutFileHandler(IApplicationDbContext db, CurrentRun
     /// </summary>
     private async Task RememberExportAsync(SavedPlan saved, GetWorkoutFileQuery request, CancellationToken cancellationToken)
     {
-        if (saved.Prescription?.Sessions.SingleOrDefault(s => s.Date == request.Date && s.Type == request.Type && s.Type != SessionType.Strength) is not { } session) return;
+        // Found on the day it's really on, which a move may have changed, and remembered as the plan writes it: that's what a coach change is compared with.
+        if (saved.PrescriptionAsRun?.Sessions.FirstOrDefault(s => s.Date == request.Date && s.Type == request.Type && s.Type != SessionType.Strength) is not { } shown
+            || saved.Prescription?.Sessions.SingleOrDefault(s => s.Id == shown.Id) is not { } session) return;
         try
         {
             var existing = await db.WatchExports.SingleOrDefaultAsync(e => e.SavedPlanId == saved.Id && e.SessionId == session.Id, cancellationToken);
